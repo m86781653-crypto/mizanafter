@@ -6,6 +6,7 @@ type Backend = {
   uploadCalls: string[];
   loseFirstUploadResponse: boolean;
   lostUploadResponse: boolean;
+  misleadingUploadError: boolean;
   rpcCalls: string[];
   loseFirstRpcResponse: boolean;
   lostRpcResponse: boolean;
@@ -14,13 +15,14 @@ type Backend = {
   meterActive: boolean;
 };
 
-async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; rejectFirstRpc?: boolean } = {}) {
+async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean; rejectFirstRpc?: boolean } = {}) {
   const backend: Backend = {
     serverRows: new Map(),
     uploadedObjects: new Set(),
     uploadCalls: [],
     loseFirstUploadResponse: options.loseFirstUploadResponse ?? false,
     lostUploadResponse: false,
+    misleadingUploadError: options.misleadingUploadError ?? false,
     rpcCalls: [],
     loseFirstRpcResponse: options.loseFirstRpcResponse ?? false,
     lostRpcResponse: false,
@@ -36,6 +38,14 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     if (pathname.startsWith('/storage/v1/object/meter-readings/')) {
       const objectPath = pathname.slice('/storage/v1/object/meter-readings/'.length);
       backend.uploadCalls.push(objectPath);
+      if (backend.misleadingUploadError) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ statusCode: '500', error: 'InternalError', message: 'Storage service already exists in transient backend state' }),
+        });
+        return;
+      }
       if (backend.uploadedObjects.has(objectPath)) {
         await route.fulfill({
           status: 400,
@@ -196,6 +206,19 @@ test('real browser IndexedDB recovers after storage commits an upload but its re
   expect(backend.rpcCalls).toEqual([captureId]);
   expect(backend.serverRows.size).toBe(1);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
+});
+
+test('a non-conflict storage error mentioning already exists is not treated as a successful upload', async ({ page }) => {
+  const backend = await installBackend(page, { misleadingUploadError: true });
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+
+  const result = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(result).toEqual({ synced: 0, failed: 1 });
+  expect(backend.uploadCalls).toHaveLength(1);
+  expect(backend.uploadedObjects.size).toBe(0);
+  expect(backend.rpcCalls).toEqual([]);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
 test('real browser IndexedDB retains evidence after definitive business rejection and recovers with the same id', async ({ page }) => {
