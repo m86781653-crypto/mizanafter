@@ -274,3 +274,22 @@ The live RPC definition was read-only inspected. It returns an existing row when
 PR #92 was squash-merged as `e6d3105b7062e3ca97f4818ed48445e2ec23f830`. On that commit, MIZAN CI run [39130996727](https://github.com/m86781653-crypto/mizanafter/actions/runs/39130996727) completed successfully, including the Bun lifecycle tests, typecheck, lint, and build. Database-contract run [39130996717](https://github.com/m86781653-crypto/mizanafter/actions/runs/39130996717) remained in progress at the last read. The approved Vercel project status was pending at the last read; Vercel deployment detail lookup was denied by the connected account's current scope, so deployment readiness is not independently verified here.
 
 The lifecycle tests now execute in CI but mainly assert source contracts and helper behavior. They do not yet cover real IndexedDB restart durability or ambiguous online/offline network outcomes.
+
+
+## 18. Active offline queue path — additional source verification, 2026-10-18
+
+Tracked under [issue #89](https://github.com/m86781653-crypto/mizanafter/issues/89).
+
+### Confirmed UI observability gap
+
+`src/pages/ReadingsPage.tsx` imports `addPendingReading` and `startMeterReadingSync`, but does not read or subscribe to the pending queue. Its “آخر مزامنة” card displays only the current connectivity state (`متصل` / `محلي`), not an actual sync timestamp. The page does not expose pending/failed queue counts or per-capture sync status. The active queue statuses in `mirrorSync.ts` are `pending`, `syncing`, `synced`, and `failed`; the inspected page does not surface these statuses or a conflict-resolution path.
+
+### Confirmed read-error suppression
+
+`src/lib/mirrorOfflineDb.ts` implements `idbGetAll` by catching any IndexedDB read error and returning an empty array. `getPendingReadings` in `src/lib/mirrorSync.ts` depends on this helper. Consequently, a failed queue read is indistinguishable to its caller from a genuinely empty queue, which can hide a local-storage failure from the sync path.
+
+This is distinct from the critical write helper `idbPut`, which propagates write failures. Remediation must propagate and surface queue-read errors, preserve stored queue/photo data, and test read failure separately from a valid empty queue.
+
+### Release implication
+
+The active offline queue is not yet evidenced as operator-recoverable under unreliable connectivity and storage failures. No browser storage was cleared and no production data was changed. The queue durability/retry/conflict gate remains open.
