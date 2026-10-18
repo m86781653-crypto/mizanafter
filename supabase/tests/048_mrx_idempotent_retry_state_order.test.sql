@@ -13,14 +13,14 @@ declare
   v_inactive_guard integer;
   v_insert integer;
 begin
-  select pg_get_functiondef(to_regprocedure(
+  select regexp_replace(pg_get_functiondef(to_regprocedure(
     'public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)'
-  )) into v_def;
+  )), '\\s+', ' ', 'g') into v_def;
   if v_def is null then raise exception 'MRX_CAPTURE_RPC_MISSING'; end if;
 
   v_auth := position('AUTH_REQUIRED' in v_def);
   v_permission := position('METER_CAPTURE_FORBIDDEN' in v_def);
-  v_existing_capture := position('where client_capture_id = p_client_capture_id and meter_id = p_meter_id' in v_def);
+  v_existing_capture := position('where client_capture_id=p_client_capture_id and meter_id=p_meter_id' in v_def);
   v_inactive_guard := position('METER_NOT_ACTIVE' in v_def);
   v_insert := position('insert into public.meter_readings(' in v_def);
 
