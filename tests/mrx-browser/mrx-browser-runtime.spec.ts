@@ -4,6 +4,8 @@ type Backend = {
   serverRows: Map<string, { id: string; client_capture_id: string }>;
   uploadedObjects: Set<string>;
   uploadCalls: string[];
+  loseFirstUploadResponse: boolean;
+  lostUploadResponse: boolean;
   rpcCalls: string[];
   loseFirstRpcResponse: boolean;
   lostRpcResponse: boolean;
@@ -12,11 +14,13 @@ type Backend = {
   meterActive: boolean;
 };
 
-async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; rejectFirstRpc?: boolean } = {}) {
+async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; rejectFirstRpc?: boolean } = {}) {
   const backend: Backend = {
     serverRows: new Map(),
     uploadedObjects: new Set(),
     uploadCalls: [],
+    loseFirstUploadResponse: options.loseFirstUploadResponse ?? false,
+    lostUploadResponse: false,
     rpcCalls: [],
     loseFirstRpcResponse: options.loseFirstRpcResponse ?? false,
     lostRpcResponse: false,
@@ -41,6 +45,11 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
       backend.uploadedObjects.add(objectPath);
+      if (backend.loseFirstUploadResponse && !backend.lostUploadResponse) {
+        backend.lostUploadResponse = true;
+        await route.abort('failed');
+        return;
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -160,6 +169,33 @@ test('real browser IndexedDB preserves photo and stable id across reload after c
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
   const completed = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string }>> } }).mrxTest.list());
   expect(completed[0]).toMatchObject({ clientId: captureId, status: 'synced' });
+});
+
+test('real browser IndexedDB recovers after storage commits an upload but its response is lost', async ({ page }) => {
+  const backend = await installBackend(page, { loseFirstUploadResponse: true });
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+
+  const first = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(first).toEqual({ synced: 0, failed: 1 });
+  expect(backend.lostUploadResponse).toBe(true);
+  expect(backend.uploadedObjects.size).toBe(1);
+  expect(backend.rpcCalls).toEqual([]);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+
+  await page.reload();
+  await page.waitForFunction(() => Boolean((window as Window & { mrxTest?: unknown }).mrxTest));
+  const persisted = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string }>> } }).mrxTest.list());
+  expect(persisted).toHaveLength(1);
+  expect(persisted[0]).toMatchObject({ clientId: captureId, status: 'failed' });
+
+  const second = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(second).toEqual({ synced: 1, failed: 0 });
+  expect(backend.uploadCalls).toHaveLength(2);
+  expect(backend.uploadedObjects.size).toBe(1);
+  expect(backend.rpcCalls).toEqual([captureId]);
+  expect(backend.serverRows.size).toBe(1);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
 });
 
 test('real browser IndexedDB retains evidence after definitive business rejection and recovers with the same id', async ({ page }) => {
