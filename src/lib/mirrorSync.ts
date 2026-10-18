@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { idbDelete, idbGet, idbGetAll, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
+import { idbDelete, idbGet, idbGetAll, idbGetStrict, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
 
 export type QueueStatus = "pending" | "syncing" | "synced" | "failed";
 
@@ -94,7 +94,7 @@ async function uploadEvidence(item: PendingReading, blob: Blob) {
 
 async function syncOne(item: PendingReading) {
   let imagePath: string | null = null;
-  const blob = item.hasPhoto ? await idbGet<Blob>(STORE_BLOBS, item.clientId) : null;
+  const blob = item.hasPhoto ? await idbGetStrict<Blob>(STORE_BLOBS, item.clientId) : null;
   if (item.readingSource === "OCR" && !blob) throw new Error("صورة القراءة غير موجودة محلياً");
   if (blob) imagePath = await uploadEvidence(item, blob);
 
