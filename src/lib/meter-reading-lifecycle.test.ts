@@ -179,6 +179,14 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
   });
 
+  test("IndexedDB writes resolve only after the transaction commits", async () => {
+    const source = await readOfflineDbSource();
+    const implementation = section(source, "function tx<T>", "export async function idbGet<T>");
+    expect(implementation).toContain("transaction.oncomplete=()=>");
+    expect(implementation).toContain("resolve(result)");
+    expect(implementation).not.toContain("request.onsuccess=()=>resolve(request.result)");
+  });
+
   test("IndexedDB queue read errors are not converted into an empty queue", async () => {
     const source = await readOfflineDbSource();
     const implementation = section(source, "export async function idbGetAll", "/** الكتابة الحرجة");
