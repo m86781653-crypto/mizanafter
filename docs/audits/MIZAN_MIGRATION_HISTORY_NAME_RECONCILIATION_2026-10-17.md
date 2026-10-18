@@ -151,3 +151,15 @@ Name matching is many-to-many in the presence of historical duplicates. It does 
 Migration-history reconciliation remains **BLOCKED / unresolved** until each repository file and each live record is reviewed against actual SQL definitions, deployment records, and schema state, with one explicit status per item: applied-equivalent, applied-renamed, pending-approved, or unresolved. A clean-chain test and reviewed backup/restore/rollback plan are required before any production migration. Do not use `supabase db push`, replay historical files, or edit migration history as a shortcut.
 
 No production schema or data changes were made by this inventory.
+
+
+## 2026-10-18 targeted live effect check (read-only)
+
+The latest live migration-history record is still version `20261001152927`, name `20261001150000_fix_profile_update_policy_recursion`.
+
+Two repository migrations dated 2026-10-17 were compared against their intended live effects:
+
+1. `20261017170000_require_active_project_tenant_for_access.sql`: the live `private.mizan_can_access_project(uuid)` body does not require `projects.status = 'active'` or `tenants.status = 'active'` in its direct-tenant branch. The repository migration's intended effect is absent from the inspected live function body.
+2. `20261017180000_preserve_customer_financial_history.sql`: the live `invoices_customer_id_fkey` remains `ON DELETE CASCADE`, and the permissive authenticated `mizan_tenant_delete` policy remains on `public.customers`. The intended safeguards are absent from the inspected live catalog.
+
+This establishes two concrete effect mismatches; it does not establish the full history for all migration files or authorize applying either migration. The full SQL-body/effect matrix, clean-chain validation, and reviewed backup/restore/rollback evidence remain mandatory. No schema or data was changed.
