@@ -57,6 +57,7 @@ const fakeSyncState: {
 mock.module("./mirrorOfflineDb", () => ({
   idbDelete: async (_store: string, key: string) => { fakeSyncState.blobs.delete(key); },
   idbGet: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
+  idbGetStrict: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
   idbGetAll: async (_store: string) => fakeSyncState.queue.map((item) => ({ ...item })),
   idbPut: async (_store: string, item: FakeQueueItem) => {
     const index = fakeSyncState.queue.findIndex((queued) => queued.clientId === item.clientId);
