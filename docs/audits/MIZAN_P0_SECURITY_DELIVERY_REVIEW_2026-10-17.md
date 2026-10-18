@@ -245,7 +245,7 @@ Observed at 2026-10-18T12:47:01Z:
 - `public.spatial_ref_sys` remains exposed with RLS disabled.
 - PostGIS remains installed in `public`.
 - Auth leaked-password protection remains disabled.
-- Two sequence-counter tables have RLS enabled with no policies; intended access path must be verified before changing policies.
+- Two sequence-counter tables have RLS enabled with no policies. A fresh privilege check found no direct `anon` or `authenticated` SELECT/INSERT/UPDATE/DELETE grants on either table; three `SECURITY DEFINER` counter functions reference them. The current evidence does not show direct client access, so no broad client policies should be added merely to silence the informational advisor finding.
 - Twenty-nine authenticated-callable SECURITY DEFINER functions are still reported. The static function-definition inventory found an authentication guard pattern, but this does not establish complete object-level authorization correctness.
 
 ### Meter-reading production data integrity snapshot
