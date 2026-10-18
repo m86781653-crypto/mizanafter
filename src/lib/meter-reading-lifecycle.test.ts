@@ -9,6 +9,10 @@ async function readOfflineDbSource() {
   return Bun.file(new URL("./mirrorOfflineDb.ts", import.meta.url)).text();
 }
 
+async function readSyncSource() {
+  return Bun.file(new URL("./mirrorSync.ts", import.meta.url)).text();
+}
+
 function section(source: string, startMarker: string, endMarker: string) {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
@@ -79,16 +83,30 @@ describe("meter reading lifecycle contracts", () => {
     expect(save).toContain("}, capturedPhoto.file)");
   });
 
-  test("online save uploads evidence and sends the capture id to the governed RPC", async () => {
+  test("online and offline captures persist one local queue item before any network sync", async () => {
     const source = await readPageSource();
     const save = section(source, "const save = async", "const reviewReading = async");
-    const upload = save.indexOf("supabase.storage.from('meter-readings').upload");
-    const rpc = save.indexOf("supabase.rpc('mrx_capture_meter_reading'");
-    expect(upload).toBeGreaterThanOrEqual(0);
-    expect(rpc).toBeGreaterThan(upload);
-    expect(save).toContain("p_image_url: imagePath");
-    expect(save).toContain("p_client_capture_id: clientCaptureId");
-    expect(save).toContain("await supabase.storage.from('meter-readings').remove([imagePath])");
+    const persist = save.indexOf("await addPendingReading({");
+    const sync = save.indexOf("await syncPendingReadings(true)");
+    expect(persist).toBeGreaterThanOrEqual(0);
+    expect(sync).toBeGreaterThan(persist);
+    expect(save).toContain("const queued = await addPendingReading({");
+    expect(save).toContain("if (!navigator.onLine)");
+    expect(save).toContain("find((item) => item.clientId === queued.clientId)");
+    expect(save).not.toContain("supabase.rpc('mrx_capture_meter_reading'");
+    expect(save).not.toContain("supabase.storage.from('meter-readings').upload");
+    expect(save).not.toContain("supabase.storage.from('meter-readings').remove");
+  });
+
+  test("retry reuses the durable queue id for evidence path and governed capture RPC", async () => {
+    const source = await readSyncSource();
+    const upload = section(source, "async function uploadEvidence", "async function syncOne");
+    const syncOne = section(source, "async function syncOne", "export async function syncPendingReadings");
+    expect(upload).toContain("${item.clientId}");
+    expect(upload).toContain("already exists");
+    expect(syncOne).toContain("p_client_capture_id: item.clientId");
+    expect(syncOne).toContain("p_image_url: imagePath");
+    expect(syncOne).not.toContain("supabase.storage.from('meter-readings').remove");
   });
 
   test("server and timeout errors are classified separately", () => {
