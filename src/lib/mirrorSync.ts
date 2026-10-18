@@ -79,7 +79,16 @@ async function uploadEvidence(item: PendingReading, blob: Blob) {
     contentType: blob.type || "image/jpeg",
     upsert: false,
   });
-  if (error && !error.message.toLowerCase().includes("already exists")) throw error;
+  // Supabase Storage JS 2.12.1 exposes the response body's statusCode on
+  // StorageApiError. Only its explicit 409 conflict is safe to treat as an
+  // already-uploaded object after an ambiguous upload response; message text
+  // alone is not a reliable success signal.
+  const isExistingObjectConflict =
+    typeof error === "object" &&
+    error !== null &&
+    "statusCode" in error &&
+    (error as { statusCode?: unknown }).statusCode === "409";
+  if (error && !isExistingObjectConflict) throw error;
   return path;
 }
 
