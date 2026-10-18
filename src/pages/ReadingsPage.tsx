@@ -240,71 +240,51 @@ export function ReadingsPage() {
     setSaving(true);
     const readingDate = new Date().toISOString();
     try {
-      if (!navigator.onLine) {
-        await addPendingReading({
-          customerId: selectedMeter.customer_id!,
-          meterId: selectedMeter.id,
-          meterNumber: selectedMeter.meter_number,
-          meterSerialNumber: selectedMeter.serial_number!,
-          projectId: currentProject.id,
-          current: value,
-          readingDate,
-          latitude: form.gps_lat ? Number(form.gps_lat) : null,
-          longitude: form.gps_lng ? Number(form.gps_lng) : null,
-          accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
-          readingSource: 'OCR',
-          aiExtractedValue: value,
-          aiConfidence: confidence,
-          aiModel: 'local-ocr',
-          detectedMeterSerialNumber: form.detected_meter_serial,
-          notes: form.notes || null,
-        }, capturedPhoto.file);
-        toast.success('تم حفظ القراءة والصورة محلياً. ستتم المزامنة تلقائياً عند عودة الاتصال.');
-        setSelectedMeter(null);
-        setCapturedPhoto(null);
-        setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
-        return;
-      }
+      const queued = await addPendingReading({
+        customerId: selectedMeter.customer_id!,
+        meterId: selectedMeter.id,
+        meterNumber: selectedMeter.meter_number,
+        meterSerialNumber: selectedMeter.serial_number!,
+        projectId: currentProject.id,
+        current: value,
+        readingDate,
+        latitude: form.gps_lat ? Number(form.gps_lat) : null,
+        longitude: form.gps_lng ? Number(form.gps_lng) : null,
+        accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
+        readingSource: 'OCR',
+        aiExtractedValue: value,
+        aiConfidence: confidence,
+        aiModel: 'local-ocr',
+        detectedMeterSerialNumber: form.detected_meter_serial,
+        notes: form.notes || null,
+      }, capturedPhoto.file);
 
-      const clientCaptureId = crypto.randomUUID();
-      const extension = capturedPhoto.file.type.includes('png') ? 'png' : capturedPhoto.file.type.includes('webp') ? 'webp' : 'jpg';
-      const imagePath = `${currentProject.id}/${selectedMeter.id}/${clientCaptureId}.${extension}`;
-      const upload = await supabase.storage.from('meter-readings').upload(imagePath, capturedPhoto.file, { contentType: capturedPhoto.file.type || 'image/jpeg', upsert: false });
-      if (upload.error) throw new Error(`تعذر حفظ صورة العداد: ${upload.error.message}`);
-
-      const { data, error } = await supabase.rpc('mrx_capture_meter_reading', {
-        p_meter_id: selectedMeter.id,
-        p_reading_value: value,
-        p_reading_date: readingDate,
-        p_reading_method: 'photo',
-        p_image_url: imagePath,
-        p_gps_lat: form.gps_lat ? Number(form.gps_lat) : null,
-        p_gps_lng: form.gps_lng ? Number(form.gps_lng) : null,
-        p_gps_accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
-        p_ai_extracted_value: value,
-        p_ai_confidence: confidence,
-        p_ai_model: 'local-ocr',
-        p_notes: form.notes || null,
-        p_client_capture_id: clientCaptureId,
-        p_detected_meter_number: form.detected_meter_serial,
-      });
-      if (error) {
-        await supabase.storage.from('meter-readings').remove([imagePath]);
-        throw new Error(error.message);
-      }
-
-      const recorded = data as MeterReading;
-      setReadings((rows) => [recorded, ...rows]);
-      setMeters((rows) => rows.map((m) => m.id === selectedMeter.id ? { ...m, last_reading: value, last_reading_date: readingDate } : m));
-      if (recorded.anomaly_flag) {
-        toast.warning(`تم تسجيل القراءة، لكن نظام جودة القراءة طلب مراجعتها: ${recorded.anomaly_reason || 'إشارة جودة غير طبيعية'}`);
-      } else {
-        toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
-      }
+      // Persist the capture and its evidence before any network request. The queue's
+      // clientId is the idempotency key used by both Storage and the governed RPC.
       setSelectedMeter(null);
       setCapturedPhoto(null);
       setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
-      void load();
+
+      if (!navigator.onLine) {
+        toast.success('تم حفظ القراءة والصورة محلياً. ستتم المزامنة تلقائياً عند عودة الاتصال.');
+        return;
+      }
+
+      try {
+        await syncPendingReadings(true);
+        const latest = (await getPendingReadings()).find((item) => item.clientId === queued.clientId);
+        if (latest?.status === 'synced') {
+          toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
+          void load();
+        } else {
+          const detail = latest?.lastError ? ` التفاصيل: ${latest.lastError}` : '';
+          toast.warning(`حُفظت القراءة والصورة محلياً، لكن لم يتأكد اكتمال المزامنة. ستبقى محفوظة لإعادة المحاولة.${detail}`);
+        }
+      } catch (syncError) {
+        const detail = syncError instanceof Error ? syncError.message : String(syncError);
+        toast.warning(`حُفظت القراءة والصورة محلياً، لكن تعذر التحقق من المزامنة. لا تعاود إدخال القراءة؛ ستبقى في الطابور المحلي. التفاصيل: ${detail}`);
+      }
+      return;
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'تعذر تسجيل القراءة');
     } finally {
