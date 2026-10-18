@@ -2,7 +2,7 @@
 -- The first call must atomically record one reading and issue one invoice. The meter is then
 -- deactivated before retrying the same client capture ID, simulating a lost RPC acknowledgement.
 begin;
-select plan(5);
+select plan(8);
 
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
 values
@@ -60,6 +60,16 @@ values (
 );
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000521',true);
+
+select is(private.mizan_user_role(), 'tenant_manager'::text,
+  'project manager resolves to the governed tenant-manager permission role');
+
+select is(private.mizan_has_permission('meter.capture'), true,
+  'the authorized project manager has the meter capture permission');
+
+select is(private.mizan_can_write_project(
+  '00000000-0000-4000-8000-000000000511','meter_readings','insert'
+), true, 'the project manager may write readings to the active project in their tenant');
 
 select is(
   (
