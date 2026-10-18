@@ -9,7 +9,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { StatCard } from '@/components/ui/StatCard';
 import { MeterCamera } from '@/components/MeterCamera';
 import { recognizeMeterImage } from '@/lib/meter-ocr';
-import { addPendingReading, startMeterReadingSync } from '@/lib/mirrorSync';
+import { addPendingReading, getPendingReadings, startMeterReadingSync, subscribeToMeterQueue, syncPendingReadings, type PendingReading } from '@/lib/mirrorSync';
 import { readFieldCache, saveFieldCache } from '@/lib/mirrorOfflineDb';
 import { formatNumber, formatRelativeTime, readingStatusLabels, syncStatusLabels } from '@/lib/utils';
 import type { Customer, Meter, MeterReading } from '@/types';
@@ -47,10 +47,43 @@ export function ReadingsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewSaving, setReviewSaving] = useState<string | null>(null);
+  const [queuedReadings, setQueuedReadings] = useState<PendingReading[]>([]);
+  const [queueReadError, setQueueReadError] = useState<string | null>(null);
+  const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
+  const [queueRefreshing, setQueueRefreshing] = useState(false);
+
+  const refreshQueue = useCallback(async () => {
+    try {
+      const items = await getPendingReadings();
+      setQueuedReadings(items.filter((item) => item.projectId === currentProject?.id));
+      setQueueReadError(null);
+    } catch {
+      setQueueReadError('تعذر قراءة طابور المزامنة المحلي. لم يتم اعتبار الطابور فارغاً؛ تحقق من التخزين المحلي قبل متابعة العمل.');
+    }
+  }, [currentProject?.id]);
+
+  const retryQueue = useCallback(async () => {
+    setQueueRefreshing(true);
+    setQueueSyncError(null);
+    try {
+      const result = await syncPendingReadings(true);
+      if (result.failed > 0) setQueueSyncError(`تعذرت مزامنة ${result.failed} قراءة. احتفظ النظام بالقراءات المحلية؛ راجع تفاصيل الخطأ وأعد المحاولة بعد معالجة السبب.`);
+    } catch (error) {
+      setQueueSyncError(error instanceof Error ? error.message : 'تعذرت قراءة الطابور أو بدء المزامنة.');
+    } finally {
+      setQueueRefreshing(false);
+      await refreshQueue();
+    }
+  }, [refreshQueue]);
 
   useEffect(() => {
     return startMeterReadingSync();
   }, []);
+
+  useEffect(() => {
+    void refreshQueue();
+    return subscribeToMeterQueue(() => { void refreshQueue(); });
+  }, [refreshQueue]);
 
   useEffect(() => {
     const onOnline = () => setOnline(true);
@@ -305,6 +338,8 @@ export function ReadingsPage() {
   };
 
   const consumption = selectedMeter && form.reading_value ? Math.max(Number(form.reading_value) - Number(selectedMeter.last_reading), 0) : 0;
+  const unresolvedQueue = queuedReadings.filter((item) => item.status !== 'synced');
+  const failedQueueCount = unresolvedQueue.filter((item) => item.status === 'failed').length;
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
   if (loading) return <LoadingSpinner label="جاري تجهيز سجل القراءة الميداني..." />;
@@ -327,6 +362,18 @@ export function ReadingsPage() {
         <StatCard title="قراءات مسجلة" value={formatNumber(readings.length)} icon={CheckCircle} color="success"/>
         <StatCard title="آخر مزامنة" value={online ? 'متصل' : 'محلي'} icon={Clock3} color={online ? 'success' : 'warning'}/>
       </div>
+
+      <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">بانتظار المزامنة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)}</p></div>
+          <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || unresolvedQueue.length === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
+        </div>
+        {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}
+        {queueSyncError && <div role="alert" className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueSyncError}</div>}
+        {!queueReadError && unresolvedQueue.length === 0 && <p className="text-sm text-success-700">لا توجد قراءات محلية بانتظار المزامنة لهذا المشروع.</p>}
+        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
+        {unresolvedQueue.length > 5 && <p className="text-xs text-neutral-500">تُعرض أول 5 قراءات من أصل {formatNumber(unresolvedQueue.length)} قراءة غير متزامنة.</p>}
+      </section>
 
       <section className="card p-5">
         <div className="flex items-center gap-2 mb-4"><Search size={19} className="text-primary-700"/><h2 className="font-bold text-neutral-900">اختر المشترك</h2></div>

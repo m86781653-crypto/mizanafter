@@ -5,6 +5,10 @@ async function readPageSource() {
   return Bun.file(new URL("../pages/ReadingsPage.tsx", import.meta.url)).text();
 }
 
+async function readOfflineDbSource() {
+  return Bun.file(new URL("./mirrorOfflineDb.ts", import.meta.url)).text();
+}
+
 function section(source: string, startMarker: string, endMarker: string) {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
@@ -13,6 +17,21 @@ function section(source: string, startMarker: string, endMarker: string) {
 }
 
 describe("meter reading lifecycle contracts", () => {
+  test("IndexedDB queue read errors are not converted into an empty queue", async () => {
+    const source = await readOfflineDbSource();
+    const implementation = section(source, "export async function idbGetAll", "/** الكتابة الحرجة");
+    expect(implementation).toContain("idbGetAll<T>(store:string):Promise<T[]>{return");
+    expect(implementation).not.toContain("catch");
+  });
+
+  test("readings page exposes local queue status and manual retry", async () => {
+    const source = await readPageSource();
+    expect(source).toContain("subscribeToMeterQueue");
+    expect(source).toContain("queueReadError");
+    expect(source).toContain("syncPendingReadings(true)");
+    expect(source).toContain("بانتظار المزامنة");
+  });
+
   test("readings page releases the meter sync scheduler on unmount", async () => {
     const source = await readPageSource();
     expect(source).toContain("useEffect(() => {\n    return startMeterReadingSync();\n  }, []);");
