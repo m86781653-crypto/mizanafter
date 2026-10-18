@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { classifyVerificationError, verificationFailureMessage } from "./meter-reading-lifecycle";
 
 async function readPageSource() {
@@ -13,6 +13,121 @@ async function readSyncSource() {
   return Bun.file(new URL("./mirrorSync.ts", import.meta.url)).text();
 }
 
+
+type FakeQueueItem = {
+  clientId: string;
+  status: string;
+  attempts: number;
+  createdAt: string;
+  lastAttemptAt?: string;
+  [key: string]: unknown;
+};
+
+const fakeSyncState: {
+  queue: FakeQueueItem[];
+  blobs: Map<string, Blob>;
+  uploadedPaths: Set<string>;
+  serverRows: Map<string, { id: string; client_capture_id: string }>;
+  rpcCalls: string[];
+  uploadResponseLost: boolean;
+  rpcResponseLost: boolean;
+  loseUploadResponse: boolean;
+  loseRpcResponse: boolean;
+} = {
+  queue: [],
+  blobs: new Map(),
+  uploadedPaths: new Set(),
+  serverRows: new Map(),
+  rpcCalls: [],
+  uploadResponseLost: false,
+  rpcResponseLost: false,
+  loseUploadResponse: false,
+  loseRpcResponse: false,
+};
+
+mock.module("./mirrorOfflineDb", () => ({
+  idbDelete: async (_store: string, key: string) => { fakeSyncState.blobs.delete(key); },
+  idbGet: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
+  idbGetAll: async (_store: string) => fakeSyncState.queue.map((item) => ({ ...item })),
+  idbPut: async (_store: string, item: FakeQueueItem) => {
+    const index = fakeSyncState.queue.findIndex((queued) => queued.clientId === item.clientId);
+    if (index < 0) fakeSyncState.queue.push({ ...item });
+    else fakeSyncState.queue[index] = { ...item };
+  },
+  idbPutQueueWithPhoto: async (item: FakeQueueItem, photo: Blob) => {
+    fakeSyncState.queue.push({ ...item });
+    fakeSyncState.blobs.set(item.clientId, photo);
+  },
+  requestPersistentStorage: async () => true,
+  STORE_BLOBS: "blobs",
+  STORE_QUEUE: "queue",
+}));
+
+mock.module("@/lib/supabase", () => ({
+  supabase: {
+    storage: {
+      from: () => ({
+        upload: async (path: string) => {
+          if (fakeSyncState.uploadedPaths.has(path)) return { error: { message: "The resource already exists" } };
+          fakeSyncState.uploadedPaths.add(path);
+          if (fakeSyncState.loseUploadResponse && !fakeSyncState.uploadResponseLost) {
+            fakeSyncState.uploadResponseLost = true;
+            return { error: { message: "Network timeout" } };
+          }
+          return { error: null };
+        },
+      }),
+    },
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      const captureId = String(args.p_client_capture_id);
+      fakeSyncState.rpcCalls.push(captureId);
+      const existing = fakeSyncState.serverRows.get(captureId);
+      if (existing) return { data: existing, error: null };
+      const row = { id: `server-row-${fakeSyncState.serverRows.size + 1}`, client_capture_id: captureId };
+      fakeSyncState.serverRows.set(captureId, row);
+      if (fakeSyncState.loseRpcResponse && !fakeSyncState.rpcResponseLost) {
+        fakeSyncState.rpcResponseLost = true;
+        return { data: null, error: { message: "request timed out" } };
+      }
+      return { data: row, error: null };
+    },
+  },
+}));
+
+const syncModulePromise = import("./mirrorSync");
+
+function resetFakeSync(mode: "rpc-timeout" | "upload-timeout") {
+  const clientId = "stable-capture-id";
+  fakeSyncState.queue = [{
+    clientId,
+    customerId: "customer-1",
+    meterId: "meter-1",
+    meterNumber: "M-1",
+    meterSerialNumber: "SERIAL-1",
+    projectId: "project-1",
+    current: 123,
+    readingDate: "2026-10-18T10:00:00.000Z",
+    readingSource: "OCR",
+    aiExtractedValue: 123,
+    aiConfidence: 95,
+    aiModel: "test-model",
+    detectedMeterSerialNumber: "SERIAL-1",
+    hasPhoto: true,
+    photoType: "image/jpeg",
+    status: "pending",
+    attempts: 0,
+    createdAt: "2026-10-18T10:00:00.000Z",
+  }];
+  fakeSyncState.blobs = new Map([[clientId, new Blob(["meter evidence"], { type: "image/jpeg" })]]);
+  fakeSyncState.uploadedPaths = new Set();
+  fakeSyncState.serverRows = new Map();
+  fakeSyncState.rpcCalls = [];
+  fakeSyncState.uploadResponseLost = false;
+  fakeSyncState.rpcResponseLost = false;
+  fakeSyncState.loseUploadResponse = mode === "upload-timeout";
+  fakeSyncState.loseRpcResponse = mode === "rpc-timeout";
+}
+
 function section(source: string, startMarker: string, endMarker: string) {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
@@ -21,6 +136,41 @@ function section(source: string, startMarker: string, endMarker: string) {
 }
 
 describe("meter reading lifecycle contracts", () => {
+  test("commit followed by RPC timeout retries the same capture without deleting evidence early", async () => {
+    resetFakeSync("rpc-timeout");
+    const { syncPendingReadings } = await syncModulePromise;
+    const first = await syncPendingReadings(true);
+    expect(first.failed).toBe(1);
+    expect(fakeSyncState.queue[0]?.status).toBe("failed");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+
+    const second = await syncPendingReadings(true);
+    expect(second.synced).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id", "stable-capture-id"]);
+    expect(fakeSyncState.uploadedPaths.size).toBe(1);
+    expect(fakeSyncState.queue[0]?.status).toBe("synced");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
+  test("lost upload response retries the same object path before recording once", async () => {
+    resetFakeSync("upload-timeout");
+    const { syncPendingReadings } = await syncModulePromise;
+    const first = await syncPendingReadings(true);
+    expect(first.failed).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual([]);
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+
+    const second = await syncPendingReadings(true);
+    expect(second.synced).toBe(1);
+    expect(fakeSyncState.uploadedPaths.size).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
+    expect(fakeSyncState.queue[0]?.status).toBe("synced");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
   test("IndexedDB queue read errors are not converted into an empty queue", async () => {
     const source = await readOfflineDbSource();
     const implementation = section(source, "export async function idbGetAll", "/** الكتابة الحرجة");
