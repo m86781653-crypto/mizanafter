@@ -238,6 +238,51 @@ test('real browser IndexedDB retains evidence after definitive business rejectio
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
 });
 
+test('IndexedDB evidence read failures are reported as storage failures, not missing photos', async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+
+  const result = await page.evaluate(async () => {
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    let abortInjected = false;
+    IDBDatabase.prototype.transaction = function (...args: Parameters<IDBDatabase['transaction']>) {
+      const transaction = originalTransaction.apply(this, args);
+      if (args[0] === 'blobs' && args[1] === 'readonly') {
+        const originalObjectStore = transaction.objectStore.bind(transaction);
+        transaction.objectStore = ((name: string) => {
+          const store = originalObjectStore(name);
+          const originalGet = store.get.bind(store);
+          store.get = ((...getArgs: Parameters<IDBObjectStore['get']>) => {
+            const request = originalGet(...getArgs);
+            request.addEventListener('success', () => {
+              if (abortInjected) return;
+              abortInjected = true;
+              try { transaction.abort(); } catch { /* transaction already inactive */ }
+            }, { once: true });
+            return request;
+          }) as IDBObjectStore['get'];
+          return store;
+        }) as IDBTransaction['objectStore'];
+      }
+      return transaction;
+    };
+    try {
+      const sync = await (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true);
+      return { sync, abortInjected };
+    } finally {
+      IDBDatabase.prototype.transaction = originalTransaction;
+    }
+  });
+
+  expect(result).toEqual({ sync: { synced: 0, failed: 1 }, abortInjected: true });
+  const persisted = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string }>> } }).mrxTest.list());
+  expect(persisted[0]).toMatchObject({ clientId: captureId, status: 'failed' });
+  expect(persisted[0].lastError).not.toContain('صورة القراءة غير موجودة محلياً');
+  expect(backend.rpcCalls).toEqual([]);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+});
+
 test('real browser IndexedDB abort rolls back queue and photo as one transaction', async ({ page }) => {
   await openHarness(page);
   const result = await page.evaluate(() => (window as Window & { mrxTest: { queueWithInjectedTransactionAbort: () => Promise<{ rejected: boolean; message: string }> } }).mrxTest.queueWithInjectedTransactionAbort());
