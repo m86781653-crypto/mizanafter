@@ -40,6 +40,7 @@ const fakeSyncState: {
   rpcResponseLost: boolean;
   loseUploadResponse: boolean;
   loseRpcResponse: boolean;
+  rejectRpcDefinitively: boolean;
 } = {
   queue: [],
   blobs: new Map(),
@@ -50,6 +51,7 @@ const fakeSyncState: {
   rpcResponseLost: false,
   loseUploadResponse: false,
   loseRpcResponse: false,
+  rejectRpcDefinitively: false,
 };
 
 mock.module("./mirrorOfflineDb", () => ({
@@ -88,6 +90,7 @@ mock.module("@/lib/supabase", () => ({
     rpc: async (_name: string, args: Record<string, unknown>) => {
       const captureId = String(args.p_client_capture_id);
       fakeSyncState.rpcCalls.push(captureId);
+      if (fakeSyncState.rejectRpcDefinitively) return { data: null, error: { message: "METER_NOT_ACTIVE" } };
       const existing = fakeSyncState.serverRows.get(captureId);
       if (existing) return { data: existing, error: null };
       const row = { id: `server-row-${fakeSyncState.serverRows.size + 1}`, client_capture_id: captureId };
@@ -103,7 +106,7 @@ mock.module("@/lib/supabase", () => ({
 
 const syncModulePromise = import("./mirrorSync");
 
-function resetFakeSync(mode: "rpc-timeout" | "upload-timeout") {
+function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-rejection") {
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
   const clientId = "stable-capture-id";
   fakeSyncState.queue = [{
@@ -134,6 +137,7 @@ function resetFakeSync(mode: "rpc-timeout" | "upload-timeout") {
   fakeSyncState.rpcResponseLost = false;
   fakeSyncState.loseUploadResponse = mode === "upload-timeout";
   fakeSyncState.loseRpcResponse = mode === "rpc-timeout";
+  fakeSyncState.rejectRpcDefinitively = mode === "definitive-rejection";
 }
 
 function section(source: string, startMarker: string, endMarker: string) {
@@ -158,6 +162,24 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.serverRows.size).toBe(1);
     expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id", "stable-capture-id"]);
     expect(fakeSyncState.uploadedPaths.size).toBe(1);
+    expect(fakeSyncState.queue[0]?.status).toBe("synced");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
+  test("definitive business rejection retains local evidence for controlled recovery", async () => {
+    resetFakeSync("definitive-rejection");
+    const { syncPendingReadings } = await syncModulePromise;
+    const first = await syncPendingReadings(true);
+    expect(first.failed).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(0);
+    expect(fakeSyncState.queue[0]?.status).toBe("failed");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+
+    fakeSyncState.rejectRpcDefinitively = false;
+    const second = await syncPendingReadings(true);
+    expect(second.synced).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id", "stable-capture-id"]);
     expect(fakeSyncState.queue[0]?.status).toBe("synced");
     expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
   });
