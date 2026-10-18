@@ -293,3 +293,23 @@ This is distinct from the critical write helper `idbPut`, which propagates write
 ### Release implication
 
 The active offline queue is not yet evidenced as operator-recoverable under unreliable connectivity and storage failures. No browser storage was cleared and no production data was changed. The queue durability/retry/conflict gate remains open.
+
+
+## 19. Offline queue read-error propagation and operator visibility — PR #95, 2026-10-18
+
+PR [#95](https://github.com/m86781653-crypto/mizanafter/pull/95) was squash-merged as `34df597b1c9c90948cd5011536391070565a22bf`.
+
+### Merged source changes
+
+- `idbGetAll` now propagates IndexedDB read failures instead of returning an empty array on every exception.
+- The readings page subscribes to queue changes and displays project-scoped counts and unresolved queue states (`pending`, `syncing`, `failed`).
+- The UI displays the last stored error per unresolved queue item and provides a manual retry action when online.
+- The background scheduler handles rejected sync promises; the page subscription re-reads the queue and displays read failures.
+
+### Verification state
+
+PR-head MIZAN CI [39134681784](https://github.com/m86781653-crypto/mizanafter/actions/runs/39134681784) and database-contract [39134681773](https://github.com/m86781653-crypto/mizanafter/actions/runs/39134681773) both passed. The merge-triggered MIZAN CI [39135014028](https://github.com/m86781653-crypto/mizanafter/actions/runs/39135014028) was still in progress and database-contract [39135014044](https://github.com/m86781653-crypto/mizanafter/actions/runs/39135014044) was pending at the time of this audit update. The approved Vercel context `mizanafterv1` reported success for the merge commit.
+
+### Remaining acceptance gaps
+
+The added tests assert source contracts, not runtime IndexedDB fault injection or browser restart durability. This change does not establish safe conflict resolution, offline queue restart durability, server-commit/client-timeout recovery, or preservation of the original online capture ID across retries. Issue #89 and issue #93 remain open; production release is not cleared by this partial remediation.
