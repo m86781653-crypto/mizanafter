@@ -2,7 +2,7 @@
 -- before mutable meter status checks. This prevents an accepted capture from becoming unrecoverable
 -- solely because the meter was deactivated before the client received its acknowledgement.
 begin;
-select plan(1);
+select plan(3);
 
 do $$
 declare
@@ -46,6 +46,16 @@ begin
     raise exception 'MRX_IDEMPOTENT_RETRY_AUTHORIZATION_OR_STATE_ORDER_INVALID';
   end if;
 end $$;
+
+select has_column(
+  'public','meter_readings','client_capture_id',
+  'meter_readings stores the stable client capture ID used by MRX retries'
+);
+
+select has_index(
+  'public','meter_readings','ux_meter_readings_client_capture_id',
+  'MRX client capture IDs are unique when present'
+);
 
 select ok(true, 'authorized retries resolve existing MRX captures before mutable meter-state rejection');
 select * from finish();
