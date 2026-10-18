@@ -1,8 +1,8 @@
--- Behavioral regression test for the real MRX RPC on a clean local Supabase database.
--- The fixture represents a capture and its invoice that committed before the client lost
--- the RPC acknowledgement; the meter is then deactivated before the client retries.
+-- Behavioral regression test against the real MRX RPC on a clean local Supabase database.
+-- The first call must atomically record one reading and issue one invoice. The meter is then
+-- deactivated before retrying the same client capture ID, simulating a lost RPC acknowledgement.
 begin;
-select plan(3);
+select plan(5);
 
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
 values
@@ -43,39 +43,21 @@ values (
  'MRX-M-541','SERIAL-MRX-541','mechanical','active','2026-01-01',100
 );
 
-insert into public.meter_readings (
-  id,meter_id,project_id,customer_id,reading_value,previous_reading,consumption,
-  reading_date,reading_method,image_url,ai_extracted_value,ai_confidence,ai_model,
-  ai_detected_meter_number,status,sync_status,client_capture_id
+insert into public.tariffs (
+  id,project_id,name_ar,customer_type,fixed_fee,effective_from,effective_to,is_active,version,
+  reference_period_days,base_liters_per_person_per_day,base_price_per_m3
 )
 values (
- '00000000-0000-4000-8000-000000000551',
- '00000000-0000-4000-8000-000000000541',
+ '00000000-0000-4000-8000-000000000561',
  '00000000-0000-4000-8000-000000000511',
- '00000000-0000-4000-8000-000000000531',
- 123,100,23,'2026-10-18T10:00:00Z','photo',
- '00000000-0000-4000-8000-000000000511/00000000-0000-4000-8000-000000000541/00000000-0000-4000-8000-000000000552.jpg',
- 123,99,'mrx-retry-test','SERIAL-MRX-541','recorded','synced',
- '00000000-0000-4000-8000-000000000552'
+ 'MRX Retry Test Tariff','residential',0,'2026-01-01',null,true,1,30,50,0
 );
 
--- Represents the invoice atomically committed with the original capture.
-insert into public.invoices (
-  project_id,customer_id,meter_id,invoice_number,billing_period_start,billing_period_end,
-  previous_reading,current_reading,consumption_m3,fixed_fee,consumption_fee,total_amount,
-  grand_total,amount_paid,balance,status
-)
+insert into public.tariff_tiers (id,tariff_id,from_m3,to_m3,price_per_m3)
 values (
- '00000000-0000-4000-8000-000000000511',
- '00000000-0000-4000-8000-000000000531',
- '00000000-0000-4000-8000-000000000541',
- 'MRX-RETRY-INV-551','2026-01-01','2026-10-18',
- 100,123,23,0,23,23,23,0,23,'unpaid'
+ '00000000-0000-4000-8000-000000000562',
+ '00000000-0000-4000-8000-000000000561',0,null,1
 );
-
-update public.meters
-set status='inactive'
-where id='00000000-0000-4000-8000-000000000541';
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000521',true);
 
@@ -91,15 +73,59 @@ select is(
       '00000000-0000-4000-8000-000000000552',
       'SERIAL-MRX-541'
     )
-  ).id,
-  '00000000-0000-4000-8000-000000000551'::uuid,
-  'authorized retry returns the committed capture after meter deactivation'
+  ).client_capture_id,
+  '00000000-0000-4000-8000-000000000552'::uuid,
+  'initial authenticated MRX capture records the stable client ID'
 );
 
 select is(
-  (select count(*)::integer from public.invoices where source_reading_id='00000000-0000-4000-8000-000000000551'),
+  (
+    select count(*)::integer
+    from public.invoices
+    where source_reading_id = (
+      select id from public.meter_readings
+      where client_capture_id='00000000-0000-4000-8000-000000000552'
+    )
+  ),
   1,
-  'retry does not issue a second invoice for the committed capture'
+  'initial MRX capture atomically issues exactly one source-bound invoice'
+);
+
+update public.meters
+set status='inactive'
+where id='00000000-0000-4000-8000-000000000541';
+
+select is(
+  (
+    public.mrx_capture_meter_reading(
+      '00000000-0000-4000-8000-000000000541',
+      123,
+      '2026-10-18T10:00:00Z',
+      'photo',
+      '00000000-0000-4000-8000-000000000511/00000000-0000-4000-8000-000000000541/00000000-0000-4000-8000-000000000552.jpg',
+      null,null,null,123,99,'mrx-retry-test',null,
+      '00000000-0000-4000-8000-000000000552',
+      'SERIAL-MRX-541'
+    )
+  ).id,
+  (
+    select id from public.meter_readings
+    where client_capture_id='00000000-0000-4000-8000-000000000552'
+  ),
+  'authorized retry returns the same committed reading after meter deactivation'
+);
+
+select is(
+  (
+    select count(*)::integer
+    from public.invoices
+    where source_reading_id = (
+      select id from public.meter_readings
+      where client_capture_id='00000000-0000-4000-8000-000000000552'
+    )
+  ),
+  1,
+  'retry after deactivation does not issue a duplicate invoice'
 );
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000522',true);
