@@ -224,3 +224,36 @@ The special `mizan_claim_subtenant_user_slot(text)` onboarding path was inspecte
 The new audit documentation commit `8964072b80b9c930977511cbb4a38cca6e048331` passed MIZAN CI and database-contract. The approved Vercel project `mizanafterv1` status was successful on that commit; unrelated Vercel contexts `mizanafter-gojh` and `mizanafter` reported failures and were not treated as the approved deployment.
 
 This narrows the anonymous callable SECURITY DEFINER finding to the known PostGIS extension boundary, but does not close #84, prove the database migration history is reconciled, or authorize a production release.
+
+
+## 15. Fresh production and CI revalidation — 2026-10-18
+
+### Repository and checks
+
+Current `main` was read as `18610ea89847f5d6840e74d242dd6685f2d1b76b`.
+
+- MIZAN CI run [39069316622](https://github.com/m86781653-crypto/mizanafter/actions/runs/39069316622): success.
+- Database-contract run [39069316621](https://github.com/m86781653-crypto/mizanafter/actions/runs/39069316621): success.
+- The status for the explicitly approved Vercel project `mizanafterv1` is success on this commit.
+- Separate status contexts `mizanafter-gojh` and `mizanafter` are failures associated with Vercel build-rate-limit URLs. They are not substituted for the approved project and remain recorded as separate contexts.
+
+### Fresh Supabase Security Advisor snapshot
+
+Observed at 2026-10-18T12:47:01Z:
+
+- Three anonymous-callable `public.st_estimatedextent` SECURITY DEFINER overloads remain.
+- `public.spatial_ref_sys` remains exposed with RLS disabled.
+- PostGIS remains installed in `public`.
+- Auth leaked-password protection remains disabled.
+- Two sequence-counter tables have RLS enabled with no policies; intended access path must be verified before changing policies.
+- Twenty-nine authenticated-callable SECURITY DEFINER functions are still reported. The static function-definition inventory found an authentication guard pattern, but this does not establish complete object-level authorization correctness.
+
+### Meter-reading production data integrity snapshot
+
+A read-only aggregate over `public.meter_readings` returned 10 rows. All 10 have non-null `client_capture_id`, image URL, AI model, and quality-review status; no duplicate non-null capture IDs were observed. The live table has a partial unique index on `client_capture_id` where it is not null. This is a point-in-time data snapshot, not an offline/retry/conflict acceptance test and not proof that all AI fields are persisted correctly across every code path.
+
+### Migration state and release decision
+
+Live Supabase migration history still contains 163 records, with latest version `20261001152927` / `20261001150000_fix_profile_update_policy_recursion`. Repository migration reconciliation issue #87 remains open. CI's clean-chain database-contract success does not establish that pending repository migrations have been applied to production or that the live schema matches the repository.
+
+**Release status remains BLOCKED / NOT VERIFIED.** No live production schema, data, or Auth configuration was changed in this revalidation. Open release gates #84, #87, #88, and #89 remain open; #85 and #91 remain open hardening/integrity items.
