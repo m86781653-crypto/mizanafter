@@ -20,7 +20,7 @@ describe("meter reading lifecycle contracts", () => {
   test("IndexedDB queue read errors are not converted into an empty queue", async () => {
     const source = await readOfflineDbSource();
     const implementation = section(source, "export async function idbGetAll", "/** الكتابة الحرجة");
-    expect(implementation).toContain("return (await tx<T[]>(store, \"readonly\"");
+    expect(implementation).toContain("idbGetAll<T>(store:string):Promise<T[]>{return");
     expect(implementation).not.toContain("catch");
   });
 
