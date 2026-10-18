@@ -9,6 +9,7 @@ type Backend = {
   lostRpcResponse: boolean;
   rejectFirstRpc: boolean;
   rejectedRpc: boolean;
+  meterActive: boolean;
 };
 
 async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; rejectFirstRpc?: boolean } = {}) {
@@ -21,6 +22,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     lostRpcResponse: false,
     rejectFirstRpc: options.rejectFirstRpc ?? false,
     rejectedRpc: false,
+    meterActive: true,
   };
 
   await page.route('https://test.supabase.co/**', async (route) => {
@@ -63,14 +65,27 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       }
 
       let row = backend.serverRows.get(captureId);
-      if (!row) {
-        row = { id: `server-reading-${backend.serverRows.size + 1}`, client_capture_id: captureId };
-        backend.serverRows.set(captureId, row);
-        if (backend.loseFirstRpcResponse && !backend.lostRpcResponse) {
-          backend.lostRpcResponse = true;
-          await route.abort('failed');
-          return;
-        }
+      if (row) {
+        // The authorized idempotency lookup must precede mutable meter-status checks.
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+        return;
+      }
+      if (!backend.meterActive) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'P0001', message: 'METER_NOT_ACTIVE', details: null, hint: null }),
+        });
+        return;
+      }
+
+      row = { id: `server-reading-${backend.serverRows.size + 1}`, client_capture_id: captureId };
+      backend.serverRows.set(captureId, row);
+      if (backend.loseFirstRpcResponse && !backend.lostRpcResponse) {
+        backend.lostRpcResponse = true;
+        backend.meterActive = false;
+        await route.abort('failed');
+        return;
       }
 
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) });
@@ -125,6 +140,7 @@ test('real browser IndexedDB preserves photo and stable id across reload after c
   const first = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
   expect(first).toEqual({ synced: 0, failed: 1 });
   expect(backend.serverRows.size).toBe(1);
+  expect(backend.meterActive).toBe(false);
   expect(backend.rpcCalls).toEqual([captureId]);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 
