@@ -183,6 +183,8 @@ jobs:
         run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
       - name: Run idempotent MRX retry state-order contract
         run: supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
+      - name: Run MRX retry-after-deactivation behavior test
+        run: supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
 
       - name: Stop local Supabase
         if: always()
