@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { classifyVerificationError, verificationFailureMessage } from "./meter-reading-lifecycle";
 
 async function readPageSource() {
@@ -22,6 +22,13 @@ type FakeQueueItem = {
   lastAttemptAt?: string;
   [key: string]: unknown;
 };
+
+const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+afterEach(() => {
+  if (originalNavigatorDescriptor) Object.defineProperty(globalThis, "navigator", originalNavigatorDescriptor);
+  else Reflect.deleteProperty(globalThis, "navigator");
+});
 
 const fakeSyncState: {
   queue: FakeQueueItem[];
@@ -97,6 +104,7 @@ mock.module("@/lib/supabase", () => ({
 const syncModulePromise = import("./mirrorSync");
 
 function resetFakeSync(mode: "rpc-timeout" | "upload-timeout") {
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
   const clientId = "stable-capture-id";
   fakeSyncState.queue = [{
     clientId,
