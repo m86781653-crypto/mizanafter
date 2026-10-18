@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { idbDelete, idbGet, idbGetAll, idbGetStrict, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
+import { idbDelete, idbGetAll, idbGetStrict, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
 
 export type QueueStatus = "pending" | "syncing" | "synced" | "failed";
 
