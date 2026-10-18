@@ -49,7 +49,7 @@ export function ReadingsPage() {
   const [reviewSaving, setReviewSaving] = useState<string | null>(null);
 
   useEffect(() => {
-    startMeterReadingSync();
+    return startMeterReadingSync();
   }, []);
 
   useEffect(() => {
