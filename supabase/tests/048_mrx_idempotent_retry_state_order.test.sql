@@ -15,7 +15,7 @@ declare
 begin
   select regexp_replace(pg_get_functiondef(to_regprocedure(
     'public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)'
-  )), '\\s+', ' ', 'g') into v_def;
+  )), E'\\s+', ' ', 'g') into v_def;
   if v_def is null then raise exception 'MRX_CAPTURE_RPC_MISSING'; end if;
 
   v_auth := position('AUTH_REQUIRED' in v_def);
