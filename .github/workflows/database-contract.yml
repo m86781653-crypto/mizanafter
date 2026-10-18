@@ -181,6 +181,8 @@ jobs:
 
       - name: Run project lifecycle access behavior
         run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
+      - name: Run idempotent MRX retry state-order contract
+        run: supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
 
       - name: Stop local Supabase
         if: always()
