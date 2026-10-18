@@ -77,7 +77,7 @@ mock.module("@/lib/supabase", () => ({
     storage: {
       from: () => ({
         upload: async (path: string) => {
-          if (fakeSyncState.uploadedPaths.has(path)) return { error: { message: "The resource already exists" } };
+          if (fakeSyncState.uploadedPaths.has(path)) return { error: { message: "The resource already exists", statusCode: "409" } };
           fakeSyncState.uploadedPaths.add(path);
           if (fakeSyncState.loseUploadResponse && !fakeSyncState.uploadResponseLost) {
             fakeSyncState.uploadResponseLost = true;
@@ -291,7 +291,7 @@ describe("meter reading lifecycle contracts", () => {
     const upload = section(source, "async function uploadEvidence", "async function syncOne");
     const syncOne = section(source, "async function syncOne", "export async function syncPendingReadings");
     expect(upload).toContain("${item.clientId}");
-    expect(upload).toContain("already exists");
+    expect(upload).toContain('(error as { statusCode?: unknown }).statusCode === "409"');
     expect(syncOne).toContain("p_client_capture_id: item.clientId");
     expect(syncOne).toContain("p_image_url: imagePath");
     expect(syncOne).not.toContain("supabase.storage.from('meter-readings').remove");
