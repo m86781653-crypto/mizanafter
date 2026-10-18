@@ -13,6 +13,11 @@ function section(source: string, startMarker: string, endMarker: string) {
 }
 
 describe("meter reading lifecycle contracts", () => {
+  test("readings page releases the meter sync scheduler on unmount", async () => {
+    const source = await readPageSource();
+    expect(source).toContain("useEffect(() => {\\n    return startMeterReadingSync();\\n  }, []);");
+  });
+
   test("identity mismatch has an explicit Arabic user-facing message", () => {
     expect(verificationFailureMessage("IDENTITY_FAILED")).toContain("رقم العداد غير مطابق");
   });
