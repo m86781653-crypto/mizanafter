@@ -257,3 +257,20 @@ A read-only aggregate over `public.meter_readings` returned 10 rows. All 10 have
 Live Supabase migration history still contains 163 records, with latest version `20261001152927` / `20261001150000_fix_profile_update_policy_recursion`. Repository migration reconciliation issue #87 remains open. CI's clean-chain database-contract success does not establish that pending repository migrations have been applied to production or that the live schema matches the repository.
 
 **Release status remains BLOCKED / NOT VERIFIED.** No live production schema, data, or Auth configuration was changed in this revalidation. Open release gates #84, #87, #88, and #89 remain open; #85 and #91 remain open hardening/integrity items.
+
+
+## 16. MRX ambiguous online outcome — source-path review, 2026-10-18
+
+A new verification gate is tracked in [issue #93](https://github.com/m86781653-crypto/mizanafter/issues/93).
+
+Source review of `src/pages/ReadingsPage.tsx` found that each online save attempt creates a new capture UUID, uploads the image, invokes `mrx_capture_meter_reading`, and removes the image on any returned RPC error. The current client flow does not distinguish a definitive business-rule rejection from an ambiguous network outcome, and it does not retain the capture UUID for a retry.
+
+The live RPC definition was read-only inspected. It returns an existing row when the same non-null `client_capture_id` and meter match, before same-day duplicate validation; the live table has a unique partial index on `client_capture_id`. This establishes a server idempotency path when the same ID is reused, but the inspected client path does not currently retain it across save attempts.
+
+**Classification:** code-supported failure mode requiring deterministic reproduction; no production incident or data loss is asserted. Do not change the live schema to test this. Required tests include RPC commit followed by client timeout, retry with the same ID, no duplicate invoice, lost upload response, and safe handling of definitive rejections. Keep this gate open until isolated integration/fault-injection evidence exists.
+
+## 17. Post-merge test-runner wiring
+
+PR #92 was squash-merged as `e6d3105b7062e3ca97f4818ed48445e2ec23f830`. On that commit, MIZAN CI run [39130996727](https://github.com/m86781653-crypto/mizanafter/actions/runs/39130996727) completed successfully, including the Bun lifecycle tests, typecheck, lint, and build. Database-contract run [39130996717](https://github.com/m86781653-crypto/mizanafter/actions/runs/39130996717) remained in progress at the last read. The approved Vercel project status was pending at the last read; Vercel deployment detail lookup was denied by the connected account's current scope, so deployment readiness is not independently verified here.
+
+The lifecycle tests now execute in CI but mainly assert source contracts and helper behavior. They do not yet cover real IndexedDB restart durability or ambiguous online/offline network outcomes.
