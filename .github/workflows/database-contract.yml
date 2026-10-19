@@ -189,6 +189,8 @@ jobs:
         run: supabase test db supabase/tests/051_meter_business_date_contract.test.sql
       - name: Run audit event identifier contract
         run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
+      - name: Run governed manual meter exception behavior test
+        run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
 
       - name: Stop local Supabase
         if: always()
