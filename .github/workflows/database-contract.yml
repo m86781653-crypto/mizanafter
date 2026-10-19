@@ -195,6 +195,8 @@ jobs:
         run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
       - name: Run PostGIS API surface contract
         run: supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
+      - name: Run profile role provisioning alignment contract
+        run: supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
 
       - name: Stop local Supabase
         if: always()
