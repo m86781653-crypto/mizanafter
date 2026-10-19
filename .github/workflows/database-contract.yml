@@ -187,6 +187,8 @@ jobs:
         run: supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
       - name: Run meter business-date contract
         run: supabase test db supabase/tests/051_meter_business_date_contract.test.sql
+      - name: Run audit event identifier contract
+        run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
 
       - name: Stop local Supabase
         if: always()
