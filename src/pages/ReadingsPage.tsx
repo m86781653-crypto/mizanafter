@@ -180,6 +180,8 @@ export function ReadingsPage() {
     setSearch(meter.customers.name_ar);
     setShowResults(false);
     setCapturedPhoto(null);
+    setOcrFailed(false);
+    setManualEntry(false);
     setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
     const hasTodayReading = readings.some((r) => r.meter_id === meter.id && r.business_date === today && !['void','exception'].includes(r.status));
     setFormError(hasTodayReading ? 'تم تسجيل قراءة لهذا العداد اليوم. يمنع النظام تكرار القراءة في نفس التاريخ.' : null);
