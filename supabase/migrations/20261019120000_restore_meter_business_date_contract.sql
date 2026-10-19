@@ -1,8 +1,8 @@
--- Restore the canonical Yemen-local business-day contract for meter readings.
--- Production inspection confirmed this column, trigger, and uniqueness boundary exist in the
--- linked database but are absent from the repository's clean migration chain.
+-- Restore meter-reading fields that exist in production and are required by the canonical MRX RPC.
+-- Production inspection found these fields/triggers/indexes absent from the repository's clean chain.
 ALTER TABLE public.meter_readings
-  ADD COLUMN IF NOT EXISTS business_date date;
+  ADD COLUMN IF NOT EXISTS business_date date,
+  ADD COLUMN IF NOT EXISTS ai_detected_meter_number text;
 
 CREATE OR REPLACE FUNCTION public.set_meter_reading_business_date()
 RETURNS trigger
