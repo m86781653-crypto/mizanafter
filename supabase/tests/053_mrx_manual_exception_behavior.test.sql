@@ -99,7 +99,7 @@ select ok(exists(
 select is((select last_reading from public.meters where id='00000000-0000-4000-8000-000000000641'),
  123::numeric,'successful manual exception advances the meter baseline');
 
-do $
+do $$
 declare v_rejected boolean := false;
 begin
  begin
@@ -112,11 +112,11 @@ begin
   if sqlerrm='EXCEPTION_EVIDENCE_REQUIRED' then v_rejected:=true; else raise; end if;
  end;
  if not v_rejected then raise exception 'MANUAL_EXCEPTION_WITHOUT_EVIDENCE_ACCEPTED'; end if;
-end $;
+end $$;
 
 select ok(true,'server rejects manual exception captures without a photo evidence path');
 
-do $
+do $$
 declare v_rejected boolean := false;
 begin
  begin
@@ -132,7 +132,7 @@ begin
   if sqlerrm='MANUAL_EXCEPTION_OCR_METADATA_FORBIDDEN' then v_rejected:=true; else raise; end if;
  end;
  if not v_rejected then raise exception 'MANUAL_EXCEPTION_ACCEPTED_UNVERIFIED_OCR_METADATA'; end if;
-end $;
+end $$;
 
 select ok(true,'server rejects fabricated OCR metadata on manual exception captures');
 
