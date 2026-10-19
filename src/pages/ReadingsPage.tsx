@@ -320,6 +320,8 @@ export function ReadingsPage() {
   const consumption = selectedMeter && form.reading_value ? Math.max(Number(form.reading_value) - Number(selectedMeter.last_reading), 0) : 0;
   const unresolvedQueue = queuedReadings.filter((item) => item.status !== 'synced');
   const failedQueueCount = unresolvedQueue.filter((item) => item.status === 'failed').length;
+  const conflictQueueCount = unresolvedQueue.filter((item) => item.status === 'conflict').length;
+  const retryableQueueCount = unresolvedQueue.filter((item) => item.status === 'pending' || item.status === 'failed').length;
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
   if (loading) return <LoadingSpinner label="جاري تجهيز سجل القراءة الميداني..." />;
@@ -345,13 +347,13 @@ export function ReadingsPage() {
 
       <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">بانتظار المزامنة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)}</p></div>
-          <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || unresolvedQueue.length === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
+          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">غير مكتملة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)} · تتطلب مراجعة: {formatNumber(conflictQueueCount)}</p></div>
+          <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || retryableQueueCount === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
         </div>
         {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}
         {queueSyncError && <div role="alert" className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueSyncError}</div>}
         {!queueReadError && unresolvedQueue.length === 0 && <p className="text-sm text-success-700">لا توجد قراءات محلية بانتظار المزامنة لهذا المشروع.</p>}
-        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
+        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'conflict' ? 'text-warning-800 font-semibold' : item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'conflict' ? 'تتطلب مراجعة قبل الإرسال' : item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.status === 'conflict' && <p className="mt-1 text-xs text-warning-800">لم تُعتمد القراءة ولم تُحذف الصورة. لا تعاود إدخالها ولا تُعد إرسالها تلقائياً؛ يلزم التحقق من القراءة السابقة واتباع إجراء الاستثناء المعتمد.</p>}{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
         {unresolvedQueue.length > 5 && <p className="text-xs text-neutral-500">تُعرض أول 5 قراءات من أصل {formatNumber(unresolvedQueue.length)} قراءة غير متزامنة.</p>}
       </section>
 
