@@ -413,3 +413,15 @@ The existing repository migrations `20261017170000_require_active_project_tenant
 5. Obtain explicit release authorization and use the documented controlled Supabase migration path only after all gates pass.
 
 No production DDL/DML or migration-history repair was performed in this continuation.
+
+
+## Additional direct security-advisor evidence — 2026-10-19
+
+Supabase Security Advisor observed:
+- Three `public.st_estimatedextent` overloads remain `SECURITY DEFINER` and executable by `anon`, `authenticated`, and `PUBLIC`.
+- `public.spatial_ref_sys` has RLS disabled and is directly readable by `anon` and `authenticated`.
+- The advisor also reports 29 `SECURITY DEFINER` functions callable by authenticated users. This broad category requires per-function authorization review; it is not a basis for blanket revocation because some public RPCs are intentionally governed by explicit authorization.
+
+Direct SQL privilege checks confirmed all three `st_estimatedextent` overloads are executable by browser roles and PUBLIC. The current source tree contains `20260930230000_revoke_postgis_estimatedextent_client_execution.sql`, but its intended effect is not reflected in live privileges. The existing source tree also has earlier PostGIS catalog-revocation migrations, while the live catalog remains readable. This is a live/schema drift finding, not evidence that the migration text itself was executed successfully in production.
+
+To close a test gap, PR #99 now adds `supabase/tests/055_postgis_api_surface_contract.test.sql` and wires it into database-contract CI. The test asserts that all three overloads and `spatial_ref_sys` are not exposed to browser roles/PUBLIC. CI for the updated head is pending at the time of this report update. No live grants, RLS settings, or functions were changed.
