@@ -451,3 +451,16 @@ Current branch head `40f22a0a7d979b805e1c2353bfa787648628214b` has new MIZAN CI/
 ### Public-schema default function privileges
 
 A direct read-only query of `pg_default_acl` found a default ACL for owner role `supabase_admin`, schema `public`, object type functions, granting `EXECUTE` by default to `anon`, `authenticated`, and `service_role`. This is a separate default-privilege concern because future public-schema functions created by that role may inherit client execution. The live migration ledger contains `lock_down_public_default_privileges`, but the corresponding migration file is absent from the current repository tree, and the actual live default ACL remains permissive. The scope/owner of that migration cannot be inferred from its ledger name alone. Do not globally revoke default privileges until the role-specific migration authority and required RPC grants are tested; treat this as a separate security remediation gate.
+
+
+## Latest Supabase Advisor snapshot — 2026-10-19
+
+The live Supabase Advisor currently reports:
+- **Security ERROR:** `public.spatial_ref_sys` is exposed in the public schema with RLS disabled.
+- **Security WARN:** leaked-password protection is disabled in Supabase Auth.
+- **Security WARN:** three `public.st_estimatedextent` SECURITY DEFINER overloads are executable by `anon`.
+- **Security WARN:** 29 SECURITY DEFINER functions are executable by authenticated users; each requires intent-aware review, not blanket revocation.
+- **Performance INFO:** 28 foreign keys without covering indexes and 50 indexes reported unused. These are candidates for workload-aware review; no index was added or removed based solely on the advisor output.
+- **Security INFO:** `public.seq_counters` and `public.project_seq_counters` have RLS enabled without policies. Direct grants should be reviewed alongside their intended private-RPC-only access model.
+
+Leaked-password protection is an Auth configuration setting; the current connected Supabase toolset does not expose a read/update action for that setting. It remains unverified/configuration-blocked here and was not changed.
