@@ -25,6 +25,12 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+      - name: Install pinned Playwright runtime test runner
+        run: npm install --no-save --no-package-lock @playwright/test@1.55.0
+      - name: Install Chromium for isolated MRX runtime tests
+        run: npx playwright install --with-deps chromium
+      - name: Verify MRX persistence and ambiguous-outcome recovery in Chromium
+        run: npx playwright test --config=playwright.mrx.config.ts
       - name: Verify offline photo acknowledgement ordering
         run: |
           node --input-type=module <<'NODE'

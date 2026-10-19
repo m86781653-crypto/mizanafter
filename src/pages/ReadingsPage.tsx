@@ -43,6 +43,8 @@ export function ReadingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ocrProcessing, setOcrProcessing] = useState(false);
+  const [ocrFailed, setOcrFailed] = useState(false);
+  const [manualEntry, setManualEntry] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -178,6 +180,8 @@ export function ReadingsPage() {
     setSearch(meter.customers.name_ar);
     setShowResults(false);
     setCapturedPhoto(null);
+    setOcrFailed(false);
+    setManualEntry(false);
     setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
     const hasTodayReading = readings.some((r) => r.meter_id === meter.id && r.business_date === today && !['void','exception'].includes(r.status));
     setFormError(hasTodayReading ? 'تم تسجيل قراءة لهذا العداد اليوم. يمنع النظام تكرار القراءة في نفس التاريخ.' : null);
@@ -197,6 +201,8 @@ export function ReadingsPage() {
     setCapturedPhoto({ file, previewUrl });
     setForm((f) => ({ ...f, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' }));
     setFormError(null);
+    setOcrFailed(false);
+    setManualEntry(false);
     setOcrProcessing(true);
     captureLocation();
     try {
@@ -217,8 +223,10 @@ export function ReadingsPage() {
         ai_confidence: String(result.readingConfidence),
         detected_meter_serial: result.detectedMeterSerialNumber || '',
       }));
+      setOcrFailed(false);
       toast.success('تم التحقق من هوية العداد واستخراج القراءة آلياً.');
     } catch (err) {
+      setOcrFailed(true);
       setFormError(err instanceof Error ? err.message : 'تعذر تحليل صورة العداد');
     } finally {
       setOcrProcessing(false);
@@ -233,78 +241,64 @@ export function ReadingsPage() {
     const value = Number(form.reading_value);
     const confidence = Number(form.ai_confidence);
     if (!Number.isFinite(value) || value < 0) { setFormError('القراءة الحالية غير صحيحة.'); return; }
-    if (!Number.isFinite(confidence) || confidence < 70) { setFormError('الثقة في استخراج القراءة أقل من الحد المسموح. أعد التصوير.'); return; }
-    if (!form.detected_meter_serial) { setFormError('تعذر حفظ إثبات هوية العداد المستخرج من الصورة. أعد التصوير.'); return; }
-    if (value < selectedMeter.last_reading) { setFormError('القراءة الحالية أقل من القراءة السابقة. يلزم مسار استثناء.'); return; }
+    if (manualEntry) {
+      if (!form.notes.trim()) { setFormError('الإدخال اليدوي الاستثنائي يتطلب توثيق سبب الإدخال ونتيجة التحقق البشري من هوية العداد.'); return; }
+    } else {
+      if (!Number.isFinite(confidence) || confidence < 70) { setFormError('الثقة في استخراج القراءة أقل من الحد المسموح. أعد التصوير.'); return; }
+      if (!form.detected_meter_serial) { setFormError('تعذر حفظ إثبات هوية العداد المستخرج من الصورة. أعد التصوير.'); return; }
+    }
+    if (value < selectedMeter.last_reading) { setFormError('القراءة الحالية أقل من القراءة السابقة. يلزم إجراء استثناء معتمد؛ لم تُرسل القراءة.'); return; }
 
     setSaving(true);
     const readingDate = new Date().toISOString();
     try {
+      const queued = await addPendingReading({
+        customerId: selectedMeter.customer_id!,
+        meterId: selectedMeter.id,
+        meterNumber: selectedMeter.meter_number,
+        meterSerialNumber: selectedMeter.serial_number!,
+        projectId: currentProject.id,
+        current: value,
+        readingDate,
+        latitude: form.gps_lat ? Number(form.gps_lat) : null,
+        longitude: form.gps_lng ? Number(form.gps_lng) : null,
+        accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
+        readingSource: manualEntry ? 'MANUAL' : 'OCR',
+        aiExtractedValue: manualEntry ? null : value,
+        aiConfidence: manualEntry ? null : confidence,
+        aiModel: manualEntry ? null : 'local-ocr',
+        detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial,
+        notes: form.notes || null,
+      }, capturedPhoto.file);
+
+      // Persist the capture and its evidence before any network request. The queue's
+      // clientId is the idempotency key used by both Storage and the governed RPC.
+      setSelectedMeter(null);
+      setCapturedPhoto(null);
+      setOcrFailed(false);
+      setManualEntry(false);
+      setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
+
       if (!navigator.onLine) {
-        await addPendingReading({
-          customerId: selectedMeter.customer_id!,
-          meterId: selectedMeter.id,
-          meterNumber: selectedMeter.meter_number,
-          meterSerialNumber: selectedMeter.serial_number!,
-          projectId: currentProject.id,
-          current: value,
-          readingDate,
-          latitude: form.gps_lat ? Number(form.gps_lat) : null,
-          longitude: form.gps_lng ? Number(form.gps_lng) : null,
-          accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
-          readingSource: 'OCR',
-          aiExtractedValue: value,
-          aiConfidence: confidence,
-          aiModel: 'local-ocr',
-          detectedMeterSerialNumber: form.detected_meter_serial,
-          notes: form.notes || null,
-        }, capturedPhoto.file);
         toast.success('تم حفظ القراءة والصورة محلياً. ستتم المزامنة تلقائياً عند عودة الاتصال.');
-        setSelectedMeter(null);
-        setCapturedPhoto(null);
-        setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
         return;
       }
 
-      const clientCaptureId = crypto.randomUUID();
-      const extension = capturedPhoto.file.type.includes('png') ? 'png' : capturedPhoto.file.type.includes('webp') ? 'webp' : 'jpg';
-      const imagePath = `${currentProject.id}/${selectedMeter.id}/${clientCaptureId}.${extension}`;
-      const upload = await supabase.storage.from('meter-readings').upload(imagePath, capturedPhoto.file, { contentType: capturedPhoto.file.type || 'image/jpeg', upsert: false });
-      if (upload.error) throw new Error(`تعذر حفظ صورة العداد: ${upload.error.message}`);
-
-      const { data, error } = await supabase.rpc('mrx_capture_meter_reading', {
-        p_meter_id: selectedMeter.id,
-        p_reading_value: value,
-        p_reading_date: readingDate,
-        p_reading_method: 'photo',
-        p_image_url: imagePath,
-        p_gps_lat: form.gps_lat ? Number(form.gps_lat) : null,
-        p_gps_lng: form.gps_lng ? Number(form.gps_lng) : null,
-        p_gps_accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
-        p_ai_extracted_value: value,
-        p_ai_confidence: confidence,
-        p_ai_model: 'local-ocr',
-        p_notes: form.notes || null,
-        p_client_capture_id: clientCaptureId,
-        p_detected_meter_number: form.detected_meter_serial,
-      });
-      if (error) {
-        await supabase.storage.from('meter-readings').remove([imagePath]);
-        throw new Error(error.message);
+      try {
+        await syncPendingReadings(true);
+        const latest = (await getPendingReadings()).find((item) => item.clientId === queued.clientId);
+        if (latest?.status === 'synced') {
+          toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
+          void load();
+        } else {
+          const detail = latest?.lastError ? ` التفاصيل: ${latest.lastError}` : '';
+          toast.warning(`حُفظت القراءة والصورة محلياً، لكن لم يتأكد اكتمال المزامنة. ستبقى محفوظة لإعادة المحاولة.${detail}`);
+        }
+      } catch (syncError) {
+        const detail = syncError instanceof Error ? syncError.message : String(syncError);
+        toast.warning(`حُفظت القراءة والصورة محلياً، لكن تعذر التحقق من المزامنة. لا تعاود إدخال القراءة؛ ستبقى في الطابور المحلي. التفاصيل: ${detail}`);
       }
-
-      const recorded = data as MeterReading;
-      setReadings((rows) => [recorded, ...rows]);
-      setMeters((rows) => rows.map((m) => m.id === selectedMeter.id ? { ...m, last_reading: value, last_reading_date: readingDate } : m));
-      if (recorded.anomaly_flag) {
-        toast.warning(`تم تسجيل القراءة، لكن نظام جودة القراءة طلب مراجعتها: ${recorded.anomaly_reason || 'إشارة جودة غير طبيعية'}`);
-      } else {
-        toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
-      }
-      setSelectedMeter(null);
-      setCapturedPhoto(null);
-      setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
-      void load();
+      return;
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'تعذر تسجيل القراءة');
     } finally {
@@ -340,6 +334,8 @@ export function ReadingsPage() {
   const consumption = selectedMeter && form.reading_value ? Math.max(Number(form.reading_value) - Number(selectedMeter.last_reading), 0) : 0;
   const unresolvedQueue = queuedReadings.filter((item) => item.status !== 'synced');
   const failedQueueCount = unresolvedQueue.filter((item) => item.status === 'failed').length;
+  const conflictQueueCount = unresolvedQueue.filter((item) => item.status === 'conflict').length;
+  const retryableQueueCount = unresolvedQueue.filter((item) => item.status === 'pending' || item.status === 'failed').length;
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
   if (loading) return <LoadingSpinner label="جاري تجهيز سجل القراءة الميداني..." />;
@@ -365,13 +361,13 @@ export function ReadingsPage() {
 
       <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">بانتظار المزامنة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)}</p></div>
-          <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || unresolvedQueue.length === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
+          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">غير مكتملة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)} · تتطلب مراجعة: {formatNumber(conflictQueueCount)}</p></div>
+          <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || retryableQueueCount === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
         </div>
         {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}
         {queueSyncError && <div role="alert" className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueSyncError}</div>}
         {!queueReadError && unresolvedQueue.length === 0 && <p className="text-sm text-success-700">لا توجد قراءات محلية بانتظار المزامنة لهذا المشروع.</p>}
-        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
+        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'conflict' ? 'text-warning-800 font-semibold' : item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'conflict' ? 'تتطلب مراجعة قبل الإرسال' : item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.status === 'conflict' && <p className="mt-1 text-xs text-warning-800">لم تُعتمد القراءة ولم تُحذف الصورة. لا تعاود إدخالها ولا تُعد إرسالها تلقائياً؛ يلزم التحقق من القراءة السابقة واتباع إجراء الاستثناء المعتمد.</p>}{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
         {unresolvedQueue.length > 5 && <p className="text-xs text-neutral-500">تُعرض أول 5 قراءات من أصل {formatNumber(unresolvedQueue.length)} قراءة غير متزامنة.</p>}
       </section>
 
@@ -420,14 +416,16 @@ export function ReadingsPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div><label className="label-field">القراءة الحالية</label><input className="input-field text-lg font-bold" value={form.reading_value} readOnly placeholder="تُملأ تلقائياً من الصورة"/></div>
+            <div><label className="label-field">القراءة الحالية</label><input className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry} inputMode={manualEntry ? 'decimal' : undefined} onChange={(e) => setForm({ ...form, reading_value: e.target.value })} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
             <div><label className="label-field">الاستهلاك المحسوب</label><div className="input-field bg-neutral-50 font-bold">{formatNumber(consumption)} م³</div></div>
-            <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
+            <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{manualEntry ? 'إدخال يدوي — دون ثقة OCR' : form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
           </div>
 
-          <div><label className="label-field">ملاحظة ميدانية (اختيارية)</label><textarea className="input-field min-h-20" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية."/></div>
+          <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر OCR وكيف تحققت من هوية العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
+          {ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
+          {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">يتطلب هذا المسار صلاحية meter.exception وتوثيق السبب. لا يسمح بتسجيل قراءة أقل من القراءة السابقة؛ تعارض انخفاض القراءة ينتظر إجراءً معتمداً منفصلاً.</div>}
 
           <div className="flex gap-3">
             <button className="btn-secondary flex-1" onClick={() => setSelectedMeter(null)}>إلغاء</button>
