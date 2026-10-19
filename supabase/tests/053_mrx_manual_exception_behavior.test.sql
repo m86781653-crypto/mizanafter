@@ -120,7 +120,7 @@ select ok(true,'ordinary meter reader cannot submit a manual exception without m
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
 
-do $
+do $$
 declare v_rejected boolean := false;
 begin
  begin
@@ -134,7 +134,7 @@ begin
   if sqlerrm='READING_DECREASE_REQUIRES_EXCEPTION' then v_rejected:=true; else raise; end if;
  end;
  if not v_rejected then raise exception 'LOWER_READING_BYPASSED_UNGOVERNED_CONFLICT_POLICY'; end if;
-end $;
+end $$;
 
 select ok(true,'manual exception does not bypass the unresolved decreasing-reading business rule');
 
