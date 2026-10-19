@@ -267,9 +267,26 @@ describe("meter reading lifecycle contracts", () => {
     const save = section(source, "const save = async", "const reviewReading = async");
     expect(save).toContain("if (!navigator.onLine)");
     expect(save).toContain("await addPendingReading({");
-    expect(save).toContain("readingSource: 'OCR'");
+    expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
     expect(save).toContain("detectedMeterSerialNumber: form.detected_meter_serial");
     expect(save).toContain("}, capturedPhoto.file)");
+  });
+
+  test("OCR failure preserves the captured photo and offers a permission-gated manual fallback", async () => {
+    const source = await readPageSource();
+    const capture = section(source, "const handleCapture = async", "const save = async");
+    const save = section(source, "const save = async", "const reviewReading = async");
+    expect(capture).toContain("setCapturedPhoto({ file, previewUrl })");
+    expect(capture).toContain("setOcrFailed(true)");
+    expect(source).toContain("ocrFailed && capturedPhoto && !manualEntry");
+    expect(source).toContain("الانتقال إلى الإدخال اليدوي الاستثنائي");
+    expect(source).toContain("يتحقق الخادم من الصلاحية قبل التسجيل");
+    expect(save).toContain("if (manualEntry)");
+    expect(save).toContain("EXCEPTION");
+    expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
+    expect(save).toContain("notes: form.notes || null");
+    expect(save).toContain("}, capturedPhoto.file)");
+    expect(save).toContain("if (value < selectedMeter.last_reading)");
   });
 
   test("online and offline captures persist one local queue item before any network sync", async () => {
