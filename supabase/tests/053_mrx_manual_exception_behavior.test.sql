@@ -2,12 +2,12 @@
 -- The authorized exception role must preserve human reason/evidence, audit the decision,
 -- and issue exactly one invoice; ordinary meter readers must not bypass exception authority.
 begin;
-select plan(13);
+select plan(15);
 
-insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
+insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id,timezone)
 values
- ('00000000-0000-4000-8000-000000000601','MRX Manual Main','MRX Manual Main','main_tenant','active',null),
- ('00000000-0000-4000-8000-000000000602','MRX Manual Sub','MRX Manual Sub','sub_tenant','active','00000000-0000-4000-8000-000000000601');
+ ('00000000-0000-4000-8000-000000000601','MRX Manual Main','MRX Manual Main','main_tenant','active',null,'Asia/Aden'),
+ ('00000000-0000-4000-8000-000000000602','MRX Manual Sub','MRX Manual Sub','sub_tenant','active','00000000-0000-4000-8000-000000000601','America/Los_Angeles');
 
 insert into public.projects (id,name_ar,tenant_id,status)
 values ('00000000-0000-4000-8000-000000000611','MRX Manual Project','00000000-0000-4000-8000-000000000602','active');
@@ -65,7 +65,7 @@ select is(private.mizan_can_write_project(
 
 select is((
  public.mrx_capture_meter_reading(
-  '00000000-0000-4000-8000-000000000641',123,'2026-10-19T10:00:00Z',
+  '00000000-0000-4000-8000-000000000641',123,'2026-10-19T06:30:00Z',
   'manual_exception',
   '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/00000000-0000-4000-8000-000000000661.jpg',
   null,null,null,null,null,null,
@@ -75,6 +75,18 @@ select is((
  )
 ).client_capture_id,'00000000-0000-4000-8000-000000000661'::uuid,
  'authorized manual exception records the stable capture ID');
+
+select is(
+ (select business_date from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000661'),
+ '2026-10-18'::date,
+ 'MRX uses the configured America/Los_Angeles business date instead of the Asia/Aden date'
+);
+
+select is(
+ (select billing_period_end from public.invoices where source_reading_id=(select id from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000661')),
+ '2026-10-18'::date,
+ 'invoice period end follows the same configured tenant business date'
+);
 
 select ok(exists(
  select 1 from public.meter_readings
