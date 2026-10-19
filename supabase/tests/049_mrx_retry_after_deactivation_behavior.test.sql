@@ -21,7 +21,7 @@ values
 
 insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id)
 values
- ('00000000-0000-4000-8000-000000000521','mrx-retry-owner@test.invalid','MRX Retry Owner','project_manager',false,'00000000-0000-4000-8000-000000000502'),
+ ('00000000-0000-4000-8000-000000000521','mrx-retry-owner@test.invalid','MRX Retry Owner','meter_reader',false,'00000000-0000-4000-8000-000000000502'),
  ('00000000-0000-4000-8000-000000000522','mrx-retry-other@test.invalid','MRX Retry Other','project_manager',false,'00000000-0000-4000-8000-000000000504');
 
 insert into public.customers (
@@ -61,11 +61,11 @@ values (
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000521',true);
 
-select is(private.mizan_user_role(), 'tenant_manager'::text,
-  'project manager resolves to the governed tenant-manager permission role');
+select is(private.mizan_user_role(), 'meter_reader'::text,
+  'authorized reading capture uses the governed meter-reader role');
 
 select is(private.mizan_has_permission('meter.capture'), true,
-  'the authorized project manager has the meter capture permission');
+  'the authorized meter reader has the meter capture permission');
 
 select is(private.mizan_can_write_project(
   '00000000-0000-4000-8000-000000000511','meter_readings','insert'
