@@ -282,7 +282,7 @@ describe("meter reading lifecycle contracts", () => {
     expect(source).toContain("الانتقال إلى الإدخال اليدوي الاستثنائي");
     expect(source).toContain("يتحقق الخادم من الصلاحية قبل التسجيل");
     expect(save).toContain("if (manualEntry)");
-    expect(save).toContain("EXCEPTION");
+    expect(save).toContain("الإدخال اليدوي الاستثنائي يتطلب توثيق سبب الإدخال");
     expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
     expect(save).toContain("notes: form.notes || null");
     expect(save).toContain("}, capturedPhoto.file)");
