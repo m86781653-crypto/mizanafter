@@ -191,6 +191,8 @@ jobs:
         run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
       - name: Run governed manual meter exception behavior test
         run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
+      - name: Run tenant timezone consistency contract
+        run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
 
       - name: Stop local Supabase
         if: always()
