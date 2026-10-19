@@ -372,3 +372,32 @@ PR #96 remains open and unmerged. These CI results verify the branch tests, not 
 ### Merge-base reconciliation required
 
 At the latest check, current `main` is `879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`, one commit ahead of the base SHA reported by PR #96 (`681e7ca1044ac6a5b4b04f48415d189a0526e2af`). The intervening main commit is `fix: restore MRX client capture id in clean schema`. PR #96's CI success is valid for its tested head only; it is not a substitute for reconciling the branch with current main and rerunning CI. Do not merge/deploy the stale-base PR until this reconciliation is completed and verified.
+
+
+## Direct live Supabase comparison — 2026-10-19 continuation
+
+### Observed live database facts
+
+Read-only queries against Supabase project `dofteozulbjwnzofcfmo` returned:
+- Migration ledger: 163 entries; maximum recorded version `20261001152927`.
+- `public.mrx_capture_meter_reading`: one function overload.
+- `public.tenants.timezone`: present.
+- Invoice foreign keys include:
+  - `invoices_customer_id_fkey`: `FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE`.
+  - `invoices_project_id_fkey`: `FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE`.
+  These are different relationships; only the customer FK is directly contradicted by the reviewed customer-financial-history requirement. Do not treat every cascade as interchangeable or remove the project FK without a separate approved design.
+- `public.customers` has an authenticated DELETE policy `mizan_tenant_delete` using `private.mizan_can_write_project(project_id, 'customers', 'delete')`.
+- Live `private.mizan_can_access_project(uuid)` does not check `projects.status = 'active'` in its same-tenant branch and does not check the project's status in the central/subtenant branch. The existing source migration `20261017170000_require_active_project_tenant_for_access.sql` adds active-project and active-tenant checks.
+- The existing source migration `20261017180000_preserve_customer_financial_history.sql` removes permissive client DELETE policies on customers and changes `invoices_customer_id_fkey` to `ON DELETE RESTRICT`. The observed live policy/FK still contradict those source requirements.
+
+### Migration reconciliation caveat
+
+The current `main` tree contains 132 SQL migration files; the live Supabase ledger has 163 rows. Repository filenames and live ledger version IDs are not a one-to-one comparison: many live rows use actual application timestamps while their `name` values encode a different migration filename timestamp. A naive version-string diff is therefore not a valid migration plan. The specific function/FK/policy comparisons above are direct schema evidence; the complete migration-history reconciliation remains a separate required task. No migration was applied to production.
+
+### Current-main replay of MRX changes
+
+A new branch, `fix/mrx-idempotent-online-capture-retry-main-sync`, was created directly from current `main` (`879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`). The 20 changed files from the previously tested MRX branch were replayed as one commit; the existing `20261018150000_add_meter_reading_client_capture_id.sql` blob was confirmed identical and was not overwritten. PR #99 is open: https://github.com/m86781653-crypto/mizanafter/pull/99 . At last check, MIZAN CI passed, database-contract was still running its final cleanup step, and the Cloudflare check failed (non-authoritative under the owner's explicit deployment scope). PR #99 must not be merged until database-contract completes successfully on its exact head.
+
+### Vercel scope limitation
+
+The connected Vercel listing did not return a project named `mizanafterv1`, and the direct project lookup returned `404 not_found` in the current connection scope. The deployment query for that exact app returned no records. This does not prove the owner's Vercel project is absent; it means this connection cannot currently verify it. Do not inspect, deploy, or substitute any other Vercel project. Production deployment remains unverified, and no deployment was triggered.
