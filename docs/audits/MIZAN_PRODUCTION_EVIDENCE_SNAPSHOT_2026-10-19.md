@@ -147,3 +147,41 @@ A review comment was added to PR #96 (comment ID 6274418226) with these findings
 ## Audit status
 
 The direct checks in this report are read-only. No production DDL/DML, migration application, application deployment, or Vercel configuration change was performed. Completion remains blocked on the P0 security and data-integrity gates, full migration/schema reconciliation, the reviewed MRX fixes and regression coverage, and post-deployment verification after an explicitly authorized rollout.
+
+
+## Follow-up validation of PR heads and deployment contexts — 2026-10-19 18:45 UTC
+
+### PR #96 current head
+
+- PR #96 remains open and unmerged.
+- Head: `2a782e0b9a39c568d46c3eaacdbf29c5eb1e62e4`.
+- Base: `681e7ca1044ac6a5b4b04f48415d189a0526e2af`; current `main` is `879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`.
+- GitHub compare reports the PR head is 69 commits ahead and 1 commit behind main. The one commit behind is the main-branch commit `879facc`, which adds `20261018150000_add_meter_reading_client_capture_id.sql`; the same migration content also exists in the PR head, so that specific file has identical content hashes. The branch relationship still needs to be reconciled before merge; do not infer absence of other merge conflicts from this one file.
+- MIZAN CI: success for this exact PR head: https://github.com/m86781653-crypto/mizanafter/actions/runs/39289734052
+- database-contract: success for this exact PR head: https://github.com/m86781653-crypto/mizanafter/actions/runs/39289734385
+- Commit status for this PR head shows the approved `Vercel – mizanafterv1` context as success. Two other contexts, `mizanafter` and `mizanafter-gojh`, are failed; they are not approved deployment targets and must not drive production decisions.
+- The PR's added browser runtime suite routes requests to a mocked `test.supabase.co` backend. This is valuable deterministic fault-injection coverage, but it is not a live Supabase end-to-end test. The separate database-contract suite runs the RPC against local Supabase; neither proves a production rollout.
+
+### PR #98 current head
+
+- PR #98 remains open and draft, unmerged.
+- Current head: `a6d79e565478ee743617b12b211e26adb631280c`.
+- MIZAN CI: success: https://github.com/m86781653-crypto/mizanafter/actions/runs/39303611328
+- database-contract: success: https://github.com/m86781653-crypto/mizanafter/actions/runs/39303611182
+- The report file was fetched again at this exact head and its latest MRX review section was verified present.
+- CI success validates the repository workflow for this documentation branch; it does not close any production-delivery gate.
+
+### Current live MRX schema cross-check
+
+At the latest direct read:
+- `meter_readings.client_capture_id`, `business_date`, and `ai_detected_meter_number` exist.
+- `audit_logs.event_id` exists with default `gen_random_uuid()`.
+- `ux_meter_readings_client_capture_id`, `ux_meter_readings_meter_business_day`, and `ux_audit_logs_event_id` exist.
+- The live migration ledger still has 163 rows and latest version `20261001152927`.
+- The live schema also has the business-date trigger and audit immutability trigger.
+
+This confirms that the live schema contains objects not represented by a matching recent migration ledger entry. It does not establish which out-of-band process created them or prove SQL equivalence. The correct response remains a complete migration-history/schema reconciliation, not replaying the files blindly.
+
+### Production status
+
+No production database change, migration, merge, or deployment was performed as part of this follow-up. Production readiness remains **not established** because the security findings, financial deletion path, authorization drift, and migration-history reconciliation remain unresolved.
