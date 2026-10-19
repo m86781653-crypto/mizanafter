@@ -8,6 +8,7 @@ type Backend = {
   lostUploadResponse: boolean;
   misleadingUploadError: boolean;
   rpcCalls: string[];
+  rpcMethods: string[];
   loseFirstRpcResponse: boolean;
   lostRpcResponse: boolean;
   meterActive: boolean;
@@ -23,6 +24,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     lostUploadResponse: false,
     misleadingUploadError: options.misleadingUploadError ?? false,
     rpcCalls: [],
+    rpcMethods: [],
     loseFirstRpcResponse: options.loseFirstRpcResponse ?? false,
     lostRpcResponse: false,
     meterActive: true,
@@ -67,9 +69,14 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     }
 
     if (pathname === '/rest/v1/rpc/mrx_capture_meter_reading') {
-      const body = request.postDataJSON() as { p_client_capture_id?: string };
+      const body = request.postDataJSON() as { p_client_capture_id?: string; p_reading_method?: string; p_notes?: string | null; p_ai_confidence?: number | null };
       const captureId = String(body.p_client_capture_id);
       backend.rpcCalls.push(captureId);
+      backend.rpcMethods.push(String(body.p_reading_method));
+      if (body.p_reading_method === 'manual_exception' && (!body.p_notes?.trim() || body.p_ai_confidence != null)) {
+        await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'EXCEPTION_REASON_REQUIRED' }) });
+        return;
+      }
 
       let row = backend.serverRows.get(captureId);
       if (row) {
@@ -241,6 +248,24 @@ test('decreasing meter reading enters a durable conflict state and is not automa
   expect(backend.rpcCalls).toEqual([captureId]);
   expect(backend.serverRows.size).toBe(0);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+});
+
+test('manual fallback capture syncs through the governed exception method with required human reason and retained photo', async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueManualCapture: () => Promise<string> } }).mrxTest.queueManualCapture());
+
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+  const result = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+
+  expect(result).toEqual({ synced: 1, failed: 0 });
+  expect(backend.rpcMethods).toEqual(['manual_exception']);
+  expect(backend.rpcCalls).toEqual([captureId]);
+  expect(backend.serverRows.size).toBe(1);
+  expect(backend.uploadedObjects.size).toBe(1);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
+  const completed = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string }>> } }).mrxTest.list());
+  expect(completed[0]).toMatchObject({ clientId: captureId, status: 'synced' });
 });
 
 test('real browser IndexedDB retains evidence after a persistent meter-state rejection without fabricating success', async ({ page }) => {
