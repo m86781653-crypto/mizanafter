@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(4);
+SELECT plan(5);
 
 SELECT ok(
   EXISTS (
@@ -10,6 +10,17 @@ SELECT ok(
       AND data_type='date'
   ),
   'meter readings has the canonical business_date column'
+);
+
+SELECT ok(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public'
+      AND table_name='meter_readings'
+      AND column_name='ai_detected_meter_number'
+      AND data_type='text'
+  ),
+  'meter readings persists the detected physical meter identity'
 );
 
 SELECT ok(
