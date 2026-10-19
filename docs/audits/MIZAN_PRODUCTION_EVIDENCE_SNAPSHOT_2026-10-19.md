@@ -266,3 +266,36 @@ Production still has `invoices_customer_id_fkey ... ON DELETE CASCADE` and the p
 ### Required next action and safety boundary
 
 These findings are consistent with a material production migration-history/schema drift, but do not prove the exact out-of-band sequence that created it. Do not blindly apply all migrations from `main`: first rehearse a backup restore, reconcile each migration with the live schema and data, verify ordering/dependencies, and run authorization and financial-history contract tests on a disposable production-like database. Only then prepare a reviewed rollout with explicit authorization. No production DDL/DML, migration application, merge, or deployment was performed in this audit step.
+
+
+## Follow-up verification — CI completion, production reading invariants, and open code-review issue
+
+### CI completion on the current audit-report commit
+
+For report commit `335404602e5dcc768a73e2480d457589a1aabd5a`, GitHub Actions reported:
+- MIZAN CI: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39308488330
+- database-contract: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39308488603
+
+These validate the repository workflow on that report commit; they do not apply the unmerged application migrations to production. PR #98 remains open and unmerged at the last API check.
+
+### Read-only check of live meter-reading uniqueness preconditions
+
+Direct production queries returned:
+- 10 total meter readings.
+- 0 rows with a null `business_date`.
+- 0 rows with a null `ai_detected_meter_number`.
+- No duplicate `(meter_id, business_date)` groups among rows whose status is neither `void` nor `exception`.
+- Both `ux_meter_readings_meter_business_day` and `ux_meter_readings_client_capture_id` already exist in the live schema.
+- All six live tenants currently report `timezone = 'Asia/Aden'`.
+
+This means the present live rows do not show duplicate business-day groups for the proposed unique index predicate. It does not prove that the complete migration chain is safe to replay, or that repository migration history matches how these live objects were created.
+
+### Code-review finding in open PR #96: timezone contract is inconsistent
+
+On PR #96 head `2a782e0b9a39c568d46c3eaacdbf29c5eb1e62e4`, migration `20261019120000_restore_meter_business_date_contract.sql` defines the trigger to derive `business_date` from the project tenant's configured timezone, falling back to `Asia/Aden`. In the same PR, replacement RPC `mrx_capture_meter_reading` computes its duplicate-date guard using hard-coded `Asia/Aden`; the live invoice issuer `private.mizan_issue_invoice_for_reading(uuid,date,date)` also derives reading dates using hard-coded `Asia/Aden`.
+
+All current production tenants are configured as `Asia/Aden`, so this inspection does not establish a present-day date mismatch in production. It does establish inconsistent timezone rules between the new trigger contract and the MRX/invoice functions if a tenant uses another timezone. Do not silently patch only the capture RPC: the billing-period calculations and their tests must be reviewed together, with a dedicated non-`Asia/Aden` timezone behavior test, before treating configurable timezone as supported.
+
+### Current safe disposition
+
+No production DDL/DML, migration application, merge, deployment, or customer deletion was performed. The confirmed P0 financial-history mismatch and project-access authorization drift remain release blockers. CI success does not close those production gaps.
