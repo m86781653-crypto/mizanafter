@@ -464,3 +464,16 @@ The live Supabase Advisor currently reports:
 - **Security INFO:** `public.seq_counters` and `public.project_seq_counters` have RLS enabled without policies. Direct grants should be reviewed alongside their intended private-RPC-only access model.
 
 Leaked-password protection is an Auth configuration setting; the current connected Supabase toolset does not expose a read/update action for that setting. It remains unverified/configuration-blocked here and was not changed.
+
+
+## Water-production OCR metadata persistence gap — 2026-10-19
+
+Direct source inspection confirmed that `src/pages/WaterProductionPage.tsx` calls `mizan_capture_water_production_reading` with `p_detected_serial_number`, `p_ai_confidence`, and `p_ai_model`. The current live table `public.water_production_readings` has no corresponding persistence columns, and the live RPC validates these parameters but omits them from its INSERT. Therefore OCR identity/confidence/model are validated but not persisted for water-production readings.
+
+PR #100 proposes:
+- nullable `ai_detected_serial_number`, `ai_confidence`, and `ai_model` columns (nullable to preserve historical rows);
+- a range check for non-null confidence;
+- a same-signature replacement of the RPC that persists the validated values;
+- database-contract test 057, wired into CI.
+
+PR #100: https://github.com/m86781653-crypto/mizanafter/pull/100 . Its quality check passed; database-contract was still running at the time of this update. No live schema or data changes were performed.
