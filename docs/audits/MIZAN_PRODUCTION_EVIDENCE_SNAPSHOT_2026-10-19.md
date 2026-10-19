@@ -324,3 +324,29 @@ Previously completed CI runs on the earlier audit commit succeeded, but those re
 ### Release gate status
 
 No release/merge is justified by the current evidence. The confirmed live authorization and financial-history mismatches remain open; PR #96 additionally has an unresolved Cloudflare build failure, and the latest PR #98 checks had not completed. No production changes were made.
+
+
+## Continuation check — 2026-10-19, latest directly queried states
+
+### PR #96 current checks
+
+Re-querying the PR and its exact head `2a782e0b9a39c568d46c3eaacdbf29c5eb1e62e4` confirms PR #96 is still open and unmerged. Current check results for that head:
+- `quality`: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39289734052/job/118186936598
+- `postgres-contract`: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39289734385/job/118186940561
+- Approved Vercel context `mizanafterv1`: success, according to the PR's recorded checks.
+- Cloudflare `Workers Builds: mizanafter`: failure — https://dash.cloudflare.com/95afb113992b5e125e87ab51ed62509d/workers/services/view/mizanafter/production/builds/5fab5517-1908-4368-8918-9c9b76f7a0a3
+
+The GitHub check annotation has no build-error text. The available tools in this session do not expose Cloudflare Workers Builds logs or a connected Cloudflare account token, so the actual failure line cannot be retrieved here. The build must be opened in Cloudflare Dashboard → Worker `mizanafter` → Deployment / Build History → the build UUID above, and its actual error reviewed before any code/configuration change. Cloudflare's official documentation describes this route and its build-log diagnostics: https://developers.cloudflare.com/workers/ci-cd/builds/troubleshoot/ . No speculative configuration change was made.
+
+### PR #98 audit branch current checks
+
+PR #98 remains open and unmerged at head `f1ca0d1a32513353cf44e1dd5f442b85e846e76e`. On that exact commit, `postgres-contract` passed, `quality` passed, and Vercel Preview Comments completed successfully; the Cloudflare Workers build failed. Therefore the audit documentation commit itself has a Cloudflare failure as well, and must not be described as fully green.
+
+### Production schema recheck
+
+Direct read-only production queries again confirmed:
+- Migration ledger: 163 rows, latest version `20261001152927`.
+- `public.invoices.invoices_customer_id_fkey`: `ON DELETE CASCADE`.
+- `public.customers`: permissive DELETE policy `mizan_tenant_delete`, whose USING expression calls `private.mizan_can_write_project(project_id, 'customers', 'delete')`.
+
+These are still inconsistent with the repository's intended financial-history protection migration. No production DDL/DML, deletion, migration application, merge, or deployment occurred in this continuation.
