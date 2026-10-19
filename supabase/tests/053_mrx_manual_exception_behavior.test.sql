@@ -2,7 +2,7 @@
 -- The authorized exception role must preserve human reason/evidence, audit the decision,
 -- and issue exactly one invoice; ordinary meter readers must not bypass exception authority.
 begin;
-select plan(10);
+select plan(11);
 
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
 values
@@ -117,6 +117,26 @@ begin
 end $$;
 
 select ok(true,'ordinary meter reader cannot submit a manual exception without meter.exception');
+
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
+
+do $
+declare v_rejected boolean := false;
+begin
+ begin
+  perform public.mrx_capture_meter_reading(
+   '00000000-0000-4000-8000-000000000641',90,'2026-10-20T11:00:00Z',
+   'manual_exception',null,null,null,null,null,null,null,
+   'Lower reading requires an approved reset or rollover procedure.',
+   '00000000-0000-4000-8000-000000000663',null
+  );
+ exception when others then
+  if sqlerrm='READING_DECREASE_REQUIRES_EXCEPTION' then v_rejected:=true; else raise; end if;
+ end;
+ if not v_rejected then raise exception 'LOWER_READING_BYPASSED_UNGOVERNED_CONFLICT_POLICY'; end if;
+end $;
+
+select ok(true,'manual exception does not bypass the unresolved decreasing-reading business rule');
 
 select * from finish();
 rollback;
