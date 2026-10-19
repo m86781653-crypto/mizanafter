@@ -236,3 +236,33 @@ These checks apply to the audit documentation branch. They do not establish that
 ### Explicitly not performed
 
 No production DDL/DML, customer deletion, migration application, merge, deployment, or Vercel configuration change was performed. The next safe step is a disposable restore/rehearsal of the approved migration chain and an exact schema/history reconciliation before proposing any production rollout.
+
+
+## Fresh production verification — migration ledger drift and active-project authorization
+
+Direct read-only checks at 2026-10-19 19:06 UTC establish the following:
+
+### Migration history versus repository
+
+- Production `supabase_migrations.schema_migrations` contains 163 rows; its latest recorded version is `20261001152927`.
+- On current `main` (`879facc0f26bc2efb94f2040db88b8e2bdb5ecdb)), later migration files include:
+  - `20261017170000_require_active_project_tenant_for_access.sql`
+  - `20261017180000_preserve_customer_financial_history.sql`
+  - `20261018150000_add_meter_reading_client_capture_id.sql`
+- Those versions are not present in the live migration ledger. The live schema nevertheless contains `meter_readings.client_capture_id`, so the column's presence must not be treated as proof the corresponding migration was recorded or fully reconciled.
+
+### Archived-project authorization mismatch
+
+The current live definition of `private.mizan_can_access_project(uuid)` was fetched directly with `pg_get_functiondef`. Its tenant-membership branch checks project ID and matching tenant ID but does **not** require `p.status = 'active'`; its central/subtenant branch checks tenant and parent tenant active status but also does **not** require `p.status = 'active'`.
+
+By contrast, repository migration `20261017170000_require_active_project_tenant_for_access.sql` explicitly requires `p.status = 'active'` and active tenant status in the direct tenant branch, and `p.status = 'active'` plus active child and parent tenants in the central/subtenant branch.
+
+Live RLS policies on `public.projects` call `private.mizan_can_access_project(id)` for SELECT and UPDATE. Production currently has three archived projects, and one active project attached to an archived subtenant. The function definition therefore demonstrates a material authorization-contract drift: the live function does not itself enforce the repository's archived-project restriction. This finding is about the SQL predicate and RLS wiring; no authenticated impersonation or destructive access test was performed.
+
+### Financial-history protection mismatch reaffirmed
+
+Production still has `invoices_customer_id_fkey ... ON DELETE CASCADE` and the permissive `mizan_tenant_delete` policy on `public.customers`. The repository migration `20261017180000_preserve_customer_financial_history.sql` changes the FK to `ON DELETE RESTRICT` and removes permissive customer DELETE policies. Production has 17 customers, 10 invoices, and 1 payment at this snapshot. No customer deletion was attempted.
+
+### Required next action and safety boundary
+
+These findings are consistent with a material production migration-history/schema drift, but do not prove the exact out-of-band sequence that created it. Do not blindly apply all migrations from `main`: first rehearse a backup restore, reconcile each migration with the live schema and data, verify ordering/dependencies, and run authorization and financial-history contract tests on a disposable production-like database. Only then prepare a reviewed rollout with explicit authorization. No production DDL/DML, migration application, merge, or deployment was performed in this audit step.
