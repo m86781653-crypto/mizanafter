@@ -367,3 +367,8 @@ On exact head `4dff0f9bff9893cca144e0255640296b320e720d`:
 - Cloudflare Workers build: failure, non-authoritative under the owner's deployment-scope clarification.
 
 PR #96 remains open and unmerged. These CI results verify the branch tests, not production rollout. The confirmed live migration-ledger drift, archived-project authorization mismatch, and customer financial-history deletion mismatch remain unresolved in production. No production DDL/DML, migration application, merge, or deployment occurred.
+
+
+### Merge-base reconciliation required
+
+At the latest check, current `main` is `879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`, one commit ahead of the base SHA reported by PR #96 (`681e7ca1044ac6a5b4b04f48415d189a0526e2af`). The intervening main commit is `fix: restore MRX client capture id in clean schema`. PR #96's CI success is valid for its tested head only; it is not a substitute for reconciling the branch with current main and rerunning CI. Do not merge/deploy the stale-base PR until this reconciliation is completed and verified.
