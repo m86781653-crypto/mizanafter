@@ -203,3 +203,36 @@ At the latest check after updating the report branch to `80234f4bd567efe6ccac568
 - database-contract was still in progress: https://github.com/m86781653-crypto/mizanafter/actions/runs/39305330632
 
 The database-contract result must be rechecked before this documentation change can be described as fully green. The report branch is documentation-only; no production changes were made.
+
+
+## Fresh production verification — financial-history deletion gate and CI status
+
+### Critical mismatch: repository migration versus live database
+
+Read-only production queries confirm:
+
+- Live constraint `public.invoices.invoices_customer_id_fkey` is `FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE`.
+- The repository migration `supabase/migrations/20261017180000_preserve_customer_financial_history.sql` explicitly changes this constraint to `ON DELETE RESTRICT` and removes permissive customer DELETE policies for client roles.
+- The corresponding repository test `supabase/tests/047_customer_history_delete_contract.test.sql` expects no applicable permissive customer DELETE policy and verifies the FK delete action is `r` (RESTRICT).
+- The live `public.customers` policy inventory still includes permissive `mizan_tenant_delete` for `authenticated`, with `private.mizan_can_write_project(project_id, 'customers', 'delete')`.
+- Live production contains 10 invoices associated with 10 distinct non-null customer IDs.
+
+This is direct evidence that the live production behavior does not match the intended migration/test contract for preserving customer financial history. A customer deletion path is authorized by a live RLS policy and the invoice FK is cascading. Do not execute a customer deletion to test this. Treat this as a P0 data-integrity gate and resolve only through the approved, reviewed migration/reconciliation process after a backup and restore rehearsal.
+
+### Current Security Advisor and Performance Advisor snapshot
+
+At the latest direct advisor query:
+- Security: `public.spatial_ref_sys` still has RLS disabled (ERROR); PostGIS remains installed in `public` (WARN); three `public.st_estimatedextent` SECURITY DEFINER overloads remain executable by `anon` (WARN); 29 SECURITY DEFINER function signatures are flagged as executable by `authenticated` (WARN). These findings require individual intent/privilege review; the count alone does not prove every function is vulnerable.
+- Performance: 28 unindexed foreign-key findings are reported, including multiple foreign keys on `faults` and `invoices`. Index changes must be based on query/workload and write-cost review, then validated with query plans and safe migration tests; do not blindly create all suggested indexes.
+
+### Latest CI on the documentation/audit branch
+
+For commit `781f47b886d712e8e530dd808c057bf415ff426d`, both workflows have now completed successfully:
+- MIZAN CI: https://github.com/m86781653-crypto/mizanafter/actions/runs/39305529345
+- database-contract: https://github.com/m86781653-crypto/mizanafter/actions/runs/39305529365
+
+These checks apply to the audit documentation branch. They do not establish that the live database has applied migration `20261017180000`, and they do not close the live financial-history mismatch.
+
+### Explicitly not performed
+
+No production DDL/DML, customer deletion, migration application, merge, deployment, or Vercel configuration change was performed. The next safe step is a disposable restore/rehearsal of the approved migration chain and an exact schema/history reconciliation before proposing any production rollout.
