@@ -185,3 +185,21 @@ This confirms that the live schema contains objects not represented by a matchin
 ### Production status
 
 No production database change, migration, merge, or deployment was performed as part of this follow-up. Production readiness remains **not established** because the security findings, financial deletion path, authorization drift, and migration-history reconciliation remain unresolved.
+
+
+## SECURITY DEFINER execution-surface inventory — direct catalog query
+
+A direct catalog query enumerated public-schema SECURITY DEFINER functions executable by `anon` and/or `authenticated`:
+
+- 29 function signatures were returned.
+- 26 application RPCs are executable by `authenticated` but not `anon`; each has `search_path=""` in `proconfig` in this snapshot.
+- Three `public.st_estimatedextent` overloads are executable by both `anon` and `authenticated`; they are C-language extension functions and do not have a per-function `search_path` setting in `proconfig`.
+- This inventory is not itself proof that the 26 application RPCs are vulnerable. Their function bodies, permission checks, tenant/project scoping, grants, and intended exposure require function-by-function review. Do not revoke all SECURITY DEFINER grants indiscriminately because the application uses authenticated RPCs as governed write paths.
+
+## Report-branch validation status
+
+At the latest check after updating the report branch to `80234f4bd567efe6ccac568acd8975f0d1d134c7`:
+- MIZAN CI completed successfully: https://github.com/m86781653-crypto/mizanafter/actions/runs/39305330646
+- database-contract was still in progress: https://github.com/m86781653-crypto/mizanafter/actions/runs/39305330632
+
+The database-contract result must be rechecked before this documentation change can be described as fully green. The report branch is documentation-only; no production changes were made.
