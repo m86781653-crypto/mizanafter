@@ -1,4 +1,4 @@
-import { addPendingReading, getPendingReadings, syncPendingReadings } from '../../src/lib/mirrorSync';
+import { addPendingReading, getPendingReadings, startMeterReadingSync, syncPendingReadings } from '../../src/lib/mirrorSync';
 
 const DB_NAME = 'mizan-offline';
 const STORE_BLOBS = 'blobs';
@@ -103,6 +103,7 @@ declare global {
       queueWithInjectedTransactionAbort: typeof queueWithInjectedTransactionAbort;
       list: typeof getPendingReadings;
       sync: typeof syncPendingReadings;
+      startSync: typeof startMeterReadingSync;
       hasPhoto: typeof hasPhoto;
     };
   }
@@ -113,5 +114,6 @@ window.mrxTest = {
   queueWithInjectedTransactionAbort,
   list: getPendingReadings,
   sync: syncPendingReadings,
+  startSync: startMeterReadingSync,
   hasPhoto,
 };
