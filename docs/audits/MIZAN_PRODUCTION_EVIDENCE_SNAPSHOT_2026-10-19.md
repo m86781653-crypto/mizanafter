@@ -128,3 +128,22 @@ These live objects are evidence of schema state, not proof that the correspondin
 The live `public.mrx_capture_meter_reading(...)` body currently checks `v_meter.status <> 'active'` before looking up an existing `p_client_capture_id`. PR #96's migration `20261018160000_recover_idempotent_meter_capture_after_deactivation.sql` moves the existing-capture lookup before the mutable meter-status check, after authentication, meter lookup, and authorization. This is a plausible targeted fix for a lost acknowledgement after deactivation, but it is not deployed and must remain subject to review of concurrency/idempotency, authorization invariants, and the local database/browser regression tests.
 
 No production changes were made during these checks.
+
+
+## Independent PR #96 review — 2026-10-19
+
+An independent code review of the proposed MRX retry and schema-restoration migrations identified a business-date consistency gap:
+
+- `public.mrx_capture_meter_reading` computes its duplicate-day guard using hard-coded `Asia/Aden`.
+- `public.set_meter_reading_business_date()` computes the persisted `business_date` using the tenant-configured timezone with `Asia/Aden` fallback.
+- These rules differ if a tenant is configured with a timezone other than `Asia/Aden`. A behavioral regression test for a non-default tenant timezone is required before merge.
+
+The live read-only query currently returns five projects whose effective timezone is `Asia/Aden`. Therefore, this is a demonstrated code-path inconsistency for non-default tenant configuration, **not evidence of a current live project using a different timezone**.
+
+A read-only preflight query over live meter readings found zero duplicate `(meter_id, recomputed business_date)` groups under the current effective timezone. This is useful current-state evidence only; it does not prove that a clean-database migration backfill or a different snapshot cannot produce duplicate keys. The new migration's backfill followed by creation of `ux_meter_readings_meter_business_day` still needs a disposable production-like rehearsal.
+
+A review comment was added to PR #96 (comment ID 6274418226) with these findings. Formal `REQUEST_CHANGES` could not be submitted because GitHub disallows requesting changes on the repository owner's own pull request. PR #96 remains open and must not be merged on the basis of the existing green checks alone.
+
+## Audit status
+
+The direct checks in this report are read-only. No production DDL/DML, migration application, application deployment, or Vercel configuration change was performed. Completion remains blocked on the P0 security and data-integrity gates, full migration/schema reconciliation, the reviewed MRX fixes and regression coverage, and post-deployment verification after an explicitly authorized rollout.
