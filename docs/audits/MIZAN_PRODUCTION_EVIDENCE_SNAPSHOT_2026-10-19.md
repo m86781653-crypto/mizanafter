@@ -400,7 +400,7 @@ A new branch, `fix/mrx-idempotent-online-capture-retry-main-sync`, was created d
 
 ### Vercel scope limitation
 
-The connected Vercel listing did not return a project named `mizanafterv1`, and the direct project lookup returned `404 not_found` in the current connection scope. The deployment query for that exact app returned no records. This does not prove the owner's Vercel project is absent; it means this connection cannot currently verify it. Do not inspect, deploy, or substitute any other Vercel project. Production deployment remains unverified, and no deployment was triggered.
+The connected Vercel project search did not return `mizanafterv1`, and the deployment query for that exact app returned no records. A scoped lookup using the Vercel team ID surfaced by the connection returned `403 forbidden` for scope `mofeed-s-projects` (not authorized). An unscoped project lookup returned `404 not_found`; neither result proves the owner's project is absent. This connection currently cannot verify the approved project. Do not inspect, deploy, or substitute any other Vercel project. Production deployment remains unverified, and no deployment was triggered.
 
 
 ### Controlled release gate — do not apply live migrations yet
@@ -425,3 +425,6 @@ Supabase Security Advisor observed:
 Direct SQL privilege checks confirmed all three `st_estimatedextent` overloads are executable by browser roles and PUBLIC. The current source tree contains `20260930230000_revoke_postgis_estimatedextent_client_execution.sql`, but its intended effect is not reflected in live privileges. The existing source tree also has earlier PostGIS catalog-revocation migrations, while the live catalog remains readable. This is a live/schema drift finding, not evidence that the migration text itself was executed successfully in production.
 
 To close a test gap, PR #99 now adds `supabase/tests/055_postgis_api_surface_contract.test.sql` and wires it into database-contract CI. The test asserts that all three overloads and `spatial_ref_sys` are not exposed to browser roles/PUBLIC. CI for the updated head is pending at the time of this report update. No live grants, RLS settings, or functions were changed.
+
+
+Vercel access correction: a scoped lookup for the owner's named target was attempted using the available team scope and returned a 403 authorization error. No further Vercel calls were made after the connector explicitly instructed that re-authentication or a properly scoped token is required. This is a connection authorization limitation, not evidence that another project should be used.
