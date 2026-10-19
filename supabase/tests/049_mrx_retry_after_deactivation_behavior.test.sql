@@ -69,7 +69,7 @@ select is(private.mizan_has_permission('meter.capture'), true,
 
 select is(private.mizan_can_write_project(
   '00000000-0000-4000-8000-000000000511','meter_readings','insert'
-), true, 'the project manager may write readings to the active project in their tenant');
+), true, 'the meter reader may write readings to the active project in their tenant');
 
 select is(
   (
