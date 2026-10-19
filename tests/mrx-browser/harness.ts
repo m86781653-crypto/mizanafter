@@ -54,6 +54,21 @@ async function queueCapture() {
   );
   return item.clientId;
 }
+async function queueManualCapture() {
+  const item = await addPendingReading(
+    {
+      ...captureInput(),
+      readingSource: 'MANUAL',
+      aiExtractedValue: null,
+      aiConfidence: null,
+      aiModel: null,
+      detectedMeterSerialNumber: null,
+      notes: 'OCR unavailable; human verified meter identity and reading',
+    },
+    new Blob(['browser test manually verified meter evidence'], { type: 'image/jpeg' }),
+  );
+  return item.clientId;
+}
 
 async function queueWithInjectedTransactionAbort() {
   const originalTransaction = IDBDatabase.prototype.transaction;
@@ -100,6 +115,7 @@ declare global {
   interface Window {
     mrxTest: {
       queueCapture: typeof queueCapture;
+      queueManualCapture: typeof queueManualCapture;
       queueWithInjectedTransactionAbort: typeof queueWithInjectedTransactionAbort;
       list: typeof getPendingReadings;
       sync: typeof syncPendingReadings;
@@ -111,6 +127,7 @@ declare global {
 
 window.mrxTest = {
   queueCapture,
+  queueManualCapture,
   queueWithInjectedTransactionAbort,
   list: getPendingReadings,
   sync: syncPendingReadings,
