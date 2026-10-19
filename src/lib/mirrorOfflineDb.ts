@@ -20,8 +20,25 @@ function openDb(): Promise<IDBDatabase> {
   });
   return dbPromise;
 }
-function tx<T>(store:string,mode:IDBTransactionMode,fn:(s:IDBObjectStore)=>IDBRequest<T>):Promise<T>{return openDb().then(db=>new Promise<T>((resolve,reject)=>{const t=db.transaction(store,mode);const req=fn(t.objectStore(store));req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error??new Error("عملية تخزين محلي فاشلة"));t.onerror=()=>reject(t.error??new Error("فشلت معاملة التخزين المحلي"));t.onabort=()=>reject(t.error??new Error("أُلغيت معاملة التخزين المحلي"));}));}
+function tx<T>(store:string,mode:IDBTransactionMode,fn:(s:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+  return openDb().then(db=>new Promise<T>((resolve,reject)=>{
+    const transaction=db.transaction(store,mode);
+    const request=fn(transaction.objectStore(store));
+    let result:T;
+    let requestSucceeded=false;
+    request.onsuccess=()=>{result=request.result;requestSucceeded=true;};
+    request.onerror=()=>reject(request.error??new Error("عملية تخزين محلي فاشلة"));
+    transaction.oncomplete=()=>{
+      if(!requestSucceeded){reject(new Error("اكتملت معاملة التخزين دون نتيجة للطلب"));return;}
+      resolve(result);
+    };
+    transaction.onerror=()=>reject(transaction.error??new Error("فشلت معاملة التخزين المحلي"));
+    transaction.onabort=()=>reject(transaction.error??new Error("أُلغيت معاملة التخزين المحلي"));
+  }));
+}
 export async function idbGet<T>(store:string,key:IDBValidKey):Promise<T|undefined>{try{return(await tx<T>(store,"readonly",s=>s.get(key) as IDBRequest<T>))??undefined;}catch{return undefined;}}
+/** Critical evidence reads must preserve IndexedDB errors instead of conflating them with a missing blob. */
+export async function idbGetStrict<T>(store:string,key:IDBValidKey):Promise<T|undefined>{return(await tx<T>(store,"readonly",s=>s.get(key) as IDBRequest<T>))??undefined;}
 export async function idbGetAll<T>(store:string):Promise<T[]>{return (await tx<T[]>(store,"readonly",s=>s.getAll() as IDBRequest<T[]>))??[];}
 /** الكتابة الحرجة لا تُخفي QuotaExceededError أو فشل IndexedDB. */
 export async function idbPut(store:string,value:unknown,key?:IDBValidKey):Promise<void>{await tx(store,"readwrite",s=>key===undefined?s.put(value as never):s.put(value as never,key));}

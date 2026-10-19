@@ -181,6 +181,18 @@ jobs:
 
       - name: Run project lifecycle access behavior
         run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
+      - name: Run idempotent MRX retry state-order contract
+        run: supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
+      - name: Run MRX retry-after-deactivation behavior test
+        run: supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
+      - name: Run meter business-date contract
+        run: supabase test db supabase/tests/051_meter_business_date_contract.test.sql
+      - name: Run audit event identifier contract
+        run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
+      - name: Run governed manual meter exception behavior test
+        run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
+      - name: Run tenant timezone consistency contract
+        run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
 
       - name: Stop local Supabase
         if: always()
