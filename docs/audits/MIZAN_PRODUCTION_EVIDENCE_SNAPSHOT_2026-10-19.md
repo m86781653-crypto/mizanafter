@@ -396,8 +396,20 @@ The current `main` tree contains 132 SQL migration files; the live Supabase ledg
 
 ### Current-main replay of MRX changes
 
-A new branch, `fix/mrx-idempotent-online-capture-retry-main-sync`, was created directly from current `main` (`879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`). The 20 changed files from the previously tested MRX branch were replayed as one commit; the existing `20261018150000_add_meter_reading_client_capture_id.sql` blob was confirmed identical and was not overwritten. PR #99 is open: https://github.com/m86781653-crypto/mizanafter/pull/99 . At last check, MIZAN CI passed, database-contract was still running its final cleanup step, and the Cloudflare check failed (non-authoritative under the owner's explicit deployment scope). PR #99 must not be merged until database-contract completes successfully on its exact head.
+A new branch, `fix/mrx-idempotent-online-capture-retry-main-sync`, was created directly from current `main` (`879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`). The 20 changed files from the previously tested MRX branch were replayed as one commit; the existing `20261018150000_add_meter_reading_client_capture_id.sql` blob was confirmed identical and was not overwritten. PR #99 is open: https://github.com/m86781653-crypto/mizanafter/pull/99 . On exact PR #99 head `1c76e310cfa8da9a4310d6e0b448537f92c5f2f1`, MIZAN CI and database-contract both completed successfully. Database-contract includes successful customer-history deletion, project-lifecycle access, idempotent MRX retry, retry-after-deactivation, business-date, audit-event, manual-exception, and tenant-timezone tests. The Cloudflare check failed but is non-authoritative under the owner's explicit deployment scope. PR #99 remains open and unmerged; these clean-database CI results do not mean the live Supabase schema is repaired.
 
 ### Vercel scope limitation
 
 The connected Vercel listing did not return a project named `mizanafterv1`, and the direct project lookup returned `404 not_found` in the current connection scope. The deployment query for that exact app returned no records. This does not prove the owner's Vercel project is absent; it means this connection cannot currently verify it. Do not inspect, deploy, or substitute any other Vercel project. Production deployment remains unverified, and no deployment was triggered.
+
+
+### Controlled release gate — do not apply live migrations yet
+
+The existing repository migrations `20261017170000_require_active_project_tenant_for_access.sql` and `20261017180000_preserve_customer_financial_history.sql` are the reviewed reference fixes for the two directly observed live-schema mismatches. Both corresponding contract/behavior tests passed on PR #99's clean local Supabase CI run, but the live function, customer DELETE policy, and invoice-customer FK still contradict those migrations. The live migration ledger uses application-version IDs that differ from many repository migration filename timestamps; therefore, a generic `supabase db push`, blind migration repair, or marking migrations applied without matching live DDL is not an approved safe action. Before any production DDL:
+1. Produce a full per-object schema diff for these two migrations and every prerequisite they depend on.
+2. Establish the canonical mapping between all live ledger rows and repository migration files; preserve the live ledger as evidence.
+3. Rehearse the exact targeted SQL/transaction against a production-like clone and test customer-delete rejection, existing invoice/payment readability, tenant/project isolation, and rollback behavior.
+4. Verify backup/PITR availability and a tested recovery procedure.
+5. Obtain explicit release authorization and use the documented controlled Supabase migration path only after all gates pass.
+
+No production DDL/DML or migration-history repair was performed in this continuation.
