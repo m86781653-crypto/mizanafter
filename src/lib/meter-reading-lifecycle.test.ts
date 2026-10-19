@@ -268,7 +268,7 @@ describe("meter reading lifecycle contracts", () => {
     expect(save).toContain("if (!navigator.onLine)");
     expect(save).toContain("await addPendingReading({");
     expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
-    expect(save).toContain("detectedMeterSerialNumber: form.detected_meter_serial");
+    expect(save).toContain("detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial");
     expect(save).toContain("}, capturedPhoto.file)");
   });
 
