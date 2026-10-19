@@ -1,0 +1,88 @@
+# MIZAN Production Evidence Snapshot — 2026-10-19
+
+## Scope and safety boundary
+
+This is a read-only evidence snapshot for the production-delivery audit. It records direct GitHub and Supabase observations and does not authorize production changes. No database DDL/DML, migration, Vercel configuration, merge, or deployment was performed for this report.
+
+- Repository: `m86781653-crypto/mizanafter`
+- Main commit observed: `879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`
+- Supabase project: `dofteozulbjwnzofcfmo`
+- Check time from database query: `2026-10-19 18:21:16.928041+00`
+- PR #96: open, not merged; head `2a782e0b9a39c568d46c3eaacdbf29c5eb1e62e4`; mergeable flag reported true at query time.
+
+## CI and deployment evidence
+
+For main commit `879facc0f26bc2efb94f2040db88b8e2bdb5ecdb`:
+- MIZAN CI completed successfully: https://github.com/m86781653-crypto/mizanafter/actions/runs/39161289914
+- database-contract completed successfully: https://github.com/m86781653-crypto/mizanafter/actions/runs/39161289925
+- Combined GitHub status showed `Vercel – mizanafterv1` success. Two other Vercel status contexts were failures and are not approved deployment targets.
+
+For PR #96 head `2a782e0b9a39c568d46c3eaacdbf29c5eb1e62e4`, prior retrieved workflow evidence showed MIZAN CI and database-contract successful, but the PR remains open and its changes must not be treated as deployed to production.
+
+## Live migration inventory comparison
+
+Direct Supabase query reported 163 rows in `supabase_migrations.schema_migrations`, with maximum version `20261001152927`.
+
+GitHub recursive tree for main reported 132 SQL files under `supabase/migrations/`.
+
+A deterministic filename normalization (remove timestamp prefix, lowercase, remove punctuation) produced:
+- 91 normalized filename matches between repository files and live migration names.
+- 41 repository files with no normalized name match in the live inventory.
+- 61 live migration records with no normalized name match in repository files.
+- Multiple live records normalize to the same name, including:
+  - `critical_table_privilege_minimization`
+  - `enforce_subtenant_operational_roles`
+  - `lock_down_security_definer_function_execution`
+  - `harden_profile_role_immutability_for_clients`
+  - `enforce_operational_rpc_write_boundaries`
+  - `bind_invoice_to_mrx_reading`
+  - four production/interruption/PostGIS hardening names with repeated historical entries.
+
+These are inventory/name-level observations only. They do **not** prove that a particular SQL body is absent, present, equivalent, or safe to replay. A migration-by-migration content and schema-effect reconciliation is still required before any migration action.
+
+## Live security advisor findings
+
+Supabase Security Advisor observed at `2026-10-19T18:21:51.558Z`:
+- ERROR `rls_disabled_in_public`: `public.spatial_ref_sys` has RLS disabled (count 1).
+- WARN `extension_in_public`: PostGIS is installed in `public` (count 1).
+- WARN `anon_security_definer_function_executable`: three `public.st_estimatedextent` signatures are executable by `anon` as SECURITY DEFINER functions.
+- WARN `authenticated_security_definer_function_executable`: 29 findings for SECURITY DEFINER functions executable by authenticated users; each requires review against intended RPC exposure and authorization logic.
+- INFO `rls_enabled_no_policy`: `public.project_seq_counters` and `public.seq_counters` have RLS enabled but no policies. Confirm intended access through grants/RPCs before changing.
+
+Direct privilege query independently confirmed these three signatures are SECURITY DEFINER and executable by both `anon` and `authenticated`:
+- `public.st_estimatedextent(text,text)`
+- `public.st_estimatedextent(text,text,text)`
+- `public.st_estimatedextent(text,text,text,boolean)`
+
+Supabase Security Advisor remediation references:
+- https://supabase.com/docs/guides/database/database-linter?lint=0013_rls_disabled_in_public
+- https://supabase.com/docs/guides/database/database-linter?lint=0014_extension_in_public
+- https://supabase.com/docs/guides/database/database-linter?lint=0028_anon_security_definer_function_executable
+- https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable
+- https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy
+
+## Performance advisor findings
+
+Supabase Performance Advisor reported:
+- 28 foreign keys without a covering index.
+- 50 indexes flagged as unused.
+
+These are advisory observations, not automatic authorization to add/drop indexes. Validate workload, query plans, FK columns, write overhead, and index usage window before any schema change.
+
+Reference:
+- https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys
+- https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index
+
+## Production-delivery gates still open
+
+1. **PostGIS exposure and ownership:** resolve the extension-supported remediation path; do not move/drop/recreate PostGIS or use CASCADE without a documented supportable plan, dependency inventory, backup, rehearsal, and rollback.
+2. **Migration reconciliation:** match migration versions, names, SQL content, resulting schema objects, constraints, grants, policies, triggers, and data effects. Do not replay migrations based on filename-only comparison.
+3. **Customer/invoice financial history:** inspect the actual FK definition and deletion pathways; prove intended retention behavior and test it on a disposable database before proposing a production migration.
+4. **Tenant/project authorization:** verify helper definitions and authorization behavior for inactive projects/tenants using isolated regression tests and live read-only evidence.
+5. **Offline reading capture and idempotency:** PR #96 remains unmerged; independently review the diff, CI evidence, conflict policy, retry/ambiguous-RPC behavior, and production rollout sequence.
+6. **Period close and carry-forward:** business rules must be grounded in the approved MIZAN product/execution reference. No financial or operational semantics should be inferred.
+7. **Credential protection and remaining advisor findings:** recheck live Auth configuration and triage each SECURITY DEFINER finding by intended caller, function body, grants, search_path, ownership, and authorization checks.
+
+## Completion rule
+
+The production audit is not complete. No production changes are recommended solely from this snapshot. Each gate must be closed with a traceable requirement, reviewed implementation, isolated regression evidence, migration/recovery plan where relevant, and direct post-deployment verification after an explicitly authorized rollout.
