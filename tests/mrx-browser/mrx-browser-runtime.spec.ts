@@ -283,6 +283,31 @@ test('IndexedDB evidence read failures are reported as storage failures, not mis
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
+test('online reconnection automatically retries the durable capture with the same id', async ({ page, context }) => {
+  const backend = await installBackend(page, { loseFirstRpcResponse: true });
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+
+  const first = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(first).toEqual({ synced: 0, failed: 1 });
+  expect(backend.serverRows.size).toBe(1);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+
+  await context.setOffline(true);
+  await page.evaluate(() => (window as Window & { mrxTest: { startSync: () => () => void } }).mrxTest.startSync());
+  await context.setOffline(false);
+
+  await expect.poll(async () => {
+    const rows = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string }>> } }).mrxTest.list());
+    return rows.find((row) => row.clientId === captureId)?.status;
+  }, { timeout: 10_000 }).toBe('synced');
+
+  expect(backend.rpcCalls).toEqual([captureId, captureId]);
+  expect(backend.serverRows.size).toBe(1);
+  expect(backend.uploadedObjects.size).toBe(1);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
+});
+
 test('real browser IndexedDB abort rolls back queue and photo as one transaction', async ({ page }) => {
   await openHarness(page);
   const result = await page.evaluate(() => (window as Window & { mrxTest: { queueWithInjectedTransactionAbort: () => Promise<{ rejected: boolean; message: string }> } }).mrxTest.queueWithInjectedTransactionAbort());
