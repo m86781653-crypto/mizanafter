@@ -10,12 +10,10 @@ type Backend = {
   rpcCalls: string[];
   loseFirstRpcResponse: boolean;
   lostRpcResponse: boolean;
-  rejectFirstRpc: boolean;
-  rejectedRpc: boolean;
   meterActive: boolean;
 };
 
-async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean; rejectFirstRpc?: boolean } = {}) {
+async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean } = {}) {
   const backend: Backend = {
     serverRows: new Map(),
     uploadedObjects: new Set(),
@@ -26,8 +24,6 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     rpcCalls: [],
     loseFirstRpcResponse: options.loseFirstRpcResponse ?? false,
     lostRpcResponse: false,
-    rejectFirstRpc: options.rejectFirstRpc ?? false,
-    rejectedRpc: false,
     meterActive: true,
   };
 
@@ -72,17 +68,6 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       const body = request.postDataJSON() as { p_client_capture_id?: string };
       const captureId = String(body.p_client_capture_id);
       backend.rpcCalls.push(captureId);
-
-      if (backend.rejectFirstRpc && !backend.rejectedRpc) {
-        backend.rejectedRpc = true;
-        backend.meterActive = false;
-        await route.fulfill({
-          status: 400,
-          contentType: 'application/json',
-          body: JSON.stringify({ code: 'P0001', message: 'METER_NOT_ACTIVE', details: null, hint: null }),
-        });
-        return;
-      }
 
       let row = backend.serverRows.get(captureId);
       if (row) {
@@ -223,9 +208,10 @@ test('a non-conflict storage error mentioning already exists is not treated as a
 });
 
 test('real browser IndexedDB retains evidence after a persistent meter-state rejection without fabricating success', async ({ page }) => {
-  const backend = await installBackend(page, { rejectFirstRpc: true });
+  const backend = await installBackend(page);
   await openHarness(page);
   const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+  backend.meterActive = false;
 
   const first = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
   expect(first).toEqual({ synced: 0, failed: 1 });
