@@ -428,3 +428,21 @@ To close a test gap, PR #99 now adds `supabase/tests/055_postgis_api_surface_con
 
 
 Vercel access correction: a scoped lookup for the owner's named target was attempted using the available team scope and returned a 403 authorization error. No further Vercel calls were made after the connector explicitly instructed that re-authentication or a properly scoped token is required. This is a connection authorization limitation, not evidence that another project should be used.
+
+
+## Additional provisioning-role and PostGIS contract findings — 2026-10-19
+
+### Provisioning role mismatch
+
+Read-only production inspection confirmed:
+- `public.mizan_provision_subtenant` requires exactly four distinct roles: `project_manager`, `meter_reader`, `collection_officer`, `operations_maintenance`.
+- `public.mizan_claim_subtenant_user_slot` inserts `v_slot.role` into `public.profiles.role`.
+- Live `profiles_role_allowed_chk` excludes `operations_maintenance`, while the separate `profiles_role_check` and `private.subtenant_user_slots.subtenant_user_slots_role_check` include it.
+
+This is a constraint inconsistency in the live database. PR #99 now proposes `20261019143000_align_profile_role_constraint_with_provisioning.sql` and test `056_profile_role_provisioning_alignment.test.sql`. The migration preserves the currently observed allowlist and adds the one role required by the existing provisioning contract. CI for this addition is pending; do not deploy before it passes.
+
+### PostGIS final-state test failure and proposed reassertion
+
+The first execution of `055_postgis_api_surface_contract.test.sql` failed all four assertions on PR #99 head `cf7bd34c2b4d84d565a9fe606c2403bd1bd9d320`. CI logs show the existing PostGIS revocation migrations emitted `WARNING (01006): no privileges could be revoked`, and the post-migration test still observed the API functions/catalog as exposed. The root grant lifecycle is not yet conclusively established. PR #99 now adds `20261019142000_reassert_postgis_client_acl_after_full_chain.sql` after the current migration chain, retaining test 055 as the release gate. This is a proposed source change, not a verified fix until the new head's database-contract run passes.
+
+Current branch head `40f22a0a7d979b805e1c2353bfa787648628214b` has new MIZAN CI/database-contract runs queued. No production schema/data changes or deployment have been made.
