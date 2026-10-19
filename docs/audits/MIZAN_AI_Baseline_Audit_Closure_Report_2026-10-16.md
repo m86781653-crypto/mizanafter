@@ -596,3 +596,49 @@ Read-only source inspection on `main`; no production writes or schema changes.
 - AI Copilot context assembly, Gemini call, and logging path: **present in source; authorization/logging contract exists; answer quality and numerical fidelity not yet verified**.
 - Historical closed-period snapshots and next-period opening/roll-forward: **not established by this trace**.
 - KPI snapshots table exists in the live schema inventory, but the inspected Copilot and reporting code uses the live report RPC; a snapshot-generation/consumption lifecycle was not established here.
+
+
+---
+
+### 10.24. Current release-gate checkpoint — 2026-10-19
+
+This is a dated evidence update, **not an audit-closure declaration**. All production inspection in this section was read-only. No production data, schema, grants, migration history, or deployment configuration was changed.
+
+#### MRX durable capture and synchronization
+
+- PR [#96](https://github.com/m86781653-crypto/mizanafter/pull/96), current head `68cded6dd52c25e2471dcd031399f66ba6019aca`, remains open and unmerged.
+- [MIZAN CI run 39262225671](https://github.com/m86781653-crypto/mizanafter/actions/runs/39262225671): passed; seven Chromium runtime tests passed against the existing sync module and real browser IndexedDB.
+- [Database-contract run 39262225572](https://github.com/m86781653-crypto/mizanafter/actions/runs/39262225572): passed on the clean local Supabase migration chain, including MRX retry-after-deactivation, meter business-date, and audit-event contracts.
+- The approved Vercel context `mizanafterv1` reports success for this PR head. This is a PR-associated status and is not by itself proof that this SHA is the live production deployment.
+- The test suite now covers committed RPC response loss/reload retry, lost storage-upload response, persistent meter-state rejection without fabricated success, IndexedDB transaction-abort behavior, and automatic retry after reconnection. These tests use mocked Supabase HTTP behavior; they are not a disposable-Supabase integration test of actual invoice side effects.
+
+#### Production migration-history reconciliation — read-only
+
+- Repository `main`: 132 timestamped SQL migration files.
+- Linked production project `dofteozulbjwnzofcfmo`: 163 migration-history rows; latest recorded version `20261001152927`.
+- A filename-normalized inventory matched 90 repository filenames to live history names, leaving 42 repository filenames and 73 live history names unmatched by that normalization. This is an inventory, not proof of semantic equivalence or proof that any migration is safe to replay; several live names encode renamed/reconstructed migrations.
+- The live schema contains `meter_readings.business_date`, `meter_readings.client_capture_id`, `meter_readings.ai_detected_meter_number`, and `audit_logs.event_id`. PR #96 adds forward migrations/tests to make the relevant clean-chain contracts reproducible. Those migrations have **not** been applied to production.
+- Issue [#87](https://github.com/m86781653-crypto/mizanafter/issues/87) remains a release blocker. Do not run `db push`, repair migration history, or replay pending migrations until a complete object/definition/ACL comparison and a reviewed reconciliation plan exist.
+
+#### PostGIS privilege boundary — release-blocking
+
+Fresh read-only checks show that `public.spatial_ref_sys`, `public.geography_columns`, and `public.geometry_columns` are owned by `supabase_admin`, with RLS disabled and effective SELECT/INSERT/UPDATE/DELETE privileges for both `anon` and `authenticated`. The three `public.st_estimatedextent` overloads remain `SECURITY DEFINER`, owned by `supabase_admin`, and executable by both client roles.
+
+The SQL session is `postgres`, not superuser, and not a member of `supabase_admin`. PR #97's ordinary-role REVOKE approach was closed after clean-database CI demonstrated it could not remove these owner-granted privileges. Issues [#84](https://github.com/m86781653-crypto/mizanafter/issues/84) and [#85](https://github.com/m86781653-crypto/mizanafter/issues/85) require a supported, authorized Supabase/platform-owner remediation path. Do not merge a repeated SQL-only variant or claim the exposure is fixed.
+
+#### Offline conflict and chronology integrity — unresolved P0
+
+The master product reference requires offline capture → sync → conflict verification → approval, and says that a significant conflict must not silently overwrite another version. The current `mirrorSync.ts` path has only `pending | syncing | synced | failed`; RPC errors become generic failed queue items, and the operator UI exposes retry but not a distinct governed conflict-resolution action.
+
+Source review also identified a code-supported chronology risk that has not been reproduced against production data: if an older offline reading falls between two already-valid reading dates and its value is at least the earlier reading, the MRX RPC can validate it against the earlier value and then unconditionally write that older reading/date to `meters.last_reading`/`last_reading_date`. The unique meter/business-day index does not alone prevent this across different days. This is not a claim of an observed production incident. The correct treatment of legitimate backdated readings affects consumption and invoice periods, so the policy must be approved before changing the RPC; issue [#89](https://github.com/m86781653-crypto/mizanafter/issues/89) remains open.
+
+#### Current release decision
+
+**Do not declare 100% completion and do not merge/deploy PR #96 yet.** Branch CI is green, but production readiness remains blocked by:
+1. migration/schema-history reconciliation and a reviewed non-destructive rollout plan;
+2. owner-level remediation and verification of the PostGIS exposed objects/functions;
+3. an owner-approved stale/out-of-order reading conflict policy, with tests for current meter state, consumption, invoices, retry, and evidence retention;
+4. isolated real-RPC integration evidence for the actual reading + invoice transaction;
+5. direct confirmation of the live production deployment SHA and required authentication-security settings.
+
+The branch changes and this report update do not alter the production database.
