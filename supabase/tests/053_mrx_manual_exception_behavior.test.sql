@@ -125,7 +125,7 @@ declare v_rejected boolean := false;
 begin
  begin
   perform public.mrx_capture_meter_reading(
-   '00000000-0000-4000-8000-000000000641',90,'2026-10-20T11:00:00Z',
+   '00000000-0000-4000-8000-000000000641',90,'2026-10-21T11:00:00Z',
    'manual_exception',null,null,null,null,null,null,null,
    'Lower reading requires an approved reset or rollover procedure.',
    '00000000-0000-4000-8000-000000000663',null
