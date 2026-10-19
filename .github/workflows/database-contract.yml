@@ -181,6 +181,8 @@ jobs:
 
       - name: Run project lifecycle access behavior
         run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
+      - name: Run PostGIS client privilege boundary contract
+        run: supabase test db supabase/tests/050_postgis_client_privilege_boundary.test.sql
 
       - name: Stop local Supabase
         if: always()
