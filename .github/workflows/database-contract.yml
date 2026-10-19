@@ -193,6 +193,8 @@ jobs:
         run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
       - name: Run tenant timezone consistency contract
         run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
+      - name: Run PostGIS API surface contract
+        run: supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
 
       - name: Stop local Supabase
         if: always()
