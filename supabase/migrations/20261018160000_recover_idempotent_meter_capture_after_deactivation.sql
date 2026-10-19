@@ -96,6 +96,12 @@ begin
   elsif lower(coalesce(p_reading_method,''))='manual_exception' then
     if not private.mizan_has_permission('meter.exception') then raise exception 'METER_EXCEPTION_FORBIDDEN'; end if;
     if nullif(trim(coalesce(p_notes,'')),'') is null then raise exception 'EXCEPTION_REASON_REQUIRED'; end if;
+    if nullif(trim(coalesce(p_image_url,'')),'') is null then raise exception 'EXCEPTION_EVIDENCE_REQUIRED'; end if;
+    if p_ai_extracted_value is not null
+       or p_ai_confidence is not null
+       or p_ai_model is not null
+       or nullif(trim(coalesce(p_detected_meter_number,'')),'') is not null
+    then raise exception 'MANUAL_EXCEPTION_OCR_METADATA_FORBIDDEN'; end if;
   else
     raise exception 'INVALID_READING_METHOD';
   end if;
