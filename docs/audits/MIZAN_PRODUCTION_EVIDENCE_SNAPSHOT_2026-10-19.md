@@ -86,3 +86,45 @@ Reference:
 ## Completion rule
 
 The production audit is not complete. No production changes are recommended solely from this snapshot. Each gate must be closed with a traceable requirement, reviewed implementation, isolated regression evidence, migration/recovery plan where relevant, and direct post-deployment verification after an explicitly authorized rollout.
+
+
+## Additional direct checks — 2026-10-19 18:xx UTC
+
+### Effective grants on PostGIS catalog and sequence tables
+
+A read-only `has_table_privilege` query for `anon`, `authenticated`, `authenticator`, `service_role`, `postgres`, and `supabase_admin` returned:
+
+- `public.spatial_ref_sys`: RLS disabled; both `anon` and `authenticated` have SELECT, INSERT, UPDATE, and DELETE privileges. `authenticator` has SELECT. This elevates the finding beyond an RLS-only linter warning: direct client-role DML privileges are confirmed.
+- `public.project_seq_counters` and `public.seq_counters`: RLS enabled and no policies reported by Advisor; the same query found no SELECT/INSERT/UPDATE/DELETE table privileges for `anon`, `authenticated`, or `authenticator`. These two Advisor entries are informational in this snapshot and should not be “fixed” by adding broad policies. Verify intended access through narrowly scoped owner/RPC paths.
+
+### Live RPC definition drift
+
+The live `private.mizan_can_access_project(uuid)` definition does not require an active project in either ordinary tenant access path; the direct-tenant branch also does not require the tenant to be active. This differs from `20261017170000_require_active_project_tenant_for_access.sql` on main, which adds active-project and active-tenant checks. The live function body was read directly; no function was modified.
+
+### Financial deletion behavior
+
+The live `public.invoices` table has both:
+- `fk_invoices_project_customer`: `FOREIGN KEY (project_id, customer_id) REFERENCES customers(project_id, id)`
+- `invoices_customer_id_fkey`: `FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE`
+
+The second constraint is the destructive path targeted by the main-branch migration `20261017180000_preserve_customer_financial_history.sql`. The production migration ledger's maximum version remains `20261001152927`, so the newer migration is not recorded as applied under its repository version. The actual constraint, not merely the migration ledger, confirms the cascade remains.
+
+### MRX schema/runtime observations
+
+Direct catalog queries confirmed these columns exist in production:
+- `meter_readings.client_capture_id uuid`
+- `meter_readings.business_date date`
+- `meter_readings.ai_detected_meter_number text`
+- `audit_logs.event_id uuid DEFAULT gen_random_uuid()`
+
+The expected partial unique indexes also exist:
+- `ux_meter_readings_client_capture_id` on `meter_readings(client_capture_id)` where non-null
+- `ux_audit_logs_event_id` on `audit_logs(event_id)` where non-null
+
+These live objects are evidence of schema state, not proof that the corresponding repository migrations were applied through the migration runner. Their existence alongside a migration ledger that ends on 2026-10-01 is another reason to reconcile schema state and migration history separately.
+
+### MRX retry ordering
+
+The live `public.mrx_capture_meter_reading(...)` body currently checks `v_meter.status <> 'active'` before looking up an existing `p_client_capture_id`. PR #96's migration `20261018160000_recover_idempotent_meter_capture_after_deactivation.sql` moves the existing-capture lookup before the mutable meter-status check, after authentication, meter lookup, and authorization. This is a plausible targeted fix for a lost acknowledgement after deactivation, but it is not deployed and must remain subject to review of concurrency/idempotency, authorization invariants, and the local database/browser regression tests.
+
+No production changes were made during these checks.
