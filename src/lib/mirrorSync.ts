@@ -39,6 +39,15 @@ function notify() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENT));
 }
 
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return String(error);
+}
+
 function validImage(blob: Blob) {
   if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(blob.type)) throw new Error("صيغة صورة العداد غير مدعومة");
   if (!blob.size || blob.size > 25 * 1024 * 1024) throw new Error("حجم صورة العداد غير صالح");
@@ -150,7 +159,7 @@ export async function syncPendingReadings(force = false) {
         if (item.hasPhoto) await idbDelete(STORE_BLOBS, item.clientId);
         synced++;
       } catch (error) {
-        const lastError = error instanceof Error ? error.message : String(error);
+        const lastError = errorMessage(error);
         const conflictReason = lastError.includes("READING_DECREASE_REQUIRES_EXCEPTION")
           ? "READING_DECREASE_REQUIRES_EXCEPTION" as const
           : undefined;
