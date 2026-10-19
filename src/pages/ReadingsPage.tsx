@@ -43,6 +43,8 @@ export function ReadingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ocrProcessing, setOcrProcessing] = useState(false);
+  const [ocrFailed, setOcrFailed] = useState(false);
+  const [manualEntry, setManualEntry] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -197,6 +199,8 @@ export function ReadingsPage() {
     setCapturedPhoto({ file, previewUrl });
     setForm((f) => ({ ...f, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' }));
     setFormError(null);
+    setOcrFailed(false);
+    setManualEntry(false);
     setOcrProcessing(true);
     captureLocation();
     try {
@@ -217,8 +221,10 @@ export function ReadingsPage() {
         ai_confidence: String(result.readingConfidence),
         detected_meter_serial: result.detectedMeterSerialNumber || '',
       }));
+      setOcrFailed(false);
       toast.success('تم التحقق من هوية العداد واستخراج القراءة آلياً.');
     } catch (err) {
+      setOcrFailed(true);
       setFormError(err instanceof Error ? err.message : 'تعذر تحليل صورة العداد');
     } finally {
       setOcrProcessing(false);
@@ -233,9 +239,13 @@ export function ReadingsPage() {
     const value = Number(form.reading_value);
     const confidence = Number(form.ai_confidence);
     if (!Number.isFinite(value) || value < 0) { setFormError('القراءة الحالية غير صحيحة.'); return; }
-    if (!Number.isFinite(confidence) || confidence < 70) { setFormError('الثقة في استخراج القراءة أقل من الحد المسموح. أعد التصوير.'); return; }
-    if (!form.detected_meter_serial) { setFormError('تعذر حفظ إثبات هوية العداد المستخرج من الصورة. أعد التصوير.'); return; }
-    if (value < selectedMeter.last_reading) { setFormError('القراءة الحالية أقل من القراءة السابقة. يلزم مسار استثناء.'); return; }
+    if (manualEntry) {
+      if (!form.notes.trim()) { setFormError('الإدخال اليدوي الاستثنائي يتطلب توثيق سبب الإدخال ونتيجة التحقق البشري من هوية العداد.'); return; }
+    } else {
+      if (!Number.isFinite(confidence) || confidence < 70) { setFormError('الثقة في استخراج القراءة أقل من الحد المسموح. أعد التصوير.'); return; }
+      if (!form.detected_meter_serial) { setFormError('تعذر حفظ إثبات هوية العداد المستخرج من الصورة. أعد التصوير.'); return; }
+    }
+    if (value < selectedMeter.last_reading) { setFormError('القراءة الحالية أقل من القراءة السابقة. يلزم إجراء استثناء معتمد؛ لم تُرسل القراءة.'); return; }
 
     setSaving(true);
     const readingDate = new Date().toISOString();
@@ -251,11 +261,11 @@ export function ReadingsPage() {
         latitude: form.gps_lat ? Number(form.gps_lat) : null,
         longitude: form.gps_lng ? Number(form.gps_lng) : null,
         accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
-        readingSource: 'OCR',
-        aiExtractedValue: value,
-        aiConfidence: confidence,
-        aiModel: 'local-ocr',
-        detectedMeterSerialNumber: form.detected_meter_serial,
+        readingSource: manualEntry ? 'MANUAL' : 'OCR',
+        aiExtractedValue: manualEntry ? null : value,
+        aiConfidence: manualEntry ? null : confidence,
+        aiModel: manualEntry ? null : 'local-ocr',
+        detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial,
         notes: form.notes || null,
       }, capturedPhoto.file);
 
@@ -263,6 +273,8 @@ export function ReadingsPage() {
       // clientId is the idempotency key used by both Storage and the governed RPC.
       setSelectedMeter(null);
       setCapturedPhoto(null);
+      setOcrFailed(false);
+      setManualEntry(false);
       setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
 
       if (!navigator.onLine) {
@@ -402,14 +414,16 @@ export function ReadingsPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div><label className="label-field">القراءة الحالية</label><input className="input-field text-lg font-bold" value={form.reading_value} readOnly placeholder="تُملأ تلقائياً من الصورة"/></div>
+            <div><label className="label-field">القراءة الحالية</label><input className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry} inputMode={manualEntry ? 'decimal' : undefined} onChange={(e) => setForm({ ...form, reading_value: e.target.value })} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
             <div><label className="label-field">الاستهلاك المحسوب</label><div className="input-field bg-neutral-50 font-bold">{formatNumber(consumption)} م³</div></div>
-            <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
+            <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{manualEntry ? 'إدخال يدوي — دون ثقة OCR' : form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
           </div>
 
-          <div><label className="label-field">ملاحظة ميدانية (اختيارية)</label><textarea className="input-field min-h-20" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية."/></div>
+          <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر OCR وكيف تحققت من هوية العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
+          {ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
+          {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">يتطلب هذا المسار صلاحية meter.exception وتوثيق السبب. لا يسمح بتسجيل قراءة أقل من القراءة السابقة؛ تعارض انخفاض القراءة ينتظر إجراءً معتمداً منفصلاً.</div>}
 
           <div className="flex gap-3">
             <button className="btn-secondary flex-1" onClick={() => setSelectedMeter(null)}>إلغاء</button>
