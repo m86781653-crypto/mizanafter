@@ -299,3 +299,28 @@ All current production tenants are configured as `Asia/Aden`, so this inspection
 ### Current safe disposition
 
 No production DDL/DML, migration application, merge, deployment, or customer deletion was performed. The confirmed P0 financial-history mismatch and project-access authorization drift remain release blockers. CI success does not close those production gaps.
+
+
+## CI/status recheck — PR #96 application branch and latest PR #98 report branch
+
+### PR #96 (application-code changes)
+
+Current PR #96 head is `2a782e0b9a39c568d46c3eaacdbf29c5eb1e62e4`, still open and unmerged. Its GitHub check results include:
+- `quality`: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39289734052/job/118186936598
+- `postgres-contract`: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39289734385/job/118186940561
+- Cloudflare `Workers Builds: mizanafter`: failure — https://dash.cloudflare.com/95afb113992b5e125e87ab51ed62509d/workers/services/view/mizanafter/production/builds/5fab5517-1908-4368-8918-9c9b76f7a0a3
+
+The available GitHub check summary does not expose the Cloudflare build's underlying error text; the failure cause is therefore not established by this evidence. The Vercel check for the approved `mizanafterv1` deployment target succeeded for this PR, while checks referencing other Vercel projects are not treated as production-target evidence. Do not merge PR #96 while a relevant required build check is failing or its requirement status is unresolved.
+
+### PR #98 (audit report branch)
+
+After the latest report update to `be61ed5effbd4397a74750ac6ce9f86ceb945386`, checks were still running at the latest poll:
+- `quality`: in progress — https://github.com/m86781653-crypto/mizanafter/actions/runs/39310968432/job/118260116070
+- `postgres-contract`: in progress — https://github.com/m86781653-crypto/mizanafter/actions/runs/39310968434/job/118260117335
+- Cloudflare Workers build: in progress.
+
+Previously completed CI runs on the earlier audit commit succeeded, but those results do not substitute for the checks on `be61ed5`. PR #98 remains open and unmerged.
+
+### Release gate status
+
+No release/merge is justified by the current evidence. The confirmed live authorization and financial-history mismatches remain open; PR #96 additionally has an unresolved Cloudflare build failure, and the latest PR #98 checks had not completed. No production changes were made.
