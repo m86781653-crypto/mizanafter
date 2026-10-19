@@ -632,6 +632,21 @@ The master product reference requires offline capture → sync → conflict veri
 
 Source review also identified a code-supported chronology risk that has not been reproduced against production data: if an older offline reading falls between two already-valid reading dates and its value is at least the earlier reading, the MRX RPC can validate it against the earlier value and then unconditionally write that older reading/date to `meters.last_reading`/`last_reading_date`. The unique meter/business-day index does not alone prevent this across different days. This is not a claim of an observed production incident. The correct treatment of legitimate backdated readings affects consumption and invoice periods, so the policy must be approved before changing the RPC; issue [#89](https://github.com/m86781653-crypto/mizanafter/issues/89) remains open.
 
+#### Authentication security plan constraint
+
+A fresh Supabase Security Advisor read at 2026-10-19 13:47 UTC still reports:
+- `auth_leaked_password_protection`: WARN; leaked-password protection disabled.
+- `rls_disabled_in_public`: ERROR for `public.spatial_ref_sys`.
+- `extension_in_public`: WARN for PostGIS installed in `public`.
+- `anon_security_definer_function_executable`: WARN for all three `st_estimatedextent` overloads.
+- `authenticated_security_definer_function_executable`: WARN count 29; each finding requires function-by-function review rather than blanket revocation.
+
+Read-only Supabase project metadata confirms the organization plan is `free`. Supabase's current [password-security documentation](https://supabase.com/docs/guides/auth/password-security) states leaked-password protection is available on Pro and above and is configured in Auth settings, not by SQL migration. This setting cannot be safely marked fixed by a code change under the current plan; the release decision must record the limitation or an authorized owner must change the platform plan/configuration.
+
+#### Production meter-summary cross-check — read-only
+
+Compared each meter's `last_reading` and `last_reading_date` with its latest non-void/non-exception reading. The query returned 10 meters with valid readings and **0 summary mismatches**. This establishes no mismatch in that point-in-time sample; it does not disprove the out-of-order insertion risk described above or replace an isolated regression test.
+
 #### Current release decision
 
 **Do not declare 100% completion and do not merge/deploy PR #96 yet.** Branch CI is green, but production readiness remains blocked by:
