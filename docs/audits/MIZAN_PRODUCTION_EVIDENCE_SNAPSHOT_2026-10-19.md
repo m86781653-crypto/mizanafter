@@ -350,3 +350,20 @@ Direct read-only production queries again confirmed:
 - `public.customers`: permissive DELETE policy `mizan_tenant_delete`, whose USING expression calls `private.mizan_can_write_project(project_id, 'customers', 'delete')`.
 
 These are still inconsistent with the repository's intended financial-history protection migration. No production DDL/DML, deletion, migration application, merge, or deployment occurred in this continuation.
+
+
+## Owner deployment-scope clarification and latest MRX verification — 2026-10-19
+
+The project owner explicitly confirmed that `mizanafterv1` on Vercel is the only configured/approved deployment target and that Cloudflare is not configured by the owner. Accordingly, Cloudflare Workers build checks are not authoritative release gates for this project and must not be used as a reason to block the approved Vercel path. This does **not** override required source quality, database contract, security, migration-safety, or production verification gates. No Cloudflare configuration changes are authorized or planned.
+
+### MRX tenant-timezone consistency fix proposed in PR #96
+
+PR #96 now includes migration `20261019130000_use_tenant_timezone_for_mrx_billing.sql`, contract test `supabase/tests/054_mrx_tenant_timezone_consistency.test.sql`, and an expanded manual-exception behavior test using `America/Los_Angeles` with a timestamp that crosses the `Asia/Aden` business-date boundary. The fix aligns MRX duplicate-day checks and invoice-period date derivation with the tenant timezone used by `set_meter_reading_business_date`.
+
+On exact head `4dff0f9bff9893cca144e0255640296b320e720d`:
+- MIZAN CI: success — https://github.com/m86781653-crypto/mizanafter/actions/runs/39314650650
+- database-contract: success, including the new timezone consistency test — https://github.com/m86781653-crypto/mizanafter/actions/runs/39314650593
+- Vercel Preview Comments check: success. This is not evidence of a production deployment.
+- Cloudflare Workers build: failure, non-authoritative under the owner's deployment-scope clarification.
+
+PR #96 remains open and unmerged. These CI results verify the branch tests, not production rollout. The confirmed live migration-ledger drift, archived-project authorization mismatch, and customer financial-history deletion mismatch remain unresolved in production. No production DDL/DML, migration application, merge, or deployment occurred.
