@@ -11,9 +11,10 @@ type Backend = {
   loseFirstRpcResponse: boolean;
   lostRpcResponse: boolean;
   meterActive: boolean;
+  rejectAsConflict: boolean;
 };
 
-async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean } = {}) {
+async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean; rejectAsConflict?: boolean } = {}) {
   const backend: Backend = {
     serverRows: new Map(),
     uploadedObjects: new Set(),
@@ -25,6 +26,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     loseFirstRpcResponse: options.loseFirstRpcResponse ?? false,
     lostRpcResponse: false,
     meterActive: true,
+    rejectAsConflict: options.rejectAsConflict ?? false,
   };
 
   await page.route('https://test.supabase.co/**', async (route) => {
@@ -80,6 +82,14 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ code: 'P0001', message: 'METER_NOT_ACTIVE', details: null, hint: null }),
+        });
+        return;
+      }
+      if (backend.rejectAsConflict) {
+        await route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 'P0001', message: 'READING_DECREASE_REQUIRES_EXCEPTION', details: null, hint: null }),
         });
         return;
       }
@@ -204,6 +214,32 @@ test('a non-conflict storage error mentioning already exists is not treated as a
   expect(backend.uploadCalls).toHaveLength(1);
   expect(backend.uploadedObjects.size).toBe(0);
   expect(backend.rpcCalls).toEqual([]);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+});
+
+test('decreasing meter reading enters a durable conflict state and is not automatically resubmitted', async ({ page }) => {
+  const backend = await installBackend(page, { rejectAsConflict: true });
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+
+  const first = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(first).toEqual({ synced: 0, failed: 1 });
+  expect(backend.rpcCalls).toEqual([captureId]);
+  expect(backend.serverRows.size).toBe(0);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+
+  const conflict = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string; conflictReason?: string }>> } }).mrxTest.list());
+  expect(conflict[0]).toMatchObject({
+    clientId: captureId,
+    status: 'conflict',
+    lastError: 'READING_DECREASE_REQUIRES_EXCEPTION',
+    conflictReason: 'READING_DECREASE_REQUIRES_EXCEPTION',
+  });
+
+  const second = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(second).toEqual({ synced: 0, failed: 0 });
+  expect(backend.rpcCalls).toEqual([captureId]);
+  expect(backend.serverRows.size).toBe(0);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
