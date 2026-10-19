@@ -75,6 +75,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
 
       if (backend.rejectFirstRpc && !backend.rejectedRpc) {
         backend.rejectedRpc = true;
+        backend.meterActive = false;
         await route.fulfill({
           status: 400,
           contentType: 'application/json',
@@ -221,7 +222,7 @@ test('a non-conflict storage error mentioning already exists is not treated as a
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
-test('real browser IndexedDB retains evidence after definitive business rejection and recovers with the same id', async ({ page }) => {
+test('real browser IndexedDB retains evidence after a persistent meter-state rejection without fabricating success', async ({ page }) => {
   const backend = await installBackend(page, { rejectFirstRpc: true });
   await openHarness(page);
   const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
@@ -232,10 +233,12 @@ test('real browser IndexedDB retains evidence after definitive business rejectio
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 
   const second = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
-  expect(second).toEqual({ synced: 1, failed: 0 });
+  expect(second).toEqual({ synced: 0, failed: 1 });
   expect(backend.rpcCalls).toEqual([captureId, captureId]);
-  expect(backend.serverRows.size).toBe(1);
-  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
+  expect(backend.serverRows.size).toBe(0);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+  const persisted = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string }>> } }).mrxTest.list());
+  expect(persisted[0]).toMatchObject({ clientId: captureId, status: 'failed' });
 });
 
 test('IndexedDB evidence read failures are reported as storage failures, not missing photos', async ({ page }) => {
