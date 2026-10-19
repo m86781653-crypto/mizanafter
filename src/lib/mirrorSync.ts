@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { idbDelete, idbGetAll, idbGetStrict, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
 
-export type QueueStatus = "pending" | "syncing" | "synced" | "failed";
+export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "conflict";
 
 export interface PendingReading {
   clientId: string;
@@ -27,6 +27,7 @@ export interface PendingReading {
   attempts: number;
   createdAt: string;
   lastError?: string;
+  conflictReason?: "READING_DECREASE_REQUIRES_EXCEPTION";
   lastAttemptAt?: string;
   syncedAt?: string;
 }
@@ -133,7 +134,9 @@ export async function syncPendingReadings(force = false) {
   let synced = 0, failed = 0;
   try {
     for (const item of await getPendingReadings()) {
-      if (item.status === "synced") continue;
+      // A business conflict is not a transient transport failure. Never resubmit it
+      // automatically; preserve the capture and require an explicit review workflow.
+      if (item.status === "synced" || item.status === "conflict") continue;
       if (!force && item.status === "failed" && item.lastAttemptAt) {
         const wait = Math.min(15 * 60_000, 30_000 * 2 ** Math.min(item.attempts, 5));
         if (Date.now() - Date.parse(item.lastAttemptAt) < wait) continue;
@@ -147,12 +150,17 @@ export async function syncPendingReadings(force = false) {
         if (item.hasPhoto) await idbDelete(STORE_BLOBS, item.clientId);
         synced++;
       } catch (error) {
+        const lastError = error instanceof Error ? error.message : String(error);
+        const conflictReason = lastError.includes("READING_DECREASE_REQUIRES_EXCEPTION")
+          ? "READING_DECREASE_REQUIRES_EXCEPTION" as const
+          : undefined;
         await idbPut(STORE_QUEUE, {
           ...item,
-          status: "failed",
+          status: conflictReason ? "conflict" : "failed",
+          conflictReason,
           attempts: item.attempts + 1,
           lastAttemptAt: new Date().toISOString(),
-          lastError: error instanceof Error ? error.message : String(error),
+          lastError,
         });
         failed++;
       }
