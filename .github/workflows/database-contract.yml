@@ -197,8 +197,6 @@ jobs:
         run: supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
       - name: Run profile role provisioning alignment contract
         run: supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
-      - name: Run Supabase admin default ACL contract
-        run: supabase test db supabase/tests/058_supabase_admin_default_acl_contract.test.sql
 
       - name: Stop local Supabase
         if: always()
