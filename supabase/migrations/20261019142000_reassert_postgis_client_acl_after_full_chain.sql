@@ -1,15 +1,22 @@
 -- Reassert the intended PostGIS API boundary after the complete migration chain.
 -- Contract test 055 verifies the resulting effective privileges for browser roles and PUBLIC.
--- Fail closed if the migration role cannot alter every target object. PostgreSQL REVOKE
--- can otherwise emit "no privileges could be revoked" while leaving the security gap open.
+-- Do not allow a non-owner, non-superuser migration role to silently miss REVOKE.
+-- Local CI may use a PostgreSQL superuser; hosted Supabase postgres is not one and must
+-- use the separately documented, authorized supabase_admin operator path.
 BEGIN;
 
 DO $owner_guard$
 DECLARE
   v_current_user text := current_user;
+  v_is_superuser boolean;
   v_object text;
   v_owner text;
 BEGIN
+  SELECT r.rolsuper
+    INTO v_is_superuser
+  FROM pg_roles r
+  WHERE r.rolname = v_current_user;
+
   FOR v_object, v_owner IN
     SELECT 'public.spatial_ref_sys'::text, pg_get_userbyid(c.relowner)
     FROM pg_class c
@@ -25,9 +32,9 @@ BEGIN
       'public.st_estimatedextent(text,text,text,boolean)'::regprocedure
     )
   LOOP
-    IF v_current_user <> v_owner THEN
+    IF v_current_user <> v_owner AND coalesce(v_is_superuser, false) = false THEN
       RAISE EXCEPTION
-        'POSTGIS_PRIVILEGE_REMEDIATION_BLOCKED: current_user=% does not own object % (owner=%). No privilege changes should be considered successful; run through an authorized object-owner session.',
+        'POSTGIS_PRIVILEGE_REMEDIATION_BLOCKED: current_user=% is neither owner nor superuser for object % (owner=%). Use the authorized object-owner remediation path.',
         v_current_user, v_object, v_owner
         USING ERRCODE = '42501';
     END IF;
