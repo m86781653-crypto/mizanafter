@@ -87,3 +87,10 @@ BEGIN
   );
 END
 $function$;
+
+-- The onboarding claim is an authenticated application API. Explicitly set its
+-- ACL in the migration chain rather than relying on historical/default ACL state.
+REVOKE ALL ON FUNCTION public.mizan_claim_subtenant_user_slot(text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mizan_claim_subtenant_user_slot(text)
+  TO authenticated;
