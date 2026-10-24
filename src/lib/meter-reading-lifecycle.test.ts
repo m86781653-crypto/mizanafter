@@ -230,10 +230,13 @@ describe("meter reading lifecycle contracts", () => {
     expect(source).toContain("useEffect(() => {\n    return startMeterReadingSync();\n  }, []);");
   });
 
-  test("automatic online/focus retries respect the exponential backoff", async () => {
+  test("network reconnection retries immediately while focus and interval retries respect backoff", async () => {
     const source = await readSyncSource();
-    expect(source).toContain("const retry = () => { if (navigator.onLine) void syncPendingReadings().catch");
-    expect(source).not.toContain("const retry = () => { if (navigator.onLine) void syncPendingReadings(true).catch");
+    expect(source).toContain('const retryOnReconnect = () => retry(true);');
+    expect(source).toContain('const retryWithBackoff = () => retry();');
+    expect(source).toContain('window.addEventListener("online", retryOnReconnect);');
+    expect(source).toContain('window.addEventListener("focus", retryWithBackoff);');
+    expect(source).toContain('window.setInterval(retryWithBackoff, 60_000);');
   });
 
   test("identity mismatch has an explicit Arabic user-facing message", () => {
