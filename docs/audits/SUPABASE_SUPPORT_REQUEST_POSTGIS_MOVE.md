@@ -3,7 +3,8 @@
 **Purpose:** record the project-specific support guidance already received and define the safe engineering work that remains. This is not a new support request.
 
 **Project ref:** `dofteozulbjwnzofcfmo`  
-**Support ticket:** `SU-516461`  
+**Support ticket with technical response:** `SU-520440`  
+**Related ticket `SU-516461`:** automated receipt/linking notice only; no technical response recorded.  
 **Current live extension:** PostGIS `3.3.7`, schema `public`, owner `supabase_admin`.
 
 ## Support response — recorded summary
