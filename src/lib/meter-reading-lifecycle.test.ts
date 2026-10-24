@@ -230,6 +230,12 @@ describe("meter reading lifecycle contracts", () => {
     expect(source).toContain("useEffect(() => {\n    return startMeterReadingSync();\n  }, []);");
   });
 
+  test("automatic online/focus retries respect the exponential backoff", async () => {
+    const source = await readSyncSource();
+    expect(source).toContain("const retry = () => { if (navigator.onLine) void syncPendingReadings().catch");
+    expect(source).not.toContain("const retry = () => { if (navigator.onLine) void syncPendingReadings(true).catch");
+  });
+
   test("identity mismatch has an explicit Arabic user-facing message", () => {
     expect(verificationFailureMessage("IDENTITY_FAILED")).toContain("رقم العداد غير مطابق");
   });
