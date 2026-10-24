@@ -1,37 +1,49 @@
-# Supabase PostGIS extension-owned ACL blocker
+# Supabase PostGIS extension-owned ACL and schema-exposure blocker
 
 **Status: OPEN — release/security blocker. No production change performed.**
 
-## Verified evidence
+## Latest verified evidence (2026-10-24)
 
 On project `dofteozulbjwnzofcfmo`, read-only catalog checks show:
 
-- PostGIS `3.3.7` is installed in `public` and is not relocatable.
+- PostGIS `3.3.7` is installed in `public`; owner is `supabase_admin`.
+- The SQL session is `postgres`, not a superuser, and not a member of `supabase_admin`.
 - `supabase_admin` owns all three `public.st_estimatedextent` overloads and `public.spatial_ref_sys`.
-- The live privilege checks return `true` for `anon`, `authenticated`, `service_role`, and PUBLIC execution on the three overloads; SELECT on `spatial_ref_sys` is also available to browser roles/PUBLIC.
-- The current SQL session is `postgres`, not a superuser, and is not a member of `supabase_admin`.
-- CI run 837 for PR #101 reached `055_postgis_api_surface_contract.test.sql`; all four assertions failed. The general MIZAN CI workflow passed, but the database contract did not.
+- The live privilege checks return `true` for `anon`, `authenticated`, and PUBLIC execution on all three overloads; SELECT on `public.spatial_ref_sys` is also available to `anon`, `authenticated`, and PUBLIC.
+- Nine ordinary tables have PostGIS-typed columns: `public.assets.location`, `public.customers.location`, `public.faults.location`, `public.meters.location`, `public.projects.location`, `public.service_interruptions.location`, `public.tanks.location`, `public.water_production_meters.location`, and `public.wells.location`.
+- Two composite types also contain geometry-typed attributes: `public.geometry_dump` and `public.valid_detail`.
+- See [POSTGIS_SCHEMA_MIGRATION_INVENTORY.md](./POSTGIS_SCHEMA_MIGRATION_INVENTORY.md) for the exact read-only inventory, query scope, and safe release gate.
 
-## Official platform constraint
+## CI evidence
 
-Supabase's official guidance states that extension-owned grants made by `supabase_admin` cannot be revoked by `postgres`; a revoke may appear to complete while leaving the original grant in place. It also states that the `postgres` role cannot join or `SET ROLE` to `supabase_admin`, and that PostGIS cannot be moved with ordinary `ALTER EXTENSION ... SET SCHEMA` because it is not relocatable.
+- Database-contract run 838 for PR #101 completed with failure. It started the local Supabase database, ran test 055, and all four PostGIS API-surface assertions failed. The other listed SQL contract steps passed.
+- MIZAN CI run 807 passed.
+- These results are for the previous tested code head before the latest documentation-only commits. No workflow run was returned for the latest documentation-only commit, so it must not be represented as a newly passing test run.
 
-References:
+## Official platform guidance and root cause
 
+Supabase's current official guidance confirms that grants made by `supabase_admin` on PostGIS objects in `public` cannot be removed by `postgres`; a `REVOKE` may print a warning that the SQL Editor does not show. It also says that the Data API exposure of `public` is the underlying issue and recommends moving PostGIS into the non-exposed `extensions` schema. Since this project has live tables with PostGIS columns, Supabase directs users to contact Support to move the extension rather than dropping and recreating it.
+
+Supabase states that the supported Support move preserves PostGIS columns, data, and indexes, runs in a transaction, and does not restart the database. The documentation says to reconnect application connection pools afterward, check custom login-role search paths and webhook dependencies, keep `extensions` out of exposed Data API schemas, and verify the extension's schema and Security Advisor results.
+
+Official references:
+
+- https://supabase.com/kb/troubleshooting/security-advisor-flags-spatial_ref_sys-and-other-postgis-objects-in-the-public-schema
+- https://supabase.com/docs/guides/database/extensions/postgis
 - https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect
 - https://supabase.com/kb/troubleshooting/cant-change-the-default-privileges-of-supabase_admin-in-the-public-schema
-
-Consequently, a customer-run SQL script guarded by `current_user = 'supabase_admin'` is not an executable remediation path for the normal project SQL Editor/session. Do not claim it can be run by the project owner unless Supabase explicitly provides a supported privileged operation.
+- https://www.postgresql.org/docs/18/sql-revoke.html
 
 ## Safe disposition
 
 1. Keep PR #101 in draft; do not merge or deploy.
-2. Keep test 055 strict. Do not suppress, skip, or weaken its four assertions to obtain a green pipeline.
-3. Do not run owner-dependent `REVOKE`, `ALTER OWNER`, `GRANT supabase_admin TO postgres`, or `SET ROLE supabase_admin` attempts from the ordinary project session.
-4. The supported next remediation path is a Supabase Support/platform-admin request for a supported way to isolate or relocate this non-relocatable PostGIS installation and its extension-owned objects. A schema move or extension recreation can affect dependent columns, indexes, operators, functions, and application references; therefore no such change may be made without a project-specific dependency inventory, a vendor-supported procedure, a rollback plan, and explicit production approval.
-5. Before any approved change, inventory SQL and application references to `public` PostGIS types/functions/operators, extension dependencies, Data API exposed schemas, and application search paths. After the vendor-supported change, verify catalog ownership/ACLs and rerun test 055 against the target environment.
-6. Keep the production blocker open until there is a documented, vendor-supported resolution and read-only evidence proves the intended access boundary. No support response or successful remediation is claimed here.
+2. Do not execute owner-dependent `REVOKE`, `ALTER OWNER`, `GRANT supabase_admin TO postgres`, or `SET ROLE supabase_admin` attempts from the ordinary project session.
+3. Do not drop/recreate PostGIS in this project. The live tables above depend on geometry/geography types, so that procedure risks dropping columns and dependent indexes/functions/views.
+4. The supported next path is a Supabase Support request to move PostGIS to `extensions` while preserving live dependencies. No support request was submitted by this work, and no vendor response is claimed.
+5. Do not weaken or skip test 055. Its current assertions check grants on existing objects while PostGIS remains in `public`; after the supported move, the contract must instead verify the intended security boundary (PostGIS not installed in `public`, no PostGIS API objects exposed through `public`, and `extensions` absent from the Data API exposed-schema configuration). Establish a reproducible local test setup with PostGIS in `extensions` before changing this contract.
+6. After Support confirms/completes the move, verify the project’s Data API exposed schemas, application search paths and connection pools, webhook dependencies, catalog state, and Security Advisor findings. Run the revised contract suite against the target state.
+7. Keep the production blocker open until the supported move and post-change evidence are complete, the contract suite passes, a rollback/recovery plan exists, and explicit production approval has been granted.
 
 ## Important distinction
 
-The `supabase_admin` default-privilege ACLs for future objects and the grants on the existing PostGIS objects are related but distinct. Changing default privileges for `postgres` does not remove grants already made on extension-owned objects by `supabase_admin`; it does not satisfy test 055.
+Default privileges for future objects created by `postgres` are separate from grants on existing PostGIS extension objects owned by `supabase_admin`. Changing `postgres` default privileges does not resolve the existing PostGIS exposure and does not satisfy the current release gate.
