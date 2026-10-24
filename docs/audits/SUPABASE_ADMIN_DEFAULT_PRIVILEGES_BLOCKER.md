@@ -11,8 +11,8 @@ Project `dofteozulbjwnzofcfmo`:
 - All three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
 - `public.spatial_ref_sys` remains selectable by those roles.
 - Nine live tables have geometry/geography columns, and two composite types have geometry attributes.
-- Database-contract run 843 failed at test 055; MIZAN CI run 812 passed on that commit.
-- For documentation-only commit `9fbdd254ffa6698b5d3ab6f33564dd5458f8b9e7`, database-contract run 844 and MIZAN CI run 813 were still in progress at the last poll. Do not claim a result before completion.
+- Database-contract run **846** on commit `6fb6d6698d9a14b0879610b2cfda18495d1aeb0e` failed at test 055.
+- MIZAN CI run **815** on the same commit passed. Passing application CI does not override the failing database security contract.
 
 ## Supabase Support response — recorded summary
 
