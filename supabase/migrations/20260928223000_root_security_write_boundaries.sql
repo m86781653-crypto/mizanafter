@@ -144,29 +144,8 @@ revoke insert, update, delete
 on table public.tenants
 from anon, authenticated;
 
--- PostGIS catalog grants are extension-owned. Only attempt this legacy grant
--- adjustment when the extension actually resides in public; when it is installed
--- in extensions, schema isolation is the API boundary and no extension-owned grant
--- change is needed here.
-do $
-declare
-  postgis_schema name;
-begin
-  select n.nspname
-    into postgis_schema
-  from pg_extension e
-  join pg_namespace n on n.oid = e.extnamespace
-  where e.extname = 'postgis';
-
-  if postgis_schema is null then
-    raise exception 'PostGIS extension is not installed';
-  end if;
-
-  if postgis_schema = 'public' then
-    revoke all on table public.spatial_ref_sys from public, anon, authenticated;
-  end if;
-end $;
-
+-- PostGIS catalog grants are handled by the dedicated PostGIS migrations.
+-- Keep this write-boundary migration independent of extension-owned objects.
 revoke all on function private.mizan_can_write_project(uuid,text,text)
 from public, anon, authenticated;
 grant execute on function private.mizan_can_write_project(uuid,text,text)
