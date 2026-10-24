@@ -80,6 +80,9 @@ declare
   v_sub_tenant uuid := '00000000-0000-4000-8000-000000000592';
   v_project uuid := '00000000-0000-4000-8000-000000000593';
   v_customer uuid := '00000000-0000-4000-8000-000000000594';
+  v_meter uuid := '00000000-0000-4000-8000-000000000603';
+  v_reading_a uuid := '00000000-0000-4000-8000-000000000604';
+  v_reading_b uuid := '00000000-0000-4000-8000-000000000605';
   v_invoice_a uuid := '00000000-0000-4000-8000-000000000595';
   v_invoice_b uuid := '00000000-0000-4000-8000-000000000596';
   v_user_a uuid := '00000000-0000-4000-8000-000000000597';
@@ -103,12 +106,21 @@ begin
   insert into public.customers(id,project_id,customer_number,name_ar)
   values(v_customer,v_project,'IDEMP-TEST-001','Payment Idempotency Test Customer');
 
-  insert into public.invoices(
-    id,project_id,customer_id,invoice_number,billing_period_start,billing_period_end,
-    grand_total,amount_paid,balance,status
+  insert into public.meters(id,project_id,customer_id,meter_number,serial_number)
+  values(v_meter,v_project,v_customer,'IDEMP-METER-001','IDEMP-SERIAL-001');
+
+  insert into public.meter_readings(
+    id,meter_id,project_id,customer_id,reading_value,previous_reading,consumption,reading_date,status
   ) values
-    (v_invoice_a,v_project,v_customer,'IDEMP-TEST-A','2026-01-01','2026-01-31',100,0,100,'unpaid'),
-    (v_invoice_b,v_project,v_customer,'IDEMP-TEST-B','2026-02-01','2026-02-28',100,0,100,'unpaid');
+    (v_reading_a,v_meter,v_project,v_customer,10,0,10,'2026-01-31 12:00:00+00','pending'),
+    (v_reading_b,v_meter,v_project,v_customer,20,10,10,'2026-02-28 12:00:00+00','pending');
+
+  insert into public.invoices(
+    id,project_id,customer_id,meter_id,invoice_number,billing_period_start,billing_period_end,
+    previous_reading,current_reading,grand_total,amount_paid,balance,status
+  ) values
+    (v_invoice_a,v_project,v_customer,v_meter,'IDEMP-TEST-A','2026-01-01','2026-01-31',0,10,100,0,100,'unpaid'),
+    (v_invoice_b,v_project,v_customer,v_meter,'IDEMP-TEST-B','2026-02-01','2026-02-28',10,20,100,0,100,'unpaid');
 
   insert into auth.users(id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
   values
