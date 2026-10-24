@@ -41,12 +41,11 @@ Read-only role configuration shows:
 
 These are role-level settings only. They do not prove that no function has its own `SET search_path`, or that application source contains schema-qualified references. A complete migration rehearsal must check function-level `proconfig`, migrations, and application code.
 
-## CI evidence
+## CI evidence — latest verified head
 
-- Database-contract run **843** completed with failure; its failing step was `Run PostGIS API surface contract` (test 055).
-- MIZAN CI run **812** completed successfully.
-- For latest documentation-only commit `9fbdd254ffa6698b5d3ab6f33564dd5458f8b9e7`, database-contract run **844** and MIZAN CI run **813** were both still in progress at the latest poll. Their outcomes are not yet known.
-- Therefore the branch is not confirmed green overall. Test 055 must remain visible and must not be bypassed.
+- Commit `6fb6d6698d9a14b0879610b2cfda18495d1aeb0e`: database-contract run **846** completed with **failure** at `Run PostGIS API surface contract` (test 055).
+- MIZAN CI run **815** on the same commit completed with **success**.
+- The branch is **not green overall**. Test 055 remains a release/security blocker and must not be skipped, weakened, or marked successful without a real environment/security-boundary fix.
 
 ## Support response and implications
 
