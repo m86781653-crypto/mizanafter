@@ -15,9 +15,16 @@ Project `dofteozulbjwnzofcfmo`:
 - `docs/audits/POSTGIS_RELOCATION_PREFLIGHT.sql` was executed as eight separate read-only queries against production; all eight returned successfully. This is inventory evidence only, not proof of safe relocation.
 - Passing CI does not override the current production finding. Read-only live checks on 2026-10-24 still confirmed PostGIS in `public`, all three `st_estimatedextent` overloads callable by client roles, and client SELECT on `public.spatial_ref_sys`.
 
-## Supabase Support response — recorded summary
+## Supported remediation paths
 
-The technical response is recorded under Supabase Support ticket `SU-520440`. Ticket `SU-516461` had only an automated receipt/linking notice. The `SU-520440` response summary says to move PostGIS to `extensions`, not to alter extension-owned grants from the ordinary project role, and describes a backup/drop-recreate/restore procedure plus checks of `search_path` and references to `geometry`, `geography`, and PostGIS functions. This is a summary, not a verbatim transcript.
+The current official Supabase PostGIS guide documents two paths for a PostGIS installation that must move schemas:
+
+1. **Preferred candidate: Supabase Support performs the privileged relocation procedure.** The official guide describes a support-run transaction that temporarily sets `pg_extension.extrelocatable`, runs `ALTER EXTENSION postgis SET SCHEMA extensions`, performs the documented extension update sequence, restores `extrelocatable = false`, and commits. This is materially less destructive than dropping and recreating PostGIS because it avoids the documented `DROP EXTENSION ... CASCADE` procedure. It is only a candidate until Supabase confirms that the procedure is applicable to this exact managed instance, extension version, and dependency graph. Do not execute these catalog updates as the project `postgres` role.
+2. **Fallback: backup, drop/recreate, and restore.** The official guide documents backing up the database, dropping dependencies and PostGIS, creating PostGIS in `extensions`, then restoring affected data/schema. This path is destructive and must not be attempted on production without a proven isolated rehearsal and a tested recovery path.
+
+Official guide: https://supabase.com/docs/guides/database/extensions/postgis
+
+The recorded technical response under Supabase Support ticket `SU-520440` recommends moving PostGIS to `extensions` and describes backup/drop-recreate/restore plus `search_path` and schema-qualified reference checks. Ticket `SU-516461` had only an automated receipt/linking notice. The `SU-520440` response available in this project record is a summary, not a verbatim transcript. Therefore, confirm with Support whether their privileged relocation path above is suitable before selecting the destructive fallback.
 
 ## Safety gate
 
@@ -25,18 +32,19 @@ Nine production tables use PostGIS types. Dropping/recreating PostGIS can affect
 
 - Do not run `DROP EXTENSION postgis`, recreate PostGIS, or restore scripts against production as an exploratory attempt.
 - Do not attempt owner-dependent `REVOKE`, `ALTER OWNER`, `GRANT supabase_admin TO postgres`, or `SET ROLE supabase_admin` as `postgres`.
+- Do not perform direct writes to `pg_extension` or attempt the support-only relocation transaction through the ordinary project SQL role.
 - Do not weaken or skip test 055.
 - Do not merge or deploy PR #101.
 
 ## Required engineering sequence
 
-1. Preserve the full support response and confirm the exact ordered procedure, including what “restore data” means and whether Supabase must perform privileged extension operations.
-2. Create a documented backup and prove restoration into an isolated non-production database.
-3. Rehearse the exact operation in isolation with PostGIS 3.3.7 and representative schema/data; validate spatial columns, indexes, functions, operators, views, composite types, triggers, constraints, and application workflows.
+1. Preserve the full support response and have Supabase confirm whether its documented privileged relocation procedure can be run on this exact project/version. The available support-response summary is not sufficient to assert that confirmation has happened.
+2. Establish an isolated rehearsal environment without creating paid resources absent explicit cost approval. The previously attempted Supabase branch creation was blocked by cost confirmation; no branch was created.
+3. If Support confirms the privileged relocation path, rehearse it against an isolated representative database or obtain a documented provider-operated rehearsal/rollback plan. If not, rehearse the documented backup/drop/recreate/restore path in isolation.
 4. Inventory SQL/application references to unqualified PostGIS names, `public.geometry`, `public.geography`, `public.st_*`, role/function `search_path`, Data API exposed schemas, and database webhooks.
 5. Prepare deterministic prechecks, ordered operations, postchecks, connection-pool handling, and a tested rollback/recovery path.
-6. Test the intended API exposure boundary using a reproducible local setup with PostGIS in `extensions`; do not bypass test 055.
-7. Production work requires all evidence above, passing tests, and the user's explicit written approval.
+6. Verify spatial values and row counts, indexes, constraints, routines, composite types, and critical MIZAN workflows. Test the intended API exposure boundary with PostGIS in `extensions`; do not bypass test 055.
+7. Production work requires all evidence above, passing tests, and the user's explicit written approval. No merge or deployment is authorized by this PR.
 
 ## Official references
 
