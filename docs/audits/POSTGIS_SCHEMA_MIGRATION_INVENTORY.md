@@ -49,7 +49,7 @@ These are role-level settings only. They do not prove that no function has its o
 
 ## Support response and implications
 
-The user confirms that Supabase Support has already replied under ticket `SU-516461`. The recorded summary says to move PostGIS to `extensions`, avoid trying to alter extension-owned grants as `postgres`, and describes a backup/drop-recreate/restore procedure plus checking `search_path` and references to `geometry`, `geography`, and PostGIS functions. This is a summary, not a verbatim transcript.
+The recorded technical reply is under Supabase Support ticket `SU-520440`. Ticket `SU-516461` had only an automated receipt/linking notice, not a technical response. The recorded summary of `SU-520440` says to move PostGIS to `extensions`, avoid trying to alter extension-owned grants as `postgres`, and describes a backup/drop-recreate/restore procedure plus checking `search_path` and references to `geometry`, `geography`, and PostGIS functions. This is a summary, not a verbatim transcript.
 
 Dropping/recreating PostGIS may affect its extension-owned types, functions, operators, casts, indexes, views, composite types, triggers, constraints, and application dependencies. A backup job is not proof of recoverability until a restore succeeds in an isolated non-production database.
 
