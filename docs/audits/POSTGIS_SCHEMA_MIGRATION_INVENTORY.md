@@ -9,8 +9,8 @@
 - PostGIS `3.3.7` is installed in `public`, owned by `supabase_admin`.
 - Extension dependency membership query returned **876 objects** belonging to PostGIS. This is an extension object inventory signal, not a count of application dependencies.
 - The SQL session is `postgres`, not a superuser and not a member of `supabase_admin`.
-- All three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
-- `public.spatial_ref_sys` remains selectable by `anon`, `authenticated`, and PUBLIC.
+- Direct ACL expansion confirms the EXECUTE grants on all three `public.st_estimatedextent` overloads were granted by `supabase_admin`; the ACLs include PUBLIC, `anon`, `authenticated`, `service_role`, `postgres`, and the owner. `postgres` cannot revoke the owner-granted ACLs.
+- Direct ACL expansion confirms SELECT on `public.spatial_ref_sys` was granted by `supabase_admin` to PUBLIC, `anon`, `authenticated`, `service_role`, and `postgres`; `postgres` cannot revoke the owner-granted ACLs.
 - Live catalog shows `public.geometry_columns` and `public.geography_columns` views, plus `public.geometry_dump` and `public.valid_detail` composite types, all owned by `supabase_admin`.
 
 ## Confirmed live geometry/geography columns
@@ -43,8 +43,8 @@ These are role-level settings only. They do not prove that no function has its o
 
 ## CI evidence — latest verified head (2026-10-24)
 
-- Head commit `6a8525858143e4cc3fed6ca682c174c22bcac6d0`: database-contract run **861** completed with **success**, including test 055; [run 40106193472](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193472).
-- MIZAN CI run **830** on the same head completed with **success**; [run 40106193488](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193488).
+- Head commit `5b140c0978a91bab5b348ae6c936163e37391a9a`: database-contract run **867** completed with **success**; [run 40113130865](https://github.com/m86781653-crypto/mizanafter/actions/runs/40113130865). MIZAN CI run **836** completed with **success**; [run 40113130917](https://github.com/m86781653-crypto/mizanafter/actions/runs/40113130917).
+- Added and executed `docs/audits/POSTGIS_RELOCATION_PREFLIGHT.sql` against production as eight separate read-only catalog queries; all eight queries completed successfully. This improves dependency evidence but is not a backup/restore rehearsal and does not change production.
 - These CI results prove the branch passes against the fresh local Supabase bootstrap. They do **not** prove production is fixed: the live project still has PostGIS in `public` and exposed client privileges, confirmed by read-only SQL on 2026-10-24. Keep test 055 strict and the release/security blocker open until production remediation is rehearsed safely.
 
 ## Support response and implications
