@@ -1,23 +1,18 @@
-# PostGIS schema-migration dependency inventory
+# PostGIS schema migration dependency inventory
 
 **Evidence date:** 2026-10-24  
 **Project:** `dofteozulbjwnzofcfmo`  
-**Mode:** read-only catalog queries only; no production writes were performed.
+**Mode:** read-only catalog queries; no production writes.
 
 ## Confirmed live state
 
-- PostGIS version: `3.3.7`.
-- Extension schema: `public`.
-- Extension owner: `supabase_admin`.
-- SQL session: `postgres`; not a superuser and not a member of `supabase_admin`.
+- PostGIS version `3.3.7`, installed in `public`, owned by `supabase_admin`.
+- Current SQL session is `postgres`, not superuser and not a member of `supabase_admin`.
 - The three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
 - `public.spatial_ref_sys` remains selectable by `anon`, `authenticated`, and PUBLIC.
-- Latest database-contract workflow run 838 reached test 055. All four assertions failed; other listed SQL contracts passed. The MIZAN CI workflow run 807 passed.
-- No workflow run was returned for the documentation-only commit `4cb9e2a3dcc4d5bd609bdf04a47ef185efe3d90c`; do not infer that commit has passed CI.
+- Database-contract run 838 failed all four assertions in test 055. MIZAN CI run 807 passed on the earlier tested head. Later documentation-only workflow runs were not yet confirmed green at the last poll.
 
-## Geometry/geography dependency evidence
-
-The live catalog query found these nine ordinary tables with PostGIS-typed columns:
+## Confirmed live geometry/geography columns
 
 | Table | Column | Type |
 |---|---|---|
@@ -31,37 +26,36 @@ The live catalog query found these nine ordinary tables with PostGIS-typed colum
 | `public.water_production_meters` | `location` | `geography` |
 | `public.wells` | `location` | `geography(Point,4326)` |
 
-The catalog also reports two composite types with geometry-typed attributes: `public.geometry_dump` and `public.valid_detail`. They are not ordinary tables (`pg_class.relkind = 'c'`).
+The catalog also reports composite types `public.geometry_dump` and `public.valid_detail` with geometry-typed attributes. These are not ordinary tables.
 
-The dependency query did not return PostGIS-dependent extension rows, and the view-definition heuristic returned no views/materialized views. These empty results are limited to the exact catalog queries used; they are not a claim that every possible SQL or application dependency has been proven absent. The live tables above are sufficient to rule out the simple drop/recreate procedure as a safe self-service option.
+The dependency queries did not return PostGIS-dependent extension rows, and the view-definition heuristic returned no views/materialized views. Those empty results are bounded to the exact catalog queries used; they do not prove absence of every SQL or application dependency.
 
-## Officially supported remediation path
+## Support response and implications
 
-Supabase's current Security Advisor guidance says:
+The user confirms a project-specific Supabase Support reply has already been received. Its recorded guidance says to move PostGIS to `extensions`, use a backup followed by dropping/recreating the extension and restoring data, and verify `search_path` plus `geometry`, `geography`, and PostGIS function references. This is a summary, not a verbatim transcript.
 
-- When application tables have PostGIS columns, contact Supabase Support to move PostGIS to the `extensions` schema.
-- The Support move is performed without dropping the extension; the documentation says tables retain PostGIS columns, data, and indexes, views continue to work, the move runs in one transaction, and it does not restart the database.
-- Do not attempt ordinary `ALTER EXTENSION postgis SET SCHEMA extensions`; PostGIS is non-relocatable.
-- Do not drop/recreate PostGIS in this project: that path drops dependent PostGIS columns, indexes, views, functions, and dependent extensions, and is unsuitable for these live tables without a separate restore procedure.
-- After Support moves the extension, restart application connection pools so existing connections stop looking for `public.spatial_ref_sys`. Check any custom login-role search paths and any database webhooks that use PostGIS types.
-- Keep `extensions` out of the Data API exposed-schema list. Moving the extension does not itself revoke object ACLs; it removes those objects from the exposed `public` API surface.
+The suggested drop/recreate route is potentially destructive because the live tables above depend on PostGIS types. It must not be run against production until the exact support procedure is clarified and rehearsed in an isolated environment with a proven restore and rollback. Do not issue speculative SQL or attempt ACL/ownership changes as `postgres`.
 
-Official references:
+## Read-only inventory still required before a rehearsed migration
+
+- Every live relation/column using geometry, geography, raster, or PostGIS composite types.
+- All indexes, constraints, defaults, triggers, views/materialized views, SQL functions, operators, casts, and dependent extensions referencing PostGIS objects.
+- Application source and generated SQL containing `public.geometry`, `public.geography`, `public.st_*`, unqualified PostGIS names, or assumptions about `search_path`.
+- Supabase Data API exposed schemas and any database webhooks or custom login-role search paths.
+- Backup/restore coverage for data and extension-owned objects, validated by an actual restore into an isolated database.
+
+## Release gate
+
+Do not drop/recreate PostGIS, run production migrations, weaken test 055, merge PR #101, or deploy until:
+1. Support's precise procedure is recorded and its prerequisites are understood.
+2. A backup has been successfully restored in an isolated non-production environment.
+3. The full procedure is rehearsed with the same extension version and dependency shape.
+4. Pre/post inventories, application compatibility, search paths, Data API exposure, and recovery are verified.
+5. Test 055 is adapted only after the local test setup correctly represents the target schema and verifies the intended API exposure boundary.
+6. The user has given explicit written approval for the production operation.
+
+## References
+
 - https://supabase.com/kb/troubleshooting/security-advisor-flags-spatial_ref_sys-and-other-postgis-objects-in-the-public-schema
 - https://supabase.com/docs/guides/database/extensions/postgis
 - https://www.postgresql.org/docs/18/sql-revoke.html
-
-## Release gate and test semantics
-
-The current test 055 asserts that grants on existing extension-owned objects in `public` are absent. That assertion correctly fails against the current live state, but it is not the right final contract after the officially recommended schema move: Supabase documents that grants may remain on extension objects after the move while the Data API cannot access them because `extensions` is not exposed.
-
-Do not weaken or skip test 055. Before changing it, establish a reproducible local test setup where PostGIS is installed in `extensions`, then revise the contract to verify the intended boundary: PostGIS is installed outside `public`; its catalog/function objects are absent from `public`; and the `extensions` schema is not exposed by the project's Data API configuration. The local migration chain and deployment process must be made consistent with that target without attempting to move the live extension through a normal application migration.
-
-Do not merge or deploy until:
-1. Supabase Support confirms/completes the supported move for this project.
-2. Application code, function search paths, connection pools, and any webhook dependencies are checked.
-3. The project's Data API exposed schemas are verified and `extensions` remains unexposed.
-4. Read-only post-change catalog checks and the corrected contract test pass.
-5. A rollback/recovery plan and explicit production approval exist.
-
-No support ticket was submitted by this work, no support response is claimed, and no production modification was made.
