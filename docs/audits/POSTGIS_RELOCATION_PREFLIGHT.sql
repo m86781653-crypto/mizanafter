@@ -78,46 +78,63 @@ WHERE a.attnum > 0
   )
 ORDER BY tn.nspname, t.typname, a.attnum;
 
--- 4. Index definitions that mention PostGIS types or spatial operators/functions.
---    This is a review aid; inspect all indexes on relations found in query 2 as well.
+-- 4. Index definitions for relations that have a PostGIS-typed column.
+WITH postgis_types AS (
+  SELECT d.objid AS type_oid
+  FROM pg_depend d
+  WHERE d.classid = 'pg_type'::regclass
+    AND d.refclassid = 'pg_extension'::regclass
+    AND d.refobjid = (SELECT oid FROM pg_extension WHERE extname = 'postgis')
+    AND d.deptype = 'e'
+), spatial_relations AS (
+  SELECT DISTINCT a.attrelid
+  FROM pg_attribute a
+  WHERE a.attnum > 0
+    AND NOT a.attisdropped
+    AND a.atttypid IN (SELECT type_oid FROM postgis_types)
+)
 SELECT ns.nspname AS table_schema,
        tbl.relname AS table_name,
        idx.relname AS index_name,
        pg_get_indexdef(i.indexrelid) AS index_definition
 FROM pg_index i
+JOIN spatial_relations sr ON sr.attrelid = i.indrelid
 JOIN pg_class tbl ON tbl.oid = i.indrelid
 JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
 JOIN pg_class idx ON idx.oid = i.indexrelid
-WHERE pg_get_indexdef(i.indexrelid) ~* '(geometry|geography|gist|spgist|st_[a-z_]+)'
 ORDER BY ns.nspname, tbl.relname, idx.relname;
 
--- 5. Views/materialized views and routines with dependencies on PostGIS-owned types
---    or functions. Catalog dependencies do not detect every dynamic-SQL reference.
+-- 5. Objects that depend on PostGIS extension members. This uses catalog
+--    dependencies; it cannot detect every dynamic-SQL or application-source reference.
+WITH extension_objects AS (
+  SELECT d.classid, d.objid
+  FROM pg_depend d
+  WHERE d.refclassid = 'pg_extension'::regclass
+    AND d.refobjid = (SELECT oid FROM pg_extension WHERE extname = 'postgis')
+    AND d.deptype = 'e'
+)
 SELECT DISTINCT
        d.classid::regclass::text AS dependent_catalog,
-       d.objid,
        CASE
-         WHEN d.classid = 'pg_rewrite'::regclass THEN
-           (SELECT format('%I.%I', n.nspname, c.relname)
-            FROM pg_rewrite rw JOIN pg_class c ON c.oid = rw.ev_class
-            JOIN pg_namespace n ON n.oid = c.relnamespace WHERE rw.oid = d.objid)
+         WHEN d.classid = 'pg_class'::regclass THEN d.objid::regclass::text
          WHEN d.classid = 'pg_proc'::regclass THEN d.objid::regprocedure::text
          WHEN d.classid = 'pg_type'::regclass THEN d.objid::regtype::text
+         WHEN d.classid = 'pg_constraint'::regclass THEN
+           (SELECT format('%I on %s', con.conname, con.conrelid::regclass::text)
+            FROM pg_constraint con WHERE con.oid = d.objid)
+         WHEN d.classid = 'pg_rewrite'::regclass THEN
+           (SELECT format('%I.%I (%s)', n.nspname, c.relname, rw.rulename)
+            FROM pg_rewrite rw JOIN pg_class c ON c.oid = rw.ev_class
+            JOIN pg_namespace n ON n.oid = c.relnamespace WHERE rw.oid = d.objid)
          ELSE d.objid::text
        END AS dependent_object,
-       d.refclassid::regclass::text AS referenced_catalog,
-       d.refobjid
+       e.classid::regclass::text AS referenced_catalog,
+       e.objid AS referenced_object_oid
 FROM pg_depend d
-WHERE (d.refclassid = 'pg_extension'::regclass
-       AND d.refobjid = (SELECT oid FROM pg_extension WHERE extname = 'postgis'))
-   OR (d.refclassid = 'pg_type'::regclass
-       AND d.refobjid IN (
-         SELECT t.oid FROM pg_type t
-         JOIN pg_depend td ON td.classid = 'pg_type'::regclass
-                          AND td.objid = t.oid
-                          AND td.refclassid = 'pg_extension'::regclass
-                          AND td.refobjid = (SELECT oid FROM pg_extension WHERE extname = 'postgis')
-       ))
+JOIN extension_objects e
+  ON e.classid = d.refclassid
+ AND e.objid = d.refobjid
+WHERE d.deptype <> 'e'
 ORDER BY dependent_catalog, dependent_object;
 
 -- 6. User-defined routines with explicit per-function SET configuration.
