@@ -71,6 +71,7 @@ jobs:
           done
 
       - name: Start local Supabase
+        id: local_supabase
         run: supabase db start
 
       - name: Run authorization security contract
