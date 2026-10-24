@@ -73,7 +73,17 @@ begin
     where project_id=inv.project_id
       and reference_number=p_reference_number
     limit 1;
-    if found then return pay; end if;
+    if found then
+      if pay.invoice_id is distinct from inv.id
+         or pay.recorded_by is distinct from (select auth.uid())
+         or pay.amount is distinct from p_amount
+         or pay.payment_method is distinct from coalesce(nullif(p_payment_method,''),'cash')
+         or pay.notes is distinct from p_notes
+      then
+        raise exception 'PAYMENT_REFERENCE_REUSED' using errcode='22023';
+      end if;
+      return pay;
+    end if;
   end if;
 
   select coalesce(sum(p.amount),0)
@@ -153,7 +163,17 @@ exception when unique_violation then
     where project_id=inv.project_id
       and reference_number=p_reference_number
     limit 1;
-    if found then return pay; end if;
+    if found then
+      if pay.invoice_id is distinct from inv.id
+         or pay.recorded_by is distinct from (select auth.uid())
+         or pay.amount is distinct from p_amount
+         or pay.payment_method is distinct from coalesce(nullif(p_payment_method,''),'cash')
+         or pay.notes is distinct from p_notes
+      then
+        raise exception 'PAYMENT_REFERENCE_REUSED' using errcode='22023';
+      end if;
+      return pay;
+    end if;
   end if;
 
   raise;
