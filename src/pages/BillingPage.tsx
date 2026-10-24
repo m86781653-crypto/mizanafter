@@ -90,7 +90,10 @@ export function BillingPage() {
   const pendingPayments=payments.filter(p=>(p.approval_status??'pending')==='pending').reduce((s,p)=>s+Number(p.amount||0),0);
 
   const openPayment=(invoice:Invoice)=>{
-    setPaymentForm({invoice_id:invoice.id,amount:String(invoice.balance),payment_method:'cash',reference_number:''});
+    // Keep the same idempotency key for retries of this form submission. A fresh
+    // key per click would allow a committed request with a lost response to be
+    // recorded again when the user retries.
+    setPaymentForm({invoice_id:invoice.id,amount:String(invoice.balance),payment_method:'cash',reference_number:'',client_payment_id:crypto.randomUUID()});
     setFormError(null);setShowPaymentForm(true);
   };
 
@@ -103,7 +106,7 @@ export function BillingPage() {
     try{
       const {error:e}=await supabase.rpc('mizan_record_payment',{
         p_invoice_id:invoice.id,p_amount:amount,p_payment_method:paymentForm.payment_method||'cash',
-        p_reference_number:paymentForm.reference_number||null,p_notes:null,p_client_payment_id:crypto.randomUUID()
+        p_reference_number:paymentForm.reference_number||null,p_notes:null,p_client_payment_id:paymentForm.client_payment_id
       });
       if(e)throw e;
       toast('تم تسجيل التحصيل بانتظار اعتماد المدير.');
