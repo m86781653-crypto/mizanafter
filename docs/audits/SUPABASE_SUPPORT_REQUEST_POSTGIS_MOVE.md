@@ -1,32 +1,50 @@
-# Supabase Support request — move existing PostGIS safely
+# Supabase Support response record and PostGIS remediation gate
 
-**Purpose:** request the vendor-supported, non-destructive move of the existing PostGIS extension from `public` to the non-exposed `extensions` schema.
+**Purpose:** record the project-specific support guidance already received and define the safe engineering work that remains. This is not a new support request.
 
 **Project ref:** `dofteozulbjwnzofcfmo`  
-**Current extension:** PostGIS `3.3.7`  
-**Current schema / owner:** `public` / `supabase_admin`  
-**Application state:** live production project; production change must preserve service availability and existing spatial data.
+**Support ticket:** `SU-516461`  
+**Current live extension:** PostGIS `3.3.7`, schema `public`, owner `supabase_admin`.
 
-## Request text
+## Support response — recorded summary
 
-Hello Supabase Support,
+The user confirms that Supabase Support has replied in the prior conversation. The response's substance, as captured in the conversation, is:
 
-Please advise and, if supported, perform the documented Support-assisted move of PostGIS from `public` to `extensions` for project `dofteozulbjwnzofcfmo`.
+- PostGIS installed in `public` causes grants/access for `anon` and `authenticated`; relevant extension objects are owned by `supabase_admin`.
+- Do not attempt to change those grants directly from the ordinary project SQL role.
+- Move PostGIS to the `extensions` schema.
+- The response describes a procedure involving a backup, dropping/recreating the extension in the target schema, and restoring data.
+- Verify `search_path` and references to `geometry`, `geography`, and PostGIS functions, including schema-qualified references.
 
-Our read-only catalog checks confirm that PostGIS 3.3.7 is installed in `public` and owned by `supabase_admin`. The `postgres` session is not a superuser and is not a member of `supabase_admin`, so revoking extension-owned grants from the normal SQL Editor/migration role does not remove the grants. The three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC, and `public.spatial_ref_sys` remains selectable by those roles.
+This is a summary of the response, not a verbatim transcript. Do not claim exact quoted wording from this file.
 
-The project has existing production geometry/geography columns in nine ordinary tables: `assets.location`, `customers.location`, `faults.location`, `meters.location`, `projects.location`, `service_interruptions.location`, `tanks.location`, `water_production_meters.location`, and `wells.location`. We therefore do not want to drop/recreate PostGIS ourselves or attempt unsupported ownership/ACL changes.
+## Critical engineering interpretation
 
-Please confirm the supported procedure and preconditions, then move the extension to `extensions` using the documented Support-assisted method that preserves the existing columns, data, indexes, views, and dependent objects. Please confirm whether any application connection-pool reconnection, role search_path, Data API schema configuration, or webhook follow-up is required for this specific project, and provide post-change verification evidence or exact read-only checks.
+The project has nine live tables with PostGIS-typed columns and two composite types with geometry-typed attributes. Dropping/recreating the extension can affect types, functions, operators, casts, indexes, views, composite types, triggers, constraints, and application SQL. A database backup is not proven recoverable until a restore is completed successfully in an isolated non-production database.
 
-We will keep `extensions` out of the Data API exposed schemas. We will not make application or production changes until the supported procedure and required compatibility steps are understood and explicitly approved. Please advise on the safest sequence and any rollback/recovery considerations for this live project.
+The support response is the project-specific direction to validate. Do not reinterpret it as permission to perform destructive operations immediately. No production operation is authorized by this record.
 
-Official guidance consulted:
+## Work sequence before any production operation
+
+1. Preserve the original support message in the user's support conversation and confirm the exact order of operations, especially what the response means by “restore data” and whether Supabase must perform any privileged extension operation.
+2. Capture a read-only pre-change inventory of the extension version/schema/owner, extension-owned objects, all PostGIS typed columns, indexes, constraints, functions, views, triggers, composite types, casts/operators, dependent extensions, Data API exposed schemas, custom role search paths, and database webhooks.
+3. Create a backup using the documented platform-supported mechanism, record its timestamp and scope, then restore it to an isolated non-production project. Verify row counts, spatial values, indexes, constraints, and critical MIZAN workflows. Do not treat a successful backup job alone as proof.
+4. Rehearse the exact support-recommended procedure in isolation with PostGIS 3.3.7 and a representative schema. Record every command, expected output, object counts, failures, elapsed time, and a tested rollback/recovery path. Never improvise the sequence against production.
+5. Audit application source and SQL for `public.geometry`, `public.geography`, `public.st_*`, unqualified PostGIS references, and explicit `search_path` assumptions. Confirm connection pools are reconnected after the change if required.
+6. Ensure `extensions` is not in the Data API exposed-schema configuration. Verify the resulting API boundary with direct read-only catalog checks and API-level tests.
+7. Keep test 055 strict. Its current implementation asserts that grants on specific objects in `public` are absent. If the intended fix is schema isolation, establish a reproducible local test environment matching the target schema first, then revise the test to assert the real security boundary instead of masking failures.
+8. Only after rehearsal, backup-restore validation, dependency checks, and rollback proof may a production plan be proposed. Production execution remains blocked until explicit written approval from the user.
+
+## Current evidence
+
+- Read-only live inventory: `POSTGIS_SCHEMA_MIGRATION_INVENTORY.md`.
+- Release/security blocker: `SUPABASE_ADMIN_DEFAULT_PRIVILEGES_BLOCKER.md`.
+- Latest verified live ACL state still shows the browser roles/PUBLIC have access to the three `st_estimatedextent` overloads and `spatial_ref_sys`.
+- Test 055 failed all four assertions on database-contract run 838. Later runs must be checked for their final conclusions; documentation changes are not evidence of passing tests.
+- No production SQL changes, extension drops/recreates, data restores, or deployments were performed as part of this work.
+
+## Official general references
+
 - https://supabase.com/kb/troubleshooting/security-advisor-flags-spatial_ref_sys-and-other-postgis-objects-in-the-public-schema
 - https://supabase.com/docs/guides/database/extensions/postgis
-
-Thank you.
-
-## Important
-
-This file is a draft request only. It has not been submitted. No support ticket ID or vendor response is claimed. Do not treat its existence as approval or proof of a completed migration.
+- https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect
