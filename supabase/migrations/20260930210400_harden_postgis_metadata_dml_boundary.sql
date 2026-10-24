@@ -1,22 +1,16 @@
--- PostGIS catalog objects are extension metadata, not part of the MIZAN browser API.
--- Remove all client-role privileges while leaving extension ownership intact.
-revoke all privileges on table
-  public.spatial_ref_sys,
-  public.geography_columns,
-  public.geometry_columns
-from public, anon, authenticated;
-
-do $$
-declare r record;
-begin
-  for r in
-    select p.oid::regprocedure as f
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public'
-      and p.proname = 'st_estimatedextent'
-  loop
-    execute format('revoke all on function %s from public, anon, authenticated', r.f);
-  end loop;
-end
-$$;
+-- PostGIS metadata is not part of the MIZAN browser API.
+DO $$
+DECLARE postgis_schema name; rel name; r record;
+BEGIN
+  SELECT n.nspname INTO postgis_schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='postgis';
+  IF postgis_schema IS NULL THEN RAISE EXCEPTION 'PostGIS extension is not installed'; END IF;
+  FOREACH rel IN ARRAY ARRAY['spatial_ref_sys','geography_columns','geometry_columns']::name[]
+  LOOP
+    IF to_regclass(format('%I.%I', postgis_schema, rel)) IS NOT NULL THEN
+      EXECUTE format('REVOKE ALL PRIVILEGES ON TABLE %I.%I FROM PUBLIC, anon, authenticated', postgis_schema, rel);
+    END IF;
+  END LOOP;
+  FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname=postgis_schema AND p.proname='st_estimatedextent'
+  LOOP EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.f); END LOOP;
+END $$;
