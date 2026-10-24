@@ -183,7 +183,7 @@ export async function syncPendingReadings(force = false) {
 
 export function startMeterReadingSync() {
   if (typeof window === "undefined") return () => {};
-  const retry = () => { if (navigator.onLine) void syncPendingReadings(true).catch(() => { /* The page subscription re-reads the queue and surfaces storage errors. */ }); };
+  const retry = () => { if (navigator.onLine) void syncPendingReadings().catch(() => { /* The page subscription re-reads the queue and surfaces storage errors. */ }); };
   window.addEventListener("online", retry);
   window.addEventListener("focus", retry);
   const timer = window.setInterval(retry, 60_000);
