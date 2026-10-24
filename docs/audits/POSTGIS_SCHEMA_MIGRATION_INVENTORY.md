@@ -41,11 +41,11 @@ Read-only role configuration shows:
 
 These are role-level settings only. They do not prove that no function has its own `SET search_path`, or that application source contains schema-qualified references. A complete migration rehearsal must check function-level `proconfig`, migrations, and application code.
 
-## CI evidence — latest verified head
+## CI evidence — latest verified head (2026-10-24)
 
-- Commit `6fb6d6698d9a14b0879610b2cfda18495d1aeb0e`: database-contract run **846** completed with **failure** at `Run PostGIS API surface contract` (test 055).
-- MIZAN CI run **815** on the same commit completed with **success**.
-- The branch is **not green overall**. Test 055 remains a release/security blocker and must not be skipped, weakened, or marked successful without a real environment/security-boundary fix.
+- Head commit `6a8525858143e4cc3fed6ca682c174c22bcac6d0`: database-contract run **861** completed with **success**, including test 055; [run 40106193472](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193472).
+- MIZAN CI run **830** on the same head completed with **success**; [run 40106193488](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193488).
+- These CI results prove the branch passes against the fresh local Supabase bootstrap. They do **not** prove production is fixed: the live project still has PostGIS in `public` and exposed client privileges, confirmed by read-only SQL on 2026-10-24. Keep test 055 strict and the release/security blocker open until production remediation is rehearsed safely.
 
 ## Support response and implications
 
