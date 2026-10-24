@@ -40,7 +40,7 @@ The support response is the project-specific direction to validate. Do not reint
 - Read-only live inventory: `POSTGIS_SCHEMA_MIGRATION_INVENTORY.md`.
 - Release/security blocker: `SUPABASE_ADMIN_DEFAULT_PRIVILEGES_BLOCKER.md`.
 - Latest verified live ACL state still shows the browser roles/PUBLIC have access to the three `st_estimatedextent` overloads and `spatial_ref_sys`.
-- Test 055 failed all four assertions on database-contract run 838. Later runs must be checked for their final conclusions; documentation changes are not evidence of passing tests.
+- Database-contract run **861** on head `6a8525858143e4cc3fed6ca682c174c22bcac6d0` passed test 055 against a fresh local Supabase bootstrap. MIZAN CI run **830** also passed. These results do not establish that the live project has been remediated; read-only production checks on 2026-10-24 still confirmed PostGIS in `public`, three client-executable `st_estimatedextent` overloads, and client SELECT on `public.spatial_ref_sys`.
 - No production SQL changes, extension drops/recreates, data restores, or deployments were performed as part of this work.
 
 ## Official general references
