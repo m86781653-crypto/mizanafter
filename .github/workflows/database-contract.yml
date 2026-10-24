@@ -71,6 +71,7 @@ jobs:
           done
 
       - name: Start local Supabase
+        id: local_supabase
         run: supabase db start
 
       - name: Run authorization security contract
@@ -181,6 +182,9 @@ jobs:
 
       - name: Run project lifecycle access behavior
         run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
+      - name: Run operations maintenance profile role contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
 
       - name: Stop local Supabase
         if: always()
