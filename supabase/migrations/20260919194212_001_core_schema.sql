@@ -8,7 +8,8 @@
 ## Security: RLS on all tables, anon+authenticated CRUD (single-tenant demo)
 */
 
-CREATE EXTENSION IF NOT EXISTS "postgis";
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS "postgis" SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 CREATE TABLE IF NOT EXISTS regions (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name_ar text NOT NULL, name_en text, code text UNIQUE, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
