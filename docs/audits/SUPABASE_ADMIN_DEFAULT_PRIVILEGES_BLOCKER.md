@@ -1,52 +1,37 @@
-# Supabase `supabase_admin` default-privilege blocker
+# Supabase PostGIS extension-owned ACL blocker
 
-**Status:** unresolved; no production change performed.  
-**Observed:** 2026-10-19, against Supabase project `dofteozulbjwnzofcfmo`.
+**Status: OPEN — release/security blocker. No production change performed.**
 
-## Evidence
+## Verified evidence
 
-Direct catalog queries against the live project returned:
+On project `dofteozulbjwnzofcfmo`, read-only catalog checks show:
 
-- `postgres.rolsuper = false`
-- `supabase_admin.rolsuper = true`
-- No membership edge granting `supabase_admin` to `postgres` was returned by the queried role-membership catalog.
-- `pg_default_acl` contains entries for creator role `supabase_admin`, schema `public`, object types table (`r`), sequence (`S`), and function (`f`). These default ACLs include grants for `anon`, `authenticated`, and `service_role`.
-- The attempted migration `20261019144000_lock_supabase_admin_public_default_privileges.sql` failed in the clean local Supabase contract run with PostgreSQL SQLSTATE `42501`: `permission denied to change default privileges`.
+- PostGIS `3.3.7` is installed in `public` and is not relocatable.
+- `supabase_admin` owns all three `public.st_estimatedextent` overloads and `public.spatial_ref_sys`.
+- The live privilege checks return `true` for `anon`, `authenticated`, `service_role`, and PUBLIC execution on the three overloads; SELECT on `spatial_ref_sys` is also available to browser roles/PUBLIC.
+- The current SQL session is `postgres`, not a superuser, and is not a member of `supabase_admin`.
+- CI run 837 for PR #101 reached `055_postgis_api_surface_contract.test.sql`; all four assertions failed. The general MIZAN CI workflow passed, but the database contract did not.
 
-The failed migration attempted `ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA public REVOKE ...`. The migration execution role lacks authority to change another role's default privileges. A migration that simply skips this operation or changes its test to pass would falsely report the security requirement as satisfied.
+## Official platform constraint
+
+Supabase's official guidance states that extension-owned grants made by `supabase_admin` cannot be revoked by `postgres`; a revoke may appear to complete while leaving the original grant in place. It also states that the `postgres` role cannot join or `SET ROLE` to `supabase_admin`, and that PostGIS cannot be moved with ordinary `ALTER EXTENSION ... SET SCHEMA` because it is not relocatable.
+
+References:
+
+- https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect
+- https://supabase.com/kb/troubleshooting/cant-change-the-default-privileges-of-supabase_admin-in-the-public-schema
+
+Consequently, a customer-run SQL script guarded by `current_user = 'supabase_admin'` is not an executable remediation path for the normal project SQL Editor/session. Do not claim it can be run by the project owner unless Supabase explicitly provides a supported privileged operation.
 
 ## Safe disposition
 
-- Removed the unexecutable migration and its test from the unmerged code branch so the clean-room migration chain can be validated again.
-- Existing-object privilege hardening remains covered separately by migration `20261019142000_reassert_postgis_client_acl_after_full_chain.sql` and contract `supabase/tests/055_postgis_api_surface_contract.test.sql`.
-- This does **not** resolve the live `supabase_admin` default-ACL exposure for future objects. That gap remains an explicit release/security blocker.
-- Resolution requires an authorized Supabase project/platform administrator to apply the default-privilege change as `supabase_admin` (or establish an approved role/migration execution mechanism), then verify the resulting `pg_default_acl` rows and rerun the contract tests. No role membership, privilege, or live database change is made by this repository change.
+1. Keep PR #101 in draft; do not merge or deploy.
+2. Keep test 055 strict. Do not suppress, skip, or weaken its four assertions to obtain a green pipeline.
+3. Do not run owner-dependent `REVOKE`, `ALTER OWNER`, `GRANT supabase_admin TO postgres`, or `SET ROLE supabase_admin` attempts from the ordinary project session.
+4. The supported next remediation path is a Supabase Support/platform-admin request for a supported way to isolate or relocate this non-relocatable PostGIS installation and its extension-owned objects. A schema move or extension recreation can affect dependent columns, indexes, operators, functions, and application references; therefore no such change may be made without a project-specific dependency inventory, a vendor-supported procedure, a rollback plan, and explicit production approval.
+5. Before any approved change, inventory SQL and application references to `public` PostGIS types/functions/operators, extension dependencies, Data API exposed schemas, and application search paths. After the vendor-supported change, verify catalog ownership/ACLs and rerun test 055 against the target environment.
+6. Keep the production blocker open until there is a documented, vendor-supported resolution and read-only evidence proves the intended access boundary. No support response or successful remediation is claimed here.
 
-## Verification queries
+## Important distinction
 
-Read-only queries for an authorized operator:
-
-```sql
-select rolname, rolsuper, rolcreaterole
-from pg_roles
-where rolname in ('postgres', 'supabase_admin');
-
-select member.rolname as member_role, granted.rolname as granted_role
-from pg_auth_members m
-join pg_roles granted on granted.oid = m.roleid
-join pg_roles member on member.oid = m.member
-where member.rolname = 'postgres'
-  and granted.rolname = 'supabase_admin';
-
-select pg_get_userbyid(d.defaclrole) as creator_role,
-       n.nspname as schema_name,
-       d.defaclobjtype,
-       d.defaclacl
-from pg_default_acl d
-left join pg_namespace n on n.oid = d.defaclnamespace
-where d.defaclrole = 'supabase_admin'::regrole
-  and n.nspname = 'public'
-order by d.defaclobjtype;
-```
-
-Do not mark this item resolved until the catalog evidence shows the intended defaults and the clean migration-chain contract passes.
+The `supabase_admin` default-privilege ACLs for future objects and the grants on the existing PostGIS objects are related but distinct. Changing default privileges for `postgres` does not remove grants already made on extension-owned objects by `supabase_admin`; it does not satisfy test 055.
