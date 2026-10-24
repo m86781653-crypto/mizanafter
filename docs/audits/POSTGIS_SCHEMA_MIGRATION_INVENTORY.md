@@ -43,9 +43,10 @@ These are role-level settings only. They do not prove that no function has its o
 
 ## CI evidence
 
-- Database-contract run **843** completed with failure; its failing step is `Run PostGIS API surface contract` (test 055).
+- Database-contract run **843** completed with failure; its failing step was `Run PostGIS API surface contract` (test 055).
 - MIZAN CI run **812** completed successfully.
-- Therefore the branch is not green overall. The PostGIS contract failure must remain visible and must not be bypassed.
+- For latest documentation-only commit `9fbdd254ffa6698b5d3ab6f33564dd5458f8b9e7`, database-contract run **844** and MIZAN CI run **813** were both still in progress at the latest poll. Their outcomes are not yet known.
+- Therefore the branch is not confirmed green overall. Test 055 must remain visible and must not be bypassed.
 
 ## Support response and implications
 
