@@ -153,6 +153,27 @@ begin
   end;
 
   begin
+    perform public.mizan_record_payment(v_invoice_a,10,'bank_transfer',null,'payload A',v_key_a);
+    raise exception 'TEST_FAILED: mismatched payment method was accepted for an existing idempotency key';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_IDEMPOTENCY_KEY_REUSED' then raise; end if;
+  end;
+
+  begin
+    perform public.mizan_record_payment(v_invoice_a,10,'cash','DIFFERENT-REF','payload A',v_key_a);
+    raise exception 'TEST_FAILED: mismatched reference number was accepted for an existing idempotency key';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_IDEMPOTENCY_KEY_REUSED' then raise; end if;
+  end;
+
+  begin
+    perform public.mizan_record_payment(v_invoice_a,10,'cash',null,'different notes',v_key_a);
+    raise exception 'TEST_FAILED: mismatched notes were accepted for an existing idempotency key';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_IDEMPOTENCY_KEY_REUSED' then raise; end if;
+  end;
+
+  begin
     perform public.mizan_record_payment(v_invoice_b,10,'cash',null,'payload A',v_key_a);
     raise exception 'TEST_FAILED: cross-invoice idempotency key reuse was accepted';
   exception when sqlstate '22023' then
