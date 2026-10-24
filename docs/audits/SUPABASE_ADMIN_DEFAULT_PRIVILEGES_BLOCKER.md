@@ -17,7 +17,7 @@ Project `dofteozulbjwnzofcfmo`:
 
 ## Supabase Support response — recorded summary
 
-The user reports that Supabase Support has already replied. The response summary recorded for ticket `SU-516461` says to move PostGIS to `extensions`, not to alter extension-owned grants from the ordinary project role, and describes a backup/drop-recreate/restore procedure plus checks of `search_path` and references to `geometry`, `geography`, and PostGIS functions. This is a summary, not a verbatim transcript.
+The technical response is recorded under Supabase Support ticket `SU-520440`. Ticket `SU-516461` had only an automated receipt/linking notice. The `SU-520440` response summary says to move PostGIS to `extensions`, not to alter extension-owned grants from the ordinary project role, and describes a backup/drop-recreate/restore procedure plus checks of `search_path` and references to `geometry`, `geography`, and PostGIS functions. This is a summary, not a verbatim transcript.
 
 ## Safety gate
 
