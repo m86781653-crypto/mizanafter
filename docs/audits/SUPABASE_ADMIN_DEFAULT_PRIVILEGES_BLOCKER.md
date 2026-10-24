@@ -11,8 +11,9 @@ Project `dofteozulbjwnzofcfmo`:
 - All three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
 - `public.spatial_ref_sys` remains selectable by those roles.
 - Nine live tables have geometry/geography columns, and two composite types have geometry attributes.
-- Database-contract run **846** on commit `6fb6d6698d9a14b0879610b2cfda18495d1aeb0e` failed at test 055.
-- MIZAN CI run **815** on the same commit passed. Passing application CI does not override the failing database security contract.
+- Database-contract run **861** on head `6a8525858143e4cc3fed6ca682c174c22bcac6d0` passed test 055 against a fresh local Supabase bootstrap: [run 40106193472](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193472).
+- MIZAN CI run **830** on the same head passed: [run 40106193488](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193488).
+- Passing CI does not override the current production finding. Read-only live checks on 2026-10-24 still confirmed PostGIS in `public`, all three `st_estimatedextent` overloads callable by client roles, and client SELECT on `public.spatial_ref_sys`.
 
 ## Supabase Support response — recorded summary
 
