@@ -130,7 +130,7 @@ begin
   insert into public.profiles(id,email,full_name,role,must_change_password,tenant_id,project_id)
   values
     (v_user_a,'payment-idem-a@test.invalid','Payment Idempotency Collector A','collection_officer',true,v_sub_tenant,v_project),
-    (v_user_b,'payment-idem-b@test.invalid','Payment Idempotency Collector B','collection_officer',true,v_sub_tenant,v_project);
+    (v_user_b,'payment-idem-b@test.invalid','Payment Idempotency Collector B','collector',true,v_sub_tenant,v_project);
 
   perform set_config('request.jwt.claim.sub',v_user_a::text,true);
 
