@@ -8,11 +8,11 @@ Project `dofteozulbjwnzofcfmo`:
 
 - PostGIS `3.3.7` is installed in `public`, owned by `supabase_admin`.
 - The SQL session is `postgres`, not a superuser and not a member of `supabase_admin`.
-- All three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
-- `public.spatial_ref_sys` remains selectable by those roles.
+- Direct ACL inspection shows the EXECUTE and SELECT grants were made by `supabase_admin`, including grants to PUBLIC, `anon`, and `authenticated`. The current `postgres` session cannot revoke these owner-granted privileges; adding another ordinary migration REVOKE is not a root fix.
 - Nine live tables have geometry/geography columns, and two composite types have geometry attributes.
-- Database-contract run **861** on head `6a8525858143e4cc3fed6ca682c174c22bcac6d0` passed test 055 against a fresh local Supabase bootstrap: [run 40106193472](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193472).
-- MIZAN CI run **830** on the same head passed: [run 40106193488](https://github.com/m86781653-crypto/mizanafter/actions/runs/40106193488).
+- Database-contract run **867** on head `5b140c0978a91bab5b348ae6c936163e37391a9a` passed: [run 40113130865](https://github.com/m86781653-crypto/mizanafter/actions/runs/40113130865).
+- MIZAN CI run **836** on the same head passed: [run 40113130917](https://github.com/m86781653-crypto/mizanafter/actions/runs/40113130917).
+- `docs/audits/POSTGIS_RELOCATION_PREFLIGHT.sql` was executed as eight separate read-only queries against production; all eight returned successfully. This is inventory evidence only, not proof of safe relocation.
 - Passing CI does not override the current production finding. Read-only live checks on 2026-10-24 still confirmed PostGIS in `public`, all three `st_estimatedextent` overloads callable by client roles, and client SELECT on `public.spatial_ref_sys`.
 
 ## Supabase Support response — recorded summary
