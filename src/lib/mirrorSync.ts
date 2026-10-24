@@ -183,14 +183,20 @@ export async function syncPendingReadings(force = false) {
 
 export function startMeterReadingSync() {
   if (typeof window === "undefined") return () => {};
-  const retry = () => { if (navigator.onLine) void syncPendingReadings().catch(() => { /* The page subscription re-reads the queue and surfaces storage errors. */ }); };
-  window.addEventListener("online", retry);
-  window.addEventListener("focus", retry);
-  const timer = window.setInterval(retry, 60_000);
-  retry();
+  const retry = (force = false) => {
+    if (navigator.onLine) void syncPendingReadings(force).catch(() => { /* The page subscription re-reads the queue and surfaces storage errors. */ });
+  };
+  // A newly restored connection should immediately resume queued work. Focus and
+  // periodic retries remain subject to exponential backoff to avoid retry storms.
+  const retryOnReconnect = () => retry(true);
+  const retryWithBackoff = () => retry();
+  window.addEventListener("online", retryOnReconnect);
+  window.addEventListener("focus", retryWithBackoff);
+  const timer = window.setInterval(retryWithBackoff, 60_000);
+  retryWithBackoff();
   return () => {
-    window.removeEventListener("online", retry);
-    window.removeEventListener("focus", retry);
+    window.removeEventListener("online", retryOnReconnect);
+    window.removeEventListener("focus", retryWithBackoff);
     window.clearInterval(timer);
   };
 }
