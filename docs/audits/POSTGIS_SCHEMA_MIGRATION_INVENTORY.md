@@ -2,15 +2,16 @@
 
 **Evidence date:** 2026-10-24  
 **Project:** `dofteozulbjwnzofcfmo`  
-**Mode:** read-only catalog queries; no production writes.
+**Method:** read-only catalog queries; no production writes.
 
-## Confirmed live state
+## Confirmed live extension state
 
-- PostGIS version `3.3.7`, installed in `public`, owned by `supabase_admin`.
-- Current SQL session is `postgres`, not superuser and not a member of `supabase_admin`.
-- The three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
+- PostGIS `3.3.7` is installed in `public`, owned by `supabase_admin`.
+- Extension dependency membership query returned **876 objects** belonging to PostGIS. This is an extension object inventory signal, not a count of application dependencies.
+- The SQL session is `postgres`, not a superuser and not a member of `supabase_admin`.
+- All three `public.st_estimatedextent` overloads remain executable by `anon`, `authenticated`, and PUBLIC.
 - `public.spatial_ref_sys` remains selectable by `anon`, `authenticated`, and PUBLIC.
-- Database-contract run 838 failed all four assertions in test 055. MIZAN CI run 807 passed on the earlier tested head. Later documentation-only workflow runs were not yet confirmed green at the last poll.
+- Live catalog shows `public.geometry_columns` and `public.geography_columns` views, plus `public.geometry_dump` and `public.valid_detail` composite types, all owned by `supabase_admin`.
 
 ## Confirmed live geometry/geography columns
 
@@ -26,36 +27,45 @@
 | `public.water_production_meters` | `location` | `geography` |
 | `public.wells` | `location` | `geography(Point,4326)` |
 
-The catalog also reports composite types `public.geometry_dump` and `public.valid_detail` with geometry-typed attributes. These are not ordinary tables.
+These nine ordinary production tables make the drop/recreate procedure high-risk. Catalog output also contains the extension's large graph of dependent types, functions, casts, operators, and operator-family objects; the extension membership count alone is not a full app dependency inventory.
 
-The dependency queries did not return PostGIS-dependent extension rows, and the view-definition heuristic returned no views/materialized views. Those empty results are bounded to the exact catalog queries used; they do not prove absence of every SQL or application dependency.
+## Search path evidence
+
+Read-only role configuration shows:
+
+- `postgres`: `"$user", public, extensions`
+- `supabase_admin`: `"$user", public, auth, extensions`
+- `supabase_auth_admin`: `auth`
+- `supabase_realtime_admin`: `public, extensions, realtime`
+- `supabase_storage_admin`: `storage`
+
+These are role-level settings only. They do not prove that no function has its own `SET search_path`, or that application source contains schema-qualified references. A complete migration rehearsal must check function-level `proconfig`, migrations, and application code.
+
+## CI evidence
+
+- Database-contract run **843** completed with failure; its failing step is `Run PostGIS API surface contract` (test 055).
+- MIZAN CI run **812** completed successfully.
+- Therefore the branch is not green overall. The PostGIS contract failure must remain visible and must not be bypassed.
 
 ## Support response and implications
 
-The user confirms a project-specific Supabase Support reply has already been received. Its recorded guidance says to move PostGIS to `extensions`, use a backup followed by dropping/recreating the extension and restoring data, and verify `search_path` plus `geometry`, `geography`, and PostGIS function references. This is a summary, not a verbatim transcript.
+The user confirms that Supabase Support has already replied under ticket `SU-516461`. The recorded summary says to move PostGIS to `extensions`, avoid trying to alter extension-owned grants as `postgres`, and describes a backup/drop-recreate/restore procedure plus checking `search_path` and references to `geometry`, `geography`, and PostGIS functions. This is a summary, not a verbatim transcript.
 
-The suggested drop/recreate route is potentially destructive because the live tables above depend on PostGIS types. It must not be run against production until the exact support procedure is clarified and rehearsed in an isolated environment with a proven restore and rollback. Do not issue speculative SQL or attempt ACL/ownership changes as `postgres`.
+Dropping/recreating PostGIS may affect its extension-owned types, functions, operators, casts, indexes, views, composite types, triggers, constraints, and application dependencies. A backup job is not proof of recoverability until a restore succeeds in an isolated non-production database.
 
-## Read-only inventory still required before a rehearsed migration
+## Required work before production operation
 
-- Every live relation/column using geometry, geography, raster, or PostGIS composite types.
-- All indexes, constraints, defaults, triggers, views/materialized views, SQL functions, operators, casts, and dependent extensions referencing PostGIS objects.
-- Application source and generated SQL containing `public.geometry`, `public.geography`, `public.st_*`, unqualified PostGIS names, or assumptions about `search_path`.
-- Supabase Data API exposed schemas and any database webhooks or custom login-role search paths.
-- Backup/restore coverage for data and extension-owned objects, validated by an actual restore into an isolated database.
-
-## Release gate
-
-Do not drop/recreate PostGIS, run production migrations, weaken test 055, merge PR #101, or deploy until:
-1. Support's precise procedure is recorded and its prerequisites are understood.
-2. A backup has been successfully restored in an isolated non-production environment.
-3. The full procedure is rehearsed with the same extension version and dependency shape.
-4. Pre/post inventories, application compatibility, search paths, Data API exposure, and recovery are verified.
-5. Test 055 is adapted only after the local test setup correctly represents the target schema and verifies the intended API exposure boundary.
-6. The user has given explicit written approval for the production operation.
+1. Preserve the original support response and validate the exact ordered procedure, particularly what “restore data” means and whether any privileged extension operation must be performed by Supabase.
+2. Inventory every live relation/column using geometry, geography, raster, or PostGIS composite types; indexes; constraints; defaults; triggers; views/materialized views; user-defined functions; operators/casts; and dependent extensions.
+3. Search migrations and application source for `public.geometry`, `public.geography`, `public.st_*`, unqualified PostGIS names, and explicit `search_path` assumptions. Inspect function-level `proconfig`, custom login-role search paths, Data API exposed schemas, and database webhooks.
+4. Create a documented backup and prove restoration into an isolated non-production database. Verify spatial values, row counts, indexes, constraints, and critical MIZAN workflows.
+5. Rehearse the exact support procedure in that isolated environment using PostGIS 3.3.7 and a representative schema. Record pre/post object inventories, logs, failures, elapsed time, and a tested rollback/recovery path.
+6. Keep `extensions` out of Data API exposed schemas and prove the intended API boundary.
+7. Keep test 055 strict. Only after the local test setup accurately represents the target schema may the contract be changed from direct-ACL assumptions to assertions about schema placement and Data API exposure.
+8. Do not run destructive commands in production, merge PR #101, or deploy until the rehearsal and recovery are proven, all checks pass, and explicit written production approval is given.
 
 ## References
 
 - https://supabase.com/kb/troubleshooting/security-advisor-flags-spatial_ref_sys-and-other-postgis-objects-in-the-public-schema
 - https://supabase.com/docs/guides/database/extensions/postgis
-- https://www.postgresql.org/docs/18/sql-revoke.html
+- https://supabase.com/kb/troubleshooting/revoking-privileges-on-storage-pg_cron-vault-and-extension-objects-has-no-effect
