@@ -28,8 +28,16 @@ select ok(
     and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
       like '%pay.project_id is distinct from inv.project_id%'
     and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
-      like '%pay.recorded_by is distinct from (select auth.uid())%'),
-  'idempotency replay is bound to invoice, project, and authenticated actor'
+      like '%pay.recorded_by is distinct from (select auth.uid())%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.amount is distinct from p_amount%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.payment_method is distinct from coalesce(nullif(p_payment_method,%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.reference_number is distinct from p_reference_number%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.notes is distinct from p_notes%'),
+  'idempotency replay validates invoice, project, actor and every stored request field'
 );
 
 select is(
@@ -48,8 +56,14 @@ select ok(
     and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
       like '%pay.recorded_by is distinct from (select auth.uid())%'
     and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.amount is distinct from p_amount%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.payment_method is distinct from coalesce(nullif(p_payment_method,%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.notes is distinct from p_notes%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
       like '%PAYMENT_REFERENCE_REUSED%'),
-  'reference-number replay is scoped to the same invoice, actor, amount, method and notes'
+  'reference-number replay validates invoice, actor, amount, method and notes'
 );
 
 select is(
