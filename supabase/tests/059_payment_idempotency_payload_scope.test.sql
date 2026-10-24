@@ -1,5 +1,5 @@
 begin;
-select plan(5);
+select plan(7);
 
 select ok(
   to_regprocedure('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)') is not null,
@@ -30,6 +30,26 @@ select ok(
     and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
       like '%pay.recorded_by is distinct from (select auth.uid())%'),
   'idempotency replay is bound to invoice, project, and authenticated actor'
+);
+
+select is(
+  (
+    length(pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure))
+    - length(replace(pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure),
+      'PAYMENT_REFERENCE_REUSED',''))
+  ) / length('PAYMENT_REFERENCE_REUSED'),
+  2,
+  'normal and concurrent reference-number replays reject mismatched payment payloads'
+);
+
+select ok(
+  (select pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+    like '%pay.invoice_id is distinct from inv.id%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%pay.recorded_by is distinct from (select auth.uid())%'
+    and pg_get_functiondef('public.mizan_record_payment(uuid,numeric,text,text,text,uuid)'::regprocedure)
+      like '%PAYMENT_REFERENCE_REUSED%'),
+  'reference-number replay is scoped to the same invoice, actor, amount, method and notes'
 );
 
 select is(
