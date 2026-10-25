@@ -50,6 +50,22 @@ The live-history scan found these 11 duplicate normalized-name groups; the versi
 3. The live migration history does not establish that the repository fixes for the above effects were applied. Do not apply either migration until the full body/effect matrix, clean-chain result, backup/restore rehearsal, and rollback procedure are approved.
 4. PR #110 currently includes multiple SQL files timestamped earlier than the latest live migration version `20261021130304`. Their clean-chain tests pass, but that does not establish safe production ordering against the divergent live history. Do not run production `db push` or apply these files until each missing/duplicate migration's body and effect are reconciled and the intended forward-only migration plan is proven.
 
+### Additional live-effect checks for PR #110 migration candidates (read-only, 2026-10-25)
+
+| Candidate migration | Current live catalog/function evidence | Release interpretation |
+|---|---|---|
+| `20261018160000_recover_idempotent_meter_capture_after_deactivation` | The live `mrx_capture_meter_reading` checks mutable meter status before returning an existing `client_capture_id` result. The candidate's required replay-before-status ordering is not live. | Required behavior gap; do not apply the older timestamp blindly. |
+| `20261019120000_restore_meter_business_date_contract` | `business_date`, `ai_detected_meter_number`, the business-date trigger, and the unique meter/day index already exist. A read-only comparison found **0** rows whose current `business_date` differs from the project/tenant-timezone-derived date, **0** active duplicate meter/day groups, and **0** null business dates. | The schema objects exist, but do not assume the migration is a no-op: it also replaces the trigger with tenant-timezone logic and recalculates rows. Preflight results are clean for current data; exact function effects still require review. |
+| `20261019121000_restore_audit_event_id_contract` | `audit_logs.event_id` and its unique index already exist. | Schema portion is already present; reconcile the migration effect/history before replay. |
+| `20261019130000_use_tenant_timezone_for_mrx_billing` | The live business-date trigger and invoice-issuance RPC do not contain the tenant-timezone variable/logic; they still use the fixed timezone behavior. | Required behavior gap for multi-tenant timezone correctness. |
+| `20261019143000_align_profile_role_constraint_with_provisioning` and `20261024150000_allow_operations_maintenance_profile_role` | Live `profiles_role_allowed_chk` still excludes `operations_maintenance`. | Required role-contract gap; keep the forward fix in the release candidate. |
+| `20261019150000_persist_production_reading_ocr_metadata` | `water_production_readings.ai_detected_serial_number`, `ai_confidence`, and `ai_model` are all absent from the live schema. | Required persistence gap; function code alone is not sufficient. |
+| `20261020190000_reconcile_subtenant_onboarding_claim_rpc` | Live onboarding RPC contains role propagation and `must_change_password` behavior, but the migration name is not present in live history. | Key effects appear present; exact body and grant equivalence must be proven before marking it applied or replaying it. |
+| `20261021130304_enable_rls_on_private_operational_tables` | Exact version and migration name match the latest live history record. | Already recorded as applied remotely; retain for clean-chain reproducibility, but do not reapply manually. |
+| `20261024170000_scope_payment_idempotency_replay` | Live `mizan_record_payment` lacks `PAYMENT_IDEMPOTENCY_KEY_REUSED` and `PAYMENT_REFERENCE_REUSED` guards. | Required payment-integrity gap; branch tests passed, production remains unchanged. |
+
+These findings show why migration-name matching is insufficient: some schema objects already exist while the intended function behavior does not. The older timestamp files are needed for clean-chain reproducibility but are not safe to apply to the live project until the complete remote/local migration list and body/effect map is reconciled. Supabase documents that `db push` compares local migration timestamps with the remote history and that `--include-all` includes every missing migration; neither command was run against production.
+
 ## PostGIS privilege evidence
 
 Read-only catalog queries against production returned:
