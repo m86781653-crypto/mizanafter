@@ -61,7 +61,13 @@ A live grouped query of `public.profiles` returned five role values:
 - `project_manager`: 1
 - `viewer`: 1
 
-No `operations_maintenance` profile appeared in this snapshot. This is a snapshot of current profiles, not proof that no such identity can exist elsewhere or that every tenant has been inventoried. The contract requires four project-operational roles: `project_manager`, `meter_reader`, `collection_officer`, and `operations_maintenance`. Validate per active project and reconcile the unexpected `viewer` role against the approved reference before handover.
+No `operations_maintenance` profile appeared in this snapshot. A more specific project/tenant join found:
+
+- Active project `مشروع مياه مركز المسراخ`: active child tenant; 3 profiles — 1 `project_manager`, 1 `meter_reader`, 1 `collection_officer`, 0 `operations_maintenance`.
+- Active project `مياه الريف - المنطقة الشمالية`: its child tenant is archived; the project has 0 profiles. This is an active-project/archived-tenant inconsistency that must be resolved through the approved lifecycle workflow, not by editing production rows directly.
+- Three other projects in the query are archived and have no profiles.
+
+This is a snapshot of current profiles/projects, not proof that no other identity can exist elsewhere or that every tenant has been inventoried. The contract requires four project-operational roles: `project_manager`, `meter_reader`, `collection_officer`, and `operations_maintenance`. Validate every active project and reconcile the unexpected `viewer` role against the approved reference before handover.
 
 ## AI analytical layer
 
