@@ -49,6 +49,7 @@ describe("durable payment retry identity", () => {
     expect(isDefinitivePaymentRejection({ code: "22023", message: "INVALID_PAYMENT_AMOUNT" })).toBe(true);
     expect(isDefinitivePaymentRejection({ code: "23505", message: "UNEXPECTED_UNIQUE_CONFLICT" })).toBe(true);
     expect(isDefinitivePaymentRejection({ code: "40P01", message: "deadlock detected" })).toBe(true);
+    expect(isDefinitivePaymentRejection({ code: "40003", message: "statement completion unknown" })).toBe(false);
     expect(isDefinitivePaymentRejection({ code: "08006", message: "connection failure after request" })).toBe(false);
     expect(isDefinitivePaymentRejection({ code: "57P01", message: "admin shutdown" })).toBe(false);
     expect(isDefinitivePaymentRejection({ code: "XX000", message: "internal error" })).toBe(false);
