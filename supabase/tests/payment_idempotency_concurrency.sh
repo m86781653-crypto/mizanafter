@@ -29,6 +29,7 @@ if [[ "$DB_NAME" != "postgres" ]]; then
 fi
 
 KEY="00000000-0000-4000-8000-000000000621"
+MATCH_KEY="00000000-0000-4000-8000-000000000622"
 USER_ID="00000000-0000-4000-8000-000000000620"
 PROJECT_ID="00000000-0000-4000-8000-000000000613"
 INVOICE_A="00000000-0000-4000-8000-000000000618"
@@ -46,7 +47,10 @@ cleanup() {
 drop trigger if exists mizan_test_payment_idempotency_delay_trg on public.payments;
 drop function if exists public.mizan_test_payment_idempotency_delay();
 delete from public.audit_logs where project_id='00000000-0000-4000-8000-000000000613';
-delete from public.payments where client_payment_id='00000000-0000-4000-8000-000000000621';
+delete from public.payments where client_payment_id in (
+  '00000000-0000-4000-8000-000000000621',
+  '00000000-0000-4000-8000-000000000622'
+);
 delete from public.invoices where id in (
   '00000000-0000-4000-8000-000000000618',
   '00000000-0000-4000-8000-000000000619'
@@ -109,7 +113,10 @@ language plpgsql
 set search_path=''
 as $test$
 begin
-  if new.client_payment_id = '00000000-0000-4000-8000-000000000621'::uuid then
+  if new.client_payment_id in (
+    '00000000-0000-4000-8000-000000000621'::uuid,
+    '00000000-0000-4000-8000-000000000622'::uuid
+  ) then
     perform pg_catalog.pg_sleep(8);
   end if;
   return new;
@@ -123,16 +130,18 @@ SQL
 
 run_payment() {
   local invoice_id="$1"
-  psql_db -At >"$2" 2>&1 <<SQL
+  local key="$2"
+  local output="$3"
+  psql_db -At >"$output" 2>&1 <<SQL
 select set_config('request.jwt.claim.sub','${USER_ID}',false);
-select (public.mizan_record_payment('${invoice_id}',10,'cash',null,'concurrent idempotency fixture','${KEY}')).id;
+select (public.mizan_record_payment('${invoice_id}',10,'cash',null,'concurrent idempotency fixture','${key}')).id;
 SQL
 }
 
 set +e
-run_payment "$INVOICE_A" "$LOG_A" &
+run_payment "$INVOICE_A" "$KEY" "$LOG_A" &
 PID_A=$!
-run_payment "$INVOICE_B" "$LOG_B" &
+run_payment "$INVOICE_B" "$KEY" "$LOG_B" &
 PID_B=$!
 wait "$PID_A"; RC_A=$?
 wait "$PID_B"; RC_B=$?
@@ -164,9 +173,44 @@ fi
 
 ROW_COUNT="$(psql_db -Atqc "select count(*) from public.payments where client_payment_id='${KEY}'")"
 if [[ "$ROW_COUNT" != "1" ]]; then
-  echo "Expected exactly one payment row for concurrent idempotency key; found $ROW_COUNT." >&2
+  echo "Expected exactly one payment row for conflicting concurrent idempotency key; found $ROW_COUNT." >&2
   exit 1
 fi
 
-echo "PASS: two independent database sessions raced on one idempotency key; one payment persisted and the conflicting payload was rejected."
-echo "Persisted payment ID: $WINNER_ID"
+# Same key and same payload concurrently: both callers must receive the same
+# payment ID, while only one row is persisted. The invoice lock serializes these
+# requests; the previous cross-invoice race covers unique-violation recovery.
+: >"$LOG_A"
+: >"$LOG_B"
+set +e
+run_payment "$INVOICE_A" "$MATCH_KEY" "$LOG_A" &
+PID_A=$!
+run_payment "$INVOICE_A" "$MATCH_KEY" "$LOG_B" &
+PID_B=$!
+wait "$PID_A"; RC_A=$?
+wait "$PID_B"; RC_B=$?
+set -e
+if [[ "$RC_A" -ne 0 || "$RC_B" -ne 0 ]]; then
+  echo "Expected both matching concurrent requests to succeed." >&2
+  echo "--- matching request A (exit $RC_A) ---" >&2; cat "$LOG_A" >&2
+  echo "--- matching request B (exit $RC_B) ---" >&2; cat "$LOG_B" >&2
+  exit 1
+fi
+MATCH_ID_A="$(tail -n 1 "$LOG_A" | tr -d '[:space:]')"
+MATCH_ID_B="$(tail -n 1 "$LOG_B" | tr -d '[:space:]')"
+if [[ ! "$MATCH_ID_A" =~ ^[0-9a-fA-F-]{36}$ || "$MATCH_ID_A" != "$MATCH_ID_B" ]]; then
+  echo "Matching concurrent requests did not return the same payment UUID." >&2
+  echo "--- request A ---" >&2; cat "$LOG_A" >&2
+  echo "--- request B ---" >&2; cat "$LOG_B" >&2
+  exit 1
+fi
+MATCH_COUNT="$(psql_db -Atqc "select count(*) from public.payments where client_payment_id='${MATCH_KEY}'")"
+if [[ "$MATCH_COUNT" != "1" ]]; then
+  echo "Expected exactly one payment row for matching concurrent idempotency key; found $MATCH_COUNT." >&2
+  exit 1
+fi
+
+echo "PASS: conflicting concurrent requests persisted one payment and rejected the other."
+echo "PASS: matching concurrent requests both returned the same payment row."
+echo "Conflicting-race payment ID: $WINNER_ID"
+echo "Matching-race payment ID: $MATCH_ID_A"
