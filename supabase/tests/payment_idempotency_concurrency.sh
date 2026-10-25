@@ -46,8 +46,6 @@ psql_db() {
 cleanup() {
   set +e
   psql_db >/dev/null 2>&1 <<'SQL'
-drop trigger if exists mizan_test_payment_idempotency_delay_trg on public.payments;
-drop function if exists public.mizan_test_payment_idempotency_delay();
 delete from public.audit_logs where project_id='00000000-0000-4000-8000-000000000613';
 delete from public.payments where client_payment_id in (
   '00000000-0000-4000-8000-000000000621',
@@ -111,36 +109,29 @@ values ('00000000-0000-4000-8000-000000000620','authenticated','authenticated','
 insert into public.profiles(id,email,full_name,role,must_change_password,tenant_id,project_id)
 values ('00000000-0000-4000-8000-000000000620','payment-idem-concurrency@test.invalid','Payment Idempotency Concurrency Test','collection_officer',true,'00000000-0000-4000-8000-000000000612','00000000-0000-4000-8000-000000000613');
 
-create function public.mizan_test_payment_idempotency_delay()
-returns trigger
-language plpgsql
-set search_path=''
-as $test$
-begin
-  if new.client_payment_id in (
-    '00000000-0000-4000-8000-000000000621'::uuid,
-    '00000000-0000-4000-8000-000000000622'::uuid,
-    '00000000-0000-4000-8000-000000000623'::uuid,
-    '00000000-0000-4000-8000-000000000624'::uuid
-  ) then
-    perform pg_catalog.pg_sleep(8);
-  end if;
-  return new;
-end;
-$test$;
 
-create trigger mizan_test_payment_idempotency_delay_trg
-before insert on public.payments
-for each row execute function public.mizan_test_payment_idempotency_delay();
 SQL
 
 run_payment() {
   local invoice_id="$1"
   local key="$2"
   local output="$3"
-  PGAPPNAME=mizan-payment-idempotency-race psql_db -At >"$output" 2>&1 <<SQL
+  PGAPPNAME=mizan-payment-race-contender psql_db -At >"$output" 2>&1 <<SQL
 select set_config('request.jwt.claim.sub','${USER_ID}',false);
 select (public.mizan_record_payment('${invoice_id}',10,'cash',null,'concurrent idempotency fixture','${key}')).id;
+SQL
+}
+
+run_payment_hold() {
+  local invoice_id="$1"
+  local key="$2"
+  local output="$3"
+  PGAPPNAME=mizan-payment-race-holder psql_db -At >"$output" 2>&1 <<SQL
+begin;
+select set_config('request.jwt.claim.sub','${USER_ID}',false);
+select (public.mizan_record_payment('${invoice_id}',10,'cash',null,'concurrent idempotency fixture','${key}')).id;
+select pg_sleep(15);
+commit;
 SQL
 }
 
@@ -148,98 +139,117 @@ run_reference_payment() {
   local invoice_id="$1"
   local key="$2"
   local output="$3"
-  PGAPPNAME=mizan-payment-idempotency-race psql_db -At >"$output" 2>&1 <<SQL
+  PGAPPNAME=mizan-payment-race-contender psql_db -At >"$output" 2>&1 <<SQL
 select set_config('request.jwt.claim.sub','${USER_ID}',false);
 select (public.mizan_record_payment('${invoice_id}',10,'cash','IDEMP-CONC-REF-001','concurrent reference fixture','${key}')).id;
 SQL
 }
 
-# Mark both RPC sessions so the observer can distinguish them from its own
-# polling connection in pg_stat_activity.
-export PGAPPNAME=mizan-payment-idempotency-race
+run_reference_payment_hold() {
+  local invoice_id="$1"
+  local key="$2"
+  local output="$3"
+  PGAPPNAME=mizan-payment-race-holder psql_db -At >"$output" 2>&1 <<SQL
+begin;
+select set_config('request.jwt.claim.sub','${USER_ID}',false);
+select (public.mizan_record_payment('${invoice_id}',10,'cash','IDEMP-CONC-REF-001','concurrent reference fixture','${key}')).id;
+select pg_sleep(15);
+commit;
+SQL
+}
+
+wait_for_holder_sleep() {
+  for attempt in $(seq 1 100); do
+    local active
+    active="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and application_name='mizan-payment-race-holder' and state='active' and wait_event='PgSleep' and query ilike '%pg_sleep(15)%' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+    if [[ "$active" =~ ^[0-9]+$ ]] && (( active >= 1 )); then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "Could not confirm the first payment transaction is holding an uncommitted payment." >&2
+  psql_db -P pager=off -c "select pid, application_name, state, wait_event_type, wait_event, left(query, 300) as query from pg_stat_activity where datname=current_database() and pid <> pg_backend_pid() order by pid" >&2 || true
+  return 1
+}
+
+wait_for_contender_lock() {
+  local invoice_id="$1"
+  for attempt in $(seq 1 100); do
+    local active
+    active="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and application_name='mizan-payment-race-contender' and state='active' and wait_event_type='Lock' and query ilike '%mizan_record_payment%' and query ilike '%${invoice_id}%' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+    if [[ "$active" =~ ^[0-9]+$ ]] && (( active >= 1 )); then
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "Contender did not reach a database lock while the first payment was uncommitted." >&2
+  psql_db -P pager=off -c "select pid, application_name, state, wait_event_type, wait_event, left(query, 300) as query from pg_stat_activity where datname=current_database() and pid <> pg_backend_pid() order by pid" >&2 || true
+  return 1
+}
+
+# Hold the first successful RPC transaction open after insertion. Start the
+# second independent session while the row is still uncommitted; it must pass
+# the initial lookup, block during insertion, then reject the conflicting payload
+# through unique-violation recovery after the first transaction commits.
 set +e
-run_payment "$INVOICE_A" "$KEY" "$LOG_A" &
+run_payment_hold "$INVOICE_A" "$KEY" "$LOG_A" &
 PID_A=$!
+if ! wait_for_holder_sleep; then
+  kill "$PID_A" 2>/dev/null || true
+  wait "$PID_A" 2>/dev/null || true
+  exit 1
+fi
 run_payment "$INVOICE_B" "$KEY" "$LOG_B" &
 PID_B=$!
-
-# Prove both independent sessions reached the trigger's sleep after their
-# initial key lookup. Fail closed instead of treating a merely concurrent
-# process launch as proof of an overlapping database race.
-OVERLAP_CONFIRMED=0
-for attempt in $(seq 1 120); do
-  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and state='active' and wait_event_type='Timeout' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
-  if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
-    OVERLAP_CONFIRMED=1
-    break
-  fi
-  sleep 0.1
-done
-if [[ "$OVERLAP_CONFIRMED" != "1" ]]; then
-  echo "Could not confirm both independent sessions overlapped inside the delay trigger." >&2
-  echo "Active database session diagnostics before cleanup:" >&2
-  psql_db -P pager=off -c "select pid, application_name, state, wait_event_type, wait_event, left(query, 300) as query from pg_stat_activity where datname=current_database() and pid <> pg_backend_pid() order by pid" >&2 || true
+if ! wait_for_contender_lock "$INVOICE_B"; then
   kill "$PID_A" "$PID_B" 2>/dev/null || true
   wait "$PID_A" 2>/dev/null || true
   wait "$PID_B" 2>/dev/null || true
   cat "$LOG_A" "$LOG_B" >&2
   exit 1
 fi
-
 wait "$PID_A"; RC_A=$?
 wait "$PID_B"; RC_B=$?
 set -e
-
-if [[ "$RC_A" -eq 0 && "$RC_B" -ne 0 ]]; then
-  WINNER_LOG="$LOG_A"; LOSER_LOG="$LOG_B"
-elif [[ "$RC_B" -eq 0 && "$RC_A" -ne 0 ]]; then
-  WINNER_LOG="$LOG_B"; LOSER_LOG="$LOG_A"
-else
-  echo "Expected exactly one concurrent request to succeed and one to reject." >&2
-  echo "--- request A (exit $RC_A) ---" >&2; cat "$LOG_A" >&2
-  echo "--- request B (exit $RC_B) ---" >&2; cat "$LOG_B" >&2
+if [[ "$RC_A" -ne 0 || "$RC_B" -eq 0 ]]; then
+  echo "Expected the first transaction to commit and the conflicting request to reject." >&2
+  echo "--- holder (exit $RC_A) ---" >&2; cat "$LOG_A" >&2
+  echo "--- contender (exit $RC_B) ---" >&2; cat "$LOG_B" >&2
   exit 1
 fi
-
-if ! grep -q 'PAYMENT_IDEMPOTENCY_KEY_REUSED' "$LOSER_LOG"; then
-  echo "Losing request did not fail with PAYMENT_IDEMPOTENCY_KEY_REUSED." >&2
-  cat "$LOSER_LOG" >&2
+if ! grep -q 'PAYMENT_IDEMPOTENCY_KEY_REUSED' "$LOG_B"; then
+  echo "Conflicting request did not fail with PAYMENT_IDEMPOTENCY_KEY_REUSED." >&2
+  cat "$LOG_B" >&2
   exit 1
 fi
-
-WINNER_ID="$(tail -n 1 "$WINNER_LOG" | tr -d '[:space:]')"
+WINNER_ID="$(grep -Eo '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' "$LOG_A" | tail -n 1)"
 if [[ ! "$WINNER_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
-  echo "Winner did not return a payment UUID: $WINNER_ID" >&2
-  cat "$WINNER_LOG" >&2
+  echo "Holder did not return a payment UUID: $WINNER_ID" >&2
+  cat "$LOG_A" >&2
   exit 1
 fi
-
 ROW_COUNT="$(psql_db -Atqc "select count(*) from public.payments where client_payment_id='${KEY}'")"
 if [[ "$ROW_COUNT" != "1" ]]; then
   echo "Expected exactly one payment row for conflicting concurrent idempotency key; found $ROW_COUNT." >&2
   exit 1
 fi
 
-# Same project-scoped reference on different invoices must reject one
-# conflicting concurrent request via the reference-number unique-violation path.
+# Repeat the held-transaction race for a project-scoped reference number with
+# distinct idempotency keys, so the unique-violation recovery must validate the
+# reference payload rather than the client idempotency key.
 : >"$LOG_A"
 : >"$LOG_B"
 set +e
-run_reference_payment "$INVOICE_A" "$REF_KEY_A" "$LOG_A" &
+run_reference_payment_hold "$INVOICE_A" "$REF_KEY_A" "$LOG_A" &
 PID_A=$!
+if ! wait_for_holder_sleep; then
+  kill "$PID_A" 2>/dev/null || true
+  wait "$PID_A" 2>/dev/null || true
+  exit 1
+fi
 run_reference_payment "$INVOICE_B" "$REF_KEY_B" "$LOG_B" &
 PID_B=$!
-OVERLAP_CONFIRMED=0
-for attempt in $(seq 1 120); do
-  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and state='active' and wait_event_type='Timeout' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
-  if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
-    OVERLAP_CONFIRMED=1
-    break
-  fi
-  sleep 0.1
-done
-if [[ "$OVERLAP_CONFIRMED" != "1" ]]; then
-  echo "Could not confirm both independent reference-number sessions overlapped inside the delay trigger." >&2
+if ! wait_for_contender_lock "$INVOICE_B"; then
   kill "$PID_A" "$PID_B" 2>/dev/null || true
   wait "$PID_A" 2>/dev/null || true
   wait "$PID_B" 2>/dev/null || true
@@ -249,19 +259,15 @@ fi
 wait "$PID_A"; RC_A=$?
 wait "$PID_B"; RC_B=$?
 set -e
-if [[ "$RC_A" -eq 0 && "$RC_B" -ne 0 ]]; then
-  LOSER_LOG="$LOG_B"
-elif [[ "$RC_B" -eq 0 && "$RC_A" -ne 0 ]]; then
-  LOSER_LOG="$LOG_A"
-else
-  echo "Expected exactly one concurrent reference-number request to succeed and one to reject." >&2
-  echo "--- reference request A (exit $RC_A) ---" >&2; cat "$LOG_A" >&2
-  echo "--- reference request B (exit $RC_B) ---" >&2; cat "$LOG_B" >&2
+if [[ "$RC_A" -ne 0 || "$RC_B" -eq 0 ]]; then
+  echo "Expected the first reference transaction to commit and the conflicting request to reject." >&2
+  echo "--- reference holder (exit $RC_A) ---" >&2; cat "$LOG_A" >&2
+  echo "--- reference contender (exit $RC_B) ---" >&2; cat "$LOG_B" >&2
   exit 1
 fi
-if ! grep -q 'PAYMENT_REFERENCE_REUSED' "$LOSER_LOG"; then
-  echo "Losing reference-number request did not fail with PAYMENT_REFERENCE_REUSED." >&2
-  cat "$LOSER_LOG" >&2
+if ! grep -q 'PAYMENT_REFERENCE_REUSED' "$LOG_B"; then
+  echo "Conflicting reference request did not fail with PAYMENT_REFERENCE_REUSED." >&2
+  cat "$LOG_B" >&2
   exit 1
 fi
 REF_COUNT="$(psql_db -Atqc "select count(*) from public.payments where project_id='${PROJECT_ID}' and reference_number='IDEMP-CONC-REF-001'")"
