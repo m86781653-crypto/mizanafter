@@ -202,6 +202,36 @@ begin
     if sqlerrm <> 'PAYMENT_REFERENCE_REUSED' then raise; end if;
   end;
 
+  begin
+    perform public.mizan_record_payment(v_invoice_a,5,'bank_transfer','IDEMP-REF-001','reference payload',v_key_d);
+    raise exception 'TEST_FAILED: mismatched payment method was accepted for an existing reference number';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_REFERENCE_REUSED' then raise; end if;
+  end;
+
+  begin
+    perform public.mizan_record_payment(v_invoice_a,5,'cash','IDEMP-REF-001','different reference notes',v_key_d);
+    raise exception 'TEST_FAILED: mismatched notes were accepted for an existing reference number';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_REFERENCE_REUSED' then raise; end if;
+  end;
+
+  begin
+    perform public.mizan_record_payment(v_invoice_b,5,'cash','IDEMP-REF-001','reference payload',v_key_d);
+    raise exception 'TEST_FAILED: cross-invoice reference reuse was accepted';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_REFERENCE_REUSED' then raise; end if;
+  end;
+
+  perform set_config('request.jwt.claim.sub',v_user_b::text,true);
+  begin
+    perform public.mizan_record_payment(v_invoice_a,5,'cash','IDEMP-REF-001','reference payload',v_key_d);
+    raise exception 'TEST_FAILED: cross-actor reference reuse was accepted';
+  exception when sqlstate '22023' then
+    if sqlerrm <> 'PAYMENT_REFERENCE_REUSED' then raise; end if;
+  end;
+  perform set_config('request.jwt.claim.sub',v_user_a::text,true);
+
   select count(*) into v_count from public.payments where project_id=v_project;
   if v_count <> 2 then
     raise exception 'TEST_FAILED: expected exactly two persisted payment rows, found %',v_count;
