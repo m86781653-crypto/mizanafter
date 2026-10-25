@@ -176,6 +176,17 @@ jobs:
       - name: Run payment idempotency payload scope contract
         run: supabase test db supabase/tests/059_payment_idempotency_payload_scope.test.sql
 
+      - name: Run payment idempotency independent-session race contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          if [[ -z "${DB_URL:-}" ]]; then
+            echo "Supabase local DB_URL was not provided by supabase status." >&2
+            exit 1
+          fi
+          bash supabase/tests/payment_idempotency_concurrency.sh "$DB_URL"
+
       - name: Run customer history deletion contract
         run: supabase test db supabase/tests/047_customer_history_delete_contract.test.sql
 
