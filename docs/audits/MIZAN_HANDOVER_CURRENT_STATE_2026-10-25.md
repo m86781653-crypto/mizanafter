@@ -51,6 +51,17 @@ A read-only function-definition probe confirmed that the live six-argument body 
 
 PR #107 has passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`, and the approved Vercel preview check passed. It remains a draft and unmerged. These results are branch/preview evidence, not production verification.
 
+## Water-production OCR persistence
+
+A read-only production schema/function inspection confirmed:
+
+- `public.water_production_readings` does not contain `ai_detected_serial_number`, `ai_confidence`, or `ai_model`.
+- The live `mizan_capture_water_production_reading(...)` function validates OCR confidence/model inputs, but its definition does not reference `ai_detected_serial_number` and does not persist the three OCR metadata fields.
+- PR #100 proposes the missing nullable columns, confidence range constraint, and updated governed capture function. Its recorded MIZAN CI #788 and database-contract #819 succeeded on the PR head; the PR remains open/unmerged. This is branch verification, not a production schema change.
+- PR #101 also contains a broad branch version of this migration, but that branch additionally includes PostGIS/security/migration-history changes and must not be treated as a safe substitute for a scoped review.
+
+**Disposition:** production water-production OCR metadata persistence remains unverified/unimplemented in the live schema. The required migration must be reconciled with the full production history before application; do not apply the older-timestamp migration blindly.
+
 ## Operational role snapshot
 
 A live grouped query of `public.profiles` returned five role values:
