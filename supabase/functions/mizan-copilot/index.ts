@@ -67,14 +67,17 @@ export default {
     const periodStart = `${year}-01-01`;
     const [y, m, d] = today.split('-').map(Number);
     const periodEndExclusive = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+    // Match the reporting RPC's Asia/Aden business-day boundaries for timestamptz filters.
+    const periodStartAt = new Date(`${periodStart}T00:00:00+03:00`).toISOString();
+    const periodEndAt = new Date(`${periodEndExclusive}T00:00:00+03:00`).toISOString();
     const [customers, meters, faults, interruptions, ocrReadings, anomalies, lowConfidence, wells, operational] = await Promise.all([
       ctx.supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', project_id).eq('status', 'active'),
       ctx.supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', project_id).eq('status', 'active'),
       ctx.supabase.from('faults').select('fault_number,severity,status,fault_type,description', { count: 'exact' }).eq('project_id', project_id).not('status', 'in', '(closed,resolved)').limit(20),
       ctx.supabase.from('service_interruptions').select('interruption_number,severity,status,interruption_type,started_at,affected_subscribers,estimated_water_loss_m3,description', { count: 'exact' }).eq('project_id', project_id).not('status', 'in', '(restored,closed)').limit(20),
-      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStart).lt('reading_date', periodEndExclusive).not('ai_extracted_value', 'is', null),
-      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStart).lt('reading_date', periodEndExclusive).eq('anomaly_flag', true),
-      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStart).lt('reading_date', periodEndExclusive).not('ai_extracted_value', 'is', null).or('ai_confidence.is.null,ai_confidence.lt.80'),
+      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStartAt).lt('reading_date', periodEndAt).not('ai_extracted_value', 'is', null),
+      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStartAt).lt('reading_date', periodEndAt).eq('anomaly_flag', true),
+      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStartAt).lt('reading_date', periodEndAt).not('ai_extracted_value', 'is', null).or('ai_confidence.is.null,ai_confidence.lt.80'),
       ctx.supabase.from('wells').select('code,name_ar,status').eq('project_id', project_id),
       ctx.supabase.rpc('mizan_operational_report', { p_project_id: project_id, p_period_start: periodStart, p_period_end: periodEndExclusive }),
     ]);
