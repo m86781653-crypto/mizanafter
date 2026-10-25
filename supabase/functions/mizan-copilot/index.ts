@@ -45,20 +45,27 @@ export default {
         !projectTenant.parent_tenant_id
       ) return json({ error: 'جهة المشروع غير نشطة أو غير مرتبطة بجهة مركزية صالحة' }, 403);
 
-      const { data: parentTenant, error: parentTenantError } = await ctx.supabase
-        .from('tenants')
-        .select('id,status,tenant_type')
-        .eq('id', projectTenant.parent_tenant_id)
-        .maybeSingle();
-      if (parentTenantError) return json({ error: 'تعذر التحقق من الجهة المركزية للمشروع' }, 502);
-      if (!parentTenant || parentTenant.status !== 'active' || parentTenant.tenant_type !== 'main_tenant') {
-        return json({ error: 'الجهة المركزية للمشروع غير نشطة أو غير صالحة' }, 403);
-      }
-
       const localRole = ['project_manager', 'meter_reader', 'collection_officer', 'operations_maintenance'].includes(profile.role);
       const local = localRole && profile.tenant_id === project.tenant_id && profile.project_id === project_id;
-      const central = profile.role === 'central_governance' && profile.tenant_id === parentTenant.id;
-      if (!local && !central) return json({ error: 'غير مصرح بالوصول إلى هذا المشروع' }, 403);
+      if (local) {
+        // RLS permits local operators to read their own child tenant, not the parent row.
+        // The child tenant's active status and parent link are checked above; do not query across that RLS boundary.
+      } else if (profile.role === 'central_governance') {
+        const { data: parentTenant, error: parentTenantError } = await ctx.supabase
+          .from('tenants')
+          .select('id,status,tenant_type')
+          .eq('id', projectTenant.parent_tenant_id)
+          .maybeSingle();
+        if (parentTenantError) return json({ error: 'تعذر التحقق من الجهة المركزية للمشروع' }, 502);
+        if (
+          !parentTenant ||
+          parentTenant.status !== 'active' ||
+          parentTenant.tenant_type !== 'main_tenant' ||
+          profile.tenant_id !== parentTenant.id
+        ) return json({ error: 'غير مصرح بالوصول إلى هذا المشروع' }, 403);
+      } else {
+        return json({ error: 'غير مصرح بالوصول إلى هذا المشروع' }, 403);
+      }
     }
 
     const now = new Date();
