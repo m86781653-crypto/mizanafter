@@ -74,13 +74,14 @@ PR #107 previously passed MIZAN CI #877 and database contract #908 on head `22d0
 
 ## Fresh Supabase Security and Performance Advisor snapshot
 
-Observed at approximately 2026-10-25 13:46 UTC:
+Refreshed from Supabase Advisor at 2026-10-25 16:52 UTC; read-only catalog/body checks were also rerun:
 
 ### Security
 - **ERROR (1):** `public.spatial_ref_sys` has RLS disabled in the exposed `public` schema.
 - **WARN (1):** PostGIS is installed in `public`.
 - **WARN (3):** all three `public.st_estimatedextent` overloads are callable by `anon` as `SECURITY DEFINER`.
 - **WARN (29):** `SECURITY DEFINER` functions are callable by `authenticated`. This is an inventory for intent and authorization review, not proof that every function is vulnerable; many are intended governed RPCs.
+- A fresh read-only body probe of the 29 flagged functions found 26 application RPCs contain `auth.uid()` checks; 22 of those also call the existing project access/write guards, while four use specialized onboarding or user-administration logic that still requires individual review. The other three are the PostGIS `st_estimatedextent` C overloads and have no authenticated-user guard. This string-based probe is triage evidence only, not a proof that every authorization path is correct.
 - **INFO (5):** RLS-enabled tables have no policies: three in `private` and two sequence-counter tables in `public`. Direct grants and indirect function/trigger access must be reviewed before adding policies; do not blindly create policies just to silence the advisor.
 - **WARN (1):** Supabase Auth leaked-password protection is disabled. The available connected toolset has no Auth security-settings mutation operation, so this setting was not changed.
 
