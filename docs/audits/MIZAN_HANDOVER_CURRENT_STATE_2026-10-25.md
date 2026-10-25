@@ -173,6 +173,13 @@ These are branch/test results, not production deployment evidence. PR #99 has a 
 - GitHub's approved Vercel status context for PR #108's branch preview passed on the recorded commit. An attempt to inspect the `mizanafterv1` project directly through the connected Vercel API returned **403 scope authorization denied**. Consequently, the production Vercel deployment's exact commit/runtime has not been verified in this session. Do not treat the preview check as production deployment evidence.
 - No Supabase Edge Function deployment or Vercel production deployment was performed.
 
+### AI usage evidence from production
+
+- A read-only query of `public.ai_logs` returned **0 total rows**; `first_log` and `last_log` are both null.
+- The unified Supabase logs stream for the preceding 24 hours contained `pgbouncer_logs` and `postgres_logs`, but no `edge_logs` or `function_edge_logs` source rows.
+- Therefore the Edge Function code's presence and ACTIVE deployment status do not establish that the analytical AI path has successfully processed real requests or emitted audit records. This may mean it has not been used, or that runtime logging is not captured in the available stream; the evidence does not distinguish those cases.
+- PR #108 adds failure audit events, but it has not been deployed. After a controlled deployment is separately authorized, the release acceptance test must invoke the function with an approved authenticated test identity, verify a successful answer is based on the authoritative project report, verify unauthorized/archived contexts are denied, and confirm both success and controlled failure entries appear in `ai_logs`. Do not use a production user token or create production audit rows without an approved test plan.
+
 ## Required gates before client handover
 
 1. Complete the migration SQL-body/effect matrix for all repository files and live records; resolve both confirmed effect mismatches and all unexplained security-sensitive differences.
