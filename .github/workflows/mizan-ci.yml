@@ -60,6 +60,9 @@ jobs:
           if (page.includes('const nrw = production > 0') || page.includes('const production = (wells || []).reduce')) {
             throw new Error('CopilotPage contains a legacy local KPI calculation fallback');
           }
+          if (!page.includes('finally {') || !page.includes('setLoading(false);') || !page.includes("setMessages((prev) => [...prev, { role: 'user', content: query }])")) {
+            throw new Error('Copilot UI must recover loading state and avoid stale message-state writes');
+          }
           if (edge.includes('daily_output_m3')) {
             throw new Error('mizan-copilot must not expose wells.daily_output_m3 to the model context');
           }
