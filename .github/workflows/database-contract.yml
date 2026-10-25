@@ -178,6 +178,8 @@ jobs:
 
       - name: Run payment idempotency independent-session race contract
         shell: bash
+        env:
+          MIZAN_ALLOW_LOCAL_TEST_DB: "1"
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
