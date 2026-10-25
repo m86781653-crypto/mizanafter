@@ -105,6 +105,9 @@ jobs:
           if (!edge.includes('open_faults: faults.count || 0') || !edge.includes('open_interruptions: interruptions.count || 0')) {
             throw new Error('Copilot open-fault and interruption KPIs must use exact filtered counts, not capped sample lengths');
           }
+          if (!edge.includes('water_balance_gap_m3: waterBalanceComparable ? Number(report.water_balance_gap_m3) : null') || !edge.includes('water_balance_comparable: waterBalanceComparable') || !edge.includes('report.water_balance_has_production === true') || !edge.includes('report.water_balance_has_consumption === true')) {
+            throw new Error('Copilot must suppress the water-balance gap unless both production and consumption evidence make the period comparable');
+          }
           if (!edge.includes(".order('reported_at', { ascending: false }).limit(20)") || !edge.includes(".order('started_at', { ascending: false }).limit(20)")) {
             throw new Error('Copilot incident context must select the newest records deterministically');
           }
