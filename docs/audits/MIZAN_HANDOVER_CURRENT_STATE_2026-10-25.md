@@ -17,38 +17,117 @@
 | SQL migration files on `main` | 132 |
 | Live migration-history records | 164 |
 | Latest live migration record | `20261021130304 — enable_rls_on_private_operational_tables` |
-| Live records whose normalized names match repository migration names | 102 |
-| Unique repository migration files matched by at least one live record | 91 |
-| Repository files with no normalized live-name match | 41 |
-| Live records with no normalized repository-name match | 62 |
-| Duplicate normalized live-name groups | 11 |
+| Repository files with at least one normalized live-name match | 105 |
+| Live records with at least one normalized repository-name match | 117 |
+| Repository files with no normalized live-name match | 27 |
+| Live records with no normalized repository-name match | 47 |
+| Duplicate normalized live-name groups | 12 |
 
-Normalization strips filename timestamps, optional numeric prefixes, punctuation, and case. Matching is many-to-many and does **not** prove SQL-body equivalence, successful application, or whether an unmatched file is pending. Do not compare version strings as if repository filename timestamps and live history versions were a canonical shared identifier.
+Normalization lowercases names; strips a leading 8–14 digit timestamp, an optional 1–3 digit sequence prefix, a trailing 8–14 digit timestamp, an optional 1–3 digit suffix, punctuation, and separators. This is a reproducible **name-level** reconciliation only. Matching is many-to-many and does **not** prove SQL-body equivalence, successful application, or whether an unmatched file is pending. Do not compare version strings as if repository filename timestamps and live history versions were a canonical shared identifier.
 
-The live-history scan found these 11 duplicate normalized-name groups; the version/name pairs are listed exactly as returned by Supabase. These are reconciliation candidates, not proof of identical SQL effects:
+### Duplicate normalized live-name groups
 
 | Normalized migration name | Live history records |
 |---|---|
-| `critical_table_privilege_minimization` | `20260924200401` / `024_critical_table_privilege_minimization`; `20260925212843` / `critical_table_privilege_minimization` |
-| `enforce_subtenant_operational_roles` | `20260925201955`; `20260925212815` |
-| `lock_down_security_definer_function_execution` | `20260925204608`; `20260925212832` |
-| `harden_profile_role_immutability_for_clients` | `20260925204732`; `20260925212837` |
-| `enforce_operational_rpc_write_boundaries` | `20260925211241`; `20260925212922` |
-| `bind_invoice_to_mrx_reading` | `20260926161627`; `20260926161641` |
-| `harden_production_measurement_capture_authority` | `20260930174012`; `20260930195012` |
-| `harden_interruption_evidence_function` | `20260930174030`; `20260930195019` |
-| `harden_interruption_evidence_grants` | `20260930174118`; `20260930195026` |
-| `harden_postgis_metadata_dml_boundary` | `20260930174318`; `20260930195034` |
-| `enforce_production_meter_physical_identity` | `20260930174644`; `20260930195037` |
+| `authprovisioninghardening` | `20260924193943` / `auth_provisioning_hardening`; `20260924194019` / `auth_provisioning_hardening_020` |
+| `criticaltableprivilegeminimization` | `20260924200401` / `024_critical_table_privilege_minimization`; `20260925205337` / `critical_table_privilege_minimization_033`; `20260925212843` / `critical_table_privilege_minimization` |
+| `enforcesubtenantoperationalroles` | `20260925201955` / `enforce_subtenant_operational_roles`; `20260925212815` / `enforce_subtenant_operational_roles` |
+| `lockdownsecuritydefinerfunctionexecution` | `20260925204608` / `lock_down_security_definer_function_execution`; `20260925212832` / `lock_down_security_definer_function_execution` |
+| `hardenprofileroleimmutabilityforclients` | `20260925204732` / `harden_profile_role_immutability_for_clients`; `20260925212837` / `harden_profile_role_immutability_for_clients` |
+| `enforceoperationalrpcwriteboundaries` | `20260925211241` / `enforce_operational_rpc_write_boundaries`; `20260925212922` / `enforce_operational_rpc_write_boundaries` |
+| `bindinvoicetomrxreading` | `20260926161627` / `bind_invoice_to_mrx_reading`; `20260926161641` / `bind_invoice_to_mrx_reading` |
+| `hardenproductionmeasurementcaptureauthority` | `20260930174012` / `harden_production_measurement_capture_authority`; `20260930195012` / `20260930210000_harden_production_measurement_capture_authority` |
+| `hardeninterruptionevidencefunction` | `20260930174030` / `harden_interruption_evidence_function`; `20260930195019` / `20260930210100_harden_interruption_evidence_function` |
+| `hardeninterruptionevidencegrants` | `20260930174118` / `harden_interruption_evidence_grants`; `20260930195026` / `20260930210200_harden_interruption_evidence_grants` |
+| `hardenpostgismetadatadmlboundary` | `20260930174318` / `harden_postgis_metadata_dml_boundary`; `20260930195034` / `20260930210400_harden_postgis_metadata_dml_boundary` |
+| `enforceproductionmeterphysicalidentity` | `20260930174644` / `enforce_production_meter_physical_identity`; `20260930195037` / `20260930210500_enforce_production_meter_physical_identity` |
 
+### Repository migration files with no normalized live-name match (27)
 
+- `20260919194212_001_core_schema`
+- `20260922131354_002_auth_and_project_isolation`
+- `20260923124051_003_sequences`
+- `20260923143121_004_project_sequences`
+- `20260925210000_reconcile_platform_admin_role_model`
+- `20260925212500_restore_tenant_hierarchy_prerequisites`
+- `20260925213200_restore_permission_catalog`
+- `20260925214200_reconstruct_governed_database_objects`
+- `20260925214250_restore_role_catalog`
+- `20260925214275_restore_permission_catalog`
+- `20260926011000_finalize_update_write_boundaries`
+- `20260926180000_maintenance_work_order_governance`
+- `20260926230000_establish_central_governance_role_model`
+- `20260927223000_grant_authenticated_profile_policy_helpers`
+- `20260928020000_align_subtenant_operational_role_invariant`
+- `20260928033000_enforce_subtenant_project_profile_tenancy`
+- `20260928035000_finalize_private_authorization_boundary`
+- `20260928060000_unify_customer_meter_intake`
+- `20260928060100_maintenance_memo_lifecycle`
+- `20260929003000_automatic_customer_meter_link_date`
+- `20260929010000_repair_audit_logs_user_index`
+- `20260929015000_repair_audit_lineage_columns`
+- `20260930175500_retire_legacy_interruption_rpc_paths`
+- `20260930235000_revoke_public_structural_table_privileges`
+- `20261017170000_require_active_project_tenant_for_access`
+- `20261017180000_preserve_customer_financial_history`
+- `20261018150000_add_meter_reading_client_capture_id`
+
+### Live migration records with no normalized repository-name match (47)
+
+- `20260924191021` — `api_privilege_hardening`
+- `20260924191025` — `rls_and_query_plan_hardening`
+- `20260924192155` — `lock_down_internal_auth_helpers`
+- `20260924192232` — `tighten_security_definer_search_path`
+- `20260924192316` — `lock_down_public_default_privileges`
+- `20260924193943` — `auth_provisioning_hardening`
+- `20260924194019` — `auth_provisioning_hardening_020`
+- `20260924194117` — `tenant_policy_runtime_fix_021`
+- `20260924194157` — `audit_writer_022`
+- `20260924194332` — `audit_fk_immutability_023`
+- `20260924213814` — `025_mrx_meter_identity_verification`
+- `20260924214229` — `drop_legacy_mrx_capture_signature`
+- `20260925134447` — `mrx_idempotency_authorization_order_027`
+- `20260925134538` — `restrict_postgis_estimatedextent_rpc_surface_028`
+- `20260925134551` — `remove_postgis_estimatedextent_public_execute_028_fix`
+- `20260925142316` — `explicit_anon_rpc_hardening_029`
+- `20260925143834` — `030_subscriber_single_page_data_model`
+- `20260925144036` — `031_meter_identity_and_active_link_integrity`
+- `20260925150650` — `hierarchical_tenant_governance`
+- `20260925201333` — `service_interruptions_audit_timestamps`
+- `20260925202453` — `032_service_interruptions_fk_indexes_and_profiles_rls_initplan`
+- `20260925204926` — `lock_down_mizan_has_permission_execution`
+- `20260925212008` — `034_lock_operational_billing_rpc_execution`
+- `20260925212955` — `lock_down_postgis_estimatedextent_execution`
+- `20260926151718` — `lock_down_postgis_estimatedextent_execute_final`
+- `20260926152316` — `lock_down_private_trigger_helpers_execute`
+- `20260926163619` — `harden_postgis_estimatedextent`
+- `20260926164025` — `harden_postgis_catalog_and_index_integrity`
+- `20260926181010` — `20260926234500_finalize_subtenant_user_claim_flow`
+- `20260926181141` — `20260926235500_complete_subtenant_project_baseline_provisioning`
+- `20260927190248` — `fix_profiles_self_read_for_authenticated_users`
+- `20260927190409` — `restore_profiles_authenticated_select_grant`
+- `20260927203014` — `fix_subtenant_provision_extension_qualification`
+- `20260928134659` — `20260928062000_unified_subscriber_maintenance_workflows`
+- `20260928134902` — `20260928063000_automatic_interruption_numbering`
+- `20260928135219` — `20260928064000_fix_unified_meter_creation_flag`
+- `20260928135631` — `20260928060000_unify_customer_meter_and_maintenance_records`
+- `20260928154457` — `fair_variable_period_billing_20260928_v2`
+- `20260929145247` — `20260929160000_lock_postgis_client_surface_parity`
+- `20260929145409` — `20260929160500_explicit_postgis_client_grants_lockdown`
+- `20260929211752` — `revoke_anon_postgis_estimatedextent`
+- `20260929215432` — `remove_public_structural_privileges_final`
+- `20260929215439` — `revoke_postgis_extent_client_execution_final`
+- `20260930145201` — `retire_legacy_service_interruption_rpc_paths`
+- `20260930152617` — `retire_legacy_operational_rpc_paths_live`
+- `20260930174339` — `align_operational_reporting_and_water_balance_semantics`
+- `20261021130304` — `enable_rls_on_private_operational_tables`
 
 ### Known effect mismatches confirmed by live catalog inspection
 
 1. `private.mizan_can_access_project(uuid)` currently allows the direct tenant branch when the project tenant equals the user's tenant, but does not require the project status or that tenant status to be active in that branch. The sub-tenant/parent branch does check active tenant status.
 2. `public.invoices` has both `invoices_customer_id_fkey ON DELETE CASCADE` and `fk_invoices_project_customer ON DELETE NO ACTION`. The legacy cascade remains present and can undermine preservation of customer financial history if that FK path is exercised.
-3. The live migration history does not establish that the repository fixes for the above effects were applied. Do not apply either migration until the full body/effect matrix, clean-chain result, backup/restore rehearsal, and rollback procedure are approved.
-4. PR #110 currently includes multiple SQL files timestamped earlier than the latest live migration version `20261021130304`. Their clean-chain tests pass, but that does not establish safe production ordering against the divergent live history. Do not run production `db push` or apply these files until each missing/duplicate migration's body and effect are reconciled and the intended forward-only migration plan is proven.
+3. The live migration history does not establish that all repository fixes were applied. The full SQL-body/effect matrix must distinguish absent behavior from already-present schema objects and from changes applied under a differently named/versioned record.
+4. PR #110's clean-chain tests pass, but the migration ledger is divergent: 27 repository files have no normalized live-name match and 47 live records have no normalized repository-name match under the documented normalization, with 12 duplicate normalized live-name groups. Do not run production `db push`, use `--include-all`, or run `supabase migration repair` until every mismatch is reconciled against the live catalog and the intended deployment order is proven.
 
 ### Additional live-effect checks for PR #110 migration candidates (read-only, 2026-10-25)
 
