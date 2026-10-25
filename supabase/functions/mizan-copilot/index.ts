@@ -12,9 +12,6 @@ export default {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
     if (req.method !== 'POST') return json({ error: 'POST required' }, 405);
     if (!ctx.userClaims?.sub) return json({ error: 'المصادقة مطلوبة' }, 401);
-    const geminiKey = Deno.env.get('GEMINI_API_KEY');
-    if (!geminiKey) return json({ error: 'محرك الذكاء الاصطناعي غير مهيأ' }, 503);
-
     const { project_id, question } = await req.json().catch(() => ({}));
     if (typeof project_id !== 'string' || typeof question !== 'string' || !question.trim()) return json({ error: 'project_id و question مطلوبان' }, 400);
     if (question.length > 1500) return json({ error: 'السؤال طويل جداً' }, 400);
@@ -79,6 +76,12 @@ export default {
       });
       return !error;
     };
+
+    const geminiKey = Deno.env.get('GEMINI_API_KEY');
+    if (!geminiKey) {
+      const logged = await recordAiLog('تعذر إنشاء الإجابة لأن محرك الذكاء الاصطناعي غير مهيأ.', false, 'GEMINI_KEY_MISSING');
+      return json({ error: logged ? 'محرك الذكاء الاصطناعي غير مهيأ' : 'تعذر تسجيل فشل التحليل' }, 503);
+    }
 
     const now = new Date();
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
