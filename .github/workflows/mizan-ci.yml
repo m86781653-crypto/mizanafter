@@ -16,7 +16,7 @@ jobs:
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts
+        run: bun test src/lib/meter-reading-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 20
