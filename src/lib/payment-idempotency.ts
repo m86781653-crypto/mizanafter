@@ -54,5 +54,6 @@ export function isDefinitivePaymentRejection(error: unknown): boolean {
   if (typeof code !== "string" || !/^[0-9A-Z]{5}$/.test(code) || code.startsWith("PGRST")) return false;
   return code === "P0001" ||
     code === "42501" ||
-    ["22", "23", "40"].includes(code.slice(0, 2));
+    ["22", "23"].includes(code.slice(0, 2)) ||
+    ["40000", "40001", "40002", "40P01"].includes(code);
 }
