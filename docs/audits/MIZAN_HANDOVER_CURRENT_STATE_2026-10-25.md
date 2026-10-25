@@ -59,8 +59,8 @@ Read-only catalog queries against production returned:
 - Each overload is executable by `anon`, `authenticated`, and `PUBLIC`.
 - `public.spatial_ref_sys` is owned by `supabase_admin`, has RLS disabled, and SELECT is available to `anon`, `authenticated`, and `PUBLIC`.
 - The available `postgres` role is not a superuser and is not a member of `supabase_admin`.
-- `pg_default_acl` for creator `supabase_admin` in schema `public` grants future tables (`arwdDxtm`), sequences (`rwU`), and functions (`X`) to `anon`, `authenticated`, `service_role`, and `postgres`. This is a future-object privilege exposure in addition to the existing PostGIS object grants. The prior attempt to change another role's default privileges failed with SQLSTATE `42501`; no role membership or default-ACL change was made.
-- A broader read-only `pg_default_acl` query found that the `postgres` creator defaults differ: future tables grant `MAINTAIN` (`m`) to `anon`, `authenticated`, and `service_role`, while sequences and functions are granted only to `postgres`. This does not neutralize the separate, broader `supabase_admin` defaults; both creator-role ACL sets must be considered when reviewing future object exposure.
+- `pg_default_acl` for creator `supabase_admin` in schema `public` grants table, sequence, and function privileges to API roles on objects that this managed role creates, principally extension-owned objects. Current Supabase guidance explicitly says the project `postgres` role cannot change these internal defaults; the prior attempt failed with SQLSTATE `42501`. Do not attempt further default-ACL revokes or role-membership changes.
+- A broader read-only query found `postgres` creator defaults differ: future tables grant `MAINTAIN` (`m`) to `anon`, `authenticated`, and `service_role`, while future sequences/functions are restricted to `postgres`. These defaults do not change the supported root fix: move PostGIS out of exposed schema `public` through Supabase Support; do not treat the `supabase_admin` defaults as a separate ACL-revocation task.
 
 **Disposition:** unresolved security blocker. Do not treat a client-side `REVOKE` attempt by a non-owner as proof of remediation. Resolution requires a supported owner/platform-authorized path, followed by fresh catalog evidence and contract tests. No production grants, ownership, or extension schema were changed.
 
@@ -169,7 +169,7 @@ These are branch/test results, not production deployment evidence. PR #99 has a 
 
 1. Restore the backup into a separate non-production project or approved isolated branch with compatible Postgres/PostGIS versions; never use production credentials or service-role secrets in the test environment.
 2. Apply only the provider-confirmed PostGIS operation and the reconciled forward migrations. Do not replay historical migrations or edit migration history to make the ledger appear aligned.
-3. Verify the extension owner/schema/version, all `st_estimatedextent` overload ACLs, `spatial_ref_sys` exposure, geometry/geography types, operators, casts, indexes, triggers, views, and every application function referencing PostGIS. Check all `search_path='' ` functions for explicit schema qualification after any extension schema change.
+3. Verify the extension schema/version, `st_estimatedextent` overload placement, `spatial_ref_sys` location, geometry/geography types, operators, casts, indexes, triggers, views, and every application function referencing PostGIS. Retained ACLs inside the unexposed `extensions` schema are expected; verify the Data API cannot resolve those objects. Check all `search_path='' ` functions for explicit schema qualification after any extension schema change.
 4. Run the full database contract suite, the no-service-role contract, authorization and archived-tenant tests, meter-reading/OCR flows, production-cycle flows, billing/payment idempotency tests, reporting boundary tests, maintenance/interruption flows, and Copilot authorization/data-completeness tests.
 5. Restore a second copy from the same backup and prove the recovery procedure independently. A successful SQL migration or a green CI run alone does not count as a restore rehearsal.
 
@@ -207,7 +207,7 @@ These are branch/test results, not production deployment evidence. PR #99 has a 
 ## Required gates before client handover
 
 1. Complete the migration SQL-body/effect matrix for all repository files and live records; resolve both confirmed effect mismatches and all unexplained security-sensitive differences.
-2. Establish a platform-supported PostGIS privilege/ownership remediation path; verify all overload ACLs and metadata-table access from live catalogs afterward.
+2. Follow up with Supabase Support for the documented non-destructive PostGIS move to `extensions`; verify extension schema placement, dependent types/objects, and that `extensions` is not Data API-exposed. Do not require the retained extension-object grants to be revoked if schema isolation is proven.
 3. Prove the four canonical operational roles and tenant/project isolation for every active project, including archived-project and archived-parent cases.
 4. Complete review and integration of the payment fix; verify idempotent retry after reload, mismatched-key rejection, reference reuse rejection, and concurrent submissions in isolated CI.
 5. Complete review and integration of the Copilot fix; test authorized/unauthorized tenant paths, archived project/parent rejection, query failure behavior, period-boundary counts, and full-context completeness.
