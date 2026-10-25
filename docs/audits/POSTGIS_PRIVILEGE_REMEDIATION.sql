@@ -1,8 +1,16 @@
--- OPERATOR-RUN ONLY: this script is NOT a normal application migration.
--- Run only through an authorized session whose current_user is the owner
--- supabase_admin. It changes privileges on existing production PostGIS objects.
--- Do not run as postgres unless the platform explicitly authorizes SET ROLE
--- supabase_admin for that session.
+-- LEGACY ACL-ONLY ALTERNATIVE; NOT THE APPROVED ROOT FIX FOR THIS PROJECT.
+-- Current Supabase guidance says projects with PostGIS-typed columns should ask
+-- Support to move PostGIS to the non-exposed "extensions" schema without
+-- dropping/recreating the extension. This script does not move the extension,
+-- does not change supabase_admin default ACLs, and does not clear the
+-- "Extension in Public" condition. Do not execute it as a substitute for the
+-- support-operated relocation path.
+--
+-- Retain only as an operator-reviewed contingency if Supabase explicitly
+-- directs an owner-authorized ACL operation after the schema plan is confirmed.
+-- It is NOT a normal application migration. Never run as postgres, never use
+-- SET ROLE to bypass the managed ownership boundary, and never run in production
+-- without explicit written approval and a tested rollback.
 --
 -- Intended result:
 --   * anon/authenticated/PUBLIC cannot execute public.st_estimatedextent overloads
