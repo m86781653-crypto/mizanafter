@@ -75,7 +75,7 @@ jobs:
           if (!edge.includes("project.status !== 'active'") || !edge.includes("projectTenant.status !== 'active'") || !edge.includes("parentTenant.status !== 'active'")) {
             throw new Error('Copilot must reject archived project, sub-tenant, and parent-authority contexts');
           }
-          if (!edge.includes("profile.tenant_id === parentTenant.id") || !edge.includes("'operations_maintenance'")) {
+          if (!edge.includes("profile.tenant_id !== parentTenant.id") || !edge.includes("'operations_maintenance'")) {
             throw new Error('Copilot central access must be parent-tenant scoped and project roles must follow the approved four-role model');
           }
           if (edge.includes(".limit(1000)")) {
