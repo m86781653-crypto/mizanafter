@@ -25,6 +25,24 @@
 
 Normalization strips filename timestamps, optional numeric prefixes, punctuation, and case. Matching is many-to-many and does **not** prove SQL-body equivalence, successful application, or whether an unmatched file is pending. Do not compare version strings as if repository filename timestamps and live history versions were a canonical shared identifier.
 
+The live-history scan found these 11 duplicate normalized-name groups; the version/name pairs are listed exactly as returned by Supabase. These are reconciliation candidates, not proof of identical SQL effects:
+
+| Normalized migration name | Live history records |
+|---|---|
+| `critical_table_privilege_minimization` | `20260924200401` / `024_critical_table_privilege_minimization`; `20260925212843` / `critical_table_privilege_minimization` |
+| `enforce_subtenant_operational_roles` | `20260925201955`; `20260925212815` |
+| `lock_down_security_definer_function_execution` | `20260925204608`; `20260925212832` |
+| `harden_profile_role_immutability_for_clients` | `20260925204732`; `20260925212837` |
+| `enforce_operational_rpc_write_boundaries` | `20260925211241`; `20260925212922` |
+| `bind_invoice_to_mrx_reading` | `20260926161627`; `20260926161641` |
+| `harden_production_measurement_capture_authority` | `20260930174012`; `20260930195012` |
+| `harden_interruption_evidence_function` | `20260930174030`; `20260930195019` |
+| `harden_interruption_evidence_grants` | `20260930174118`; `20260930195026` |
+| `harden_postgis_metadata_dml_boundary` | `20260930174318`; `20260930195034` |
+| `enforce_production_meter_physical_identity` | `20260930174644`; `20260930195037` |
+
+
+
 ### Known effect mismatches confirmed by live catalog inspection
 
 1. `private.mizan_can_access_project(uuid)` currently allows the direct tenant branch when the project tenant equals the user's tenant, but does not require the project status or that tenant status to be active in that branch. The sub-tenant/parent branch does check active tenant status.
