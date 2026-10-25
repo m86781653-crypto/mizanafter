@@ -1,5 +1,6 @@
 import { withSupabase } from 'npm:@supabase/server';
 import { buildWaterBalanceContext } from '../_shared/water-balance-context.ts';
+import { getCopilotDataFailure, isCopilotProjectActive } from '../_shared/copilot-authoritative-data.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -28,7 +29,7 @@ export default {
     if (profile.role === 'platform_admin') {
       // The explicit platform-admin governance path is retained for controlled administration.
     } else {
-      if (project.status !== 'active') return json({ error: 'المشروع غير نشط' }, 403);
+      if (!isCopilotProjectActive(project.status)) return json({ error: 'المشروع غير نشط' }, 403);
 
       const { data: projectTenant, error: projectTenantError } = await ctx.supabase
         .from('tenants')
@@ -105,12 +106,22 @@ export default {
       ctx.supabase.rpc('mizan_operational_report', { p_project_id: project_id, p_period_start: periodStart, p_period_end: periodEndExclusive }),
     ]);
 
-    if (customers.error || meters.error || faults.error || interruptions.error || ocrReadings.error || anomalies.error || lowConfidence.error || wells.error || operational.error) {
-      const logged = await recordAiLog('تعذر إنشاء الإجابة لأن بعض البيانات المرجعية لم تُحمّل.', false, 'AUTHORITATIVE_DATA_QUERY_FAILED');
-      return json({ error: logged ? 'تعذر تحميل بيانات المشروع كاملة؛ لم تُنشأ إجابة تحليلية جزئية' : 'تعذر تسجيل فشل التحليل' }, 502);
+    const dataFailure = getCopilotDataFailure(
+      [customers, meters, faults, interruptions, ocrReadings, anomalies, lowConfidence, wells, operational],
+      operational.data,
+    );
+    if (dataFailure) {
+      const logged = await recordAiLog('تعذر إنشاء الإجابة لأن البيانات المرجعية غير مكتملة أو لم تُحمّل.', false, dataFailure);
+      return json({
+        error: logged
+          ? (dataFailure === 'OPERATIONAL_REPORT_UNAVAILABLE'
+              ? 'تقرير التشغيل للفترة المطلوبة غير متاح؛ لم تُحوّل البيانات الناقصة إلى أصفار'
+              : 'تعذر تحميل بيانات المشروع كاملة؛ لم تُنشأ إجابة تحليلية جزئية')
+          : 'تعذر تسجيل فشل التحليل',
+      }, 502);
     }
 
-    const wd = wells.data || [], report = operational.data || {};
+    const wd = wells.data || [], report = operational.data as Record<string, unknown>;
     const production = Number(report.production_m3 || 0);
     const consumption = Number(report.recorded_consumption_m3 || 0);
     const totalBilled = Number(report.invoiced_amount || 0);
