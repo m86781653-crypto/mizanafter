@@ -90,6 +90,8 @@ A live grouped query of `public.profiles` returned five role values:
 - `project_manager`: 1
 - `viewer`: 1
 
+The live `profiles_role_allowed_chk` constraint explicitly omits `operations_maintenance`, while the separate `profiles_role_check` constraint includes it. This conflicting pair is confirmed directly from `pg_constraint` and explains why a profile can be rejected by one check despite passing the other. PR #105 proposes a forward migration and rollback-fixture contract to align the stale allowlist; its recorded CI #844 and database contract #875 passed, but it is not merged/applied.
+
 No `operations_maintenance` profile appeared in this snapshot. A more specific project/tenant join found:
 
 - Active project `مشروع مياه مركز المسراخ`: active child tenant; 3 profiles — 1 `project_manager`, 1 `meter_reader`, 1 `collection_officer`, 0 `operations_maintenance`.
