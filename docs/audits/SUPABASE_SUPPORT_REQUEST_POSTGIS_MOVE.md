@@ -31,6 +31,18 @@ Official current references:
 - https://supabase.com/kb/troubleshooting/security-advisor-flags-spatial_ref_sys-and-other-postgis-objects-in-the-public-schema
 - https://supabase.com/kb/troubleshooting/cant-change-the-default-privileges-of-supabase_admin-in-the-public-schema
 
+## Ready-to-send follow-up for existing ticket SU-520440
+
+> Please follow up on the existing PostGIS support case for project `dofteozulbjwnzofcfmo`. The current live project has PostGIS 3.3.7 installed in `public`, owned by `supabase_admin`, with `extrelocatable=false`. Nine production tables contain `geography` columns, and the PostGIS composite types `geometry_dump` and `valid_detail` are present. The project SQL role `postgres` is not a member of `supabase_admin` and cannot safely perform the relocation.
+>
+> Supabase's current public KB directs projects with PostGIS-typed columns to ask Support to move PostGIS to the non-exposed `extensions` schema without dropping/recreating it. Please confirm and perform the supported, transactional relocation for this exact project/version, preserving all spatial columns, row data, indexes, views, functions, composite types, and dependencies. Please do not use `DROP EXTENSION ... CASCADE` as the routine path.
+>
+> After the operation, please provide the resulting extension schema/version and confirmation that the operation completed atomically without a database restart or partial state. We will independently verify the extension schema, all geometry/geography columns, dependent objects, and that `extensions` is not exposed through the Data API. We understand grants may remain on extension objects; the acceptance criterion is that those objects are no longer reachable through the exposed `public` API schema.
+>
+> Please also confirm whether any application-level `search_path` or schema-qualified references need adjustment based on the live dependency inventory.
+
+This is prepared text only; it has **not** been sent. No support-side operation or production change has been performed.
+
 ## Critical engineering interpretation
 
 The project has nine live tables with PostGIS-typed columns and two composite types with geometry-typed attributes. Dropping/recreating the extension can affect types, functions, operators, casts, indexes, views, composite types, triggers, constraints, and application SQL. A database backup is not proven recoverable until a restore is completed successfully in an isolated non-production database.
