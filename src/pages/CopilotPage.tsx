@@ -54,14 +54,23 @@ export function CopilotPage() {
   };
 
   const handleSend = async (text?: string) => {
-    const query = text || input.trim();
-    if (!query) return;
-    setMessages([...messages, { role: 'user', content: query }]);
+    const query = (text || input).trim();
+    if (!query || loading) return;
+    setMessages((prev) => [...prev, { role: 'user', content: query }]);
     setInput('');
     setLoading(true);
-    const response = await processQuery(query);
-    setMessages((prev) => [...prev, response]);
-    setLoading(false);
+    try {
+      const response = await processQuery(query);
+      setMessages((prev) => [...prev, response]);
+    } catch (error) {
+      console.error('MIZAN Copilot request threw unexpectedly:', error);
+      setMessages((prev) => [...prev, {
+        role: 'assistant',
+        content: 'تعذر إكمال التحليل بسبب خطأ في الاتصال. لم يتم استخدام بيانات بديلة أو احتساب مؤشرات محلياً.',
+      }]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -106,7 +115,7 @@ export function CopilotPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               {suggestedQuestions.map((q, i) => (
-                <button key={i} onClick={() => handleSend(q)} className="text-xs bg-neutral-100 hover:bg-primary-50 hover:text-primary-700 text-neutral-600 px-3 py-2 rounded-lg transition-smooth">
+                <button key={i} onClick={() => handleSend(q)} disabled={loading} className="text-xs bg-neutral-100 hover:bg-primary-50 hover:text-primary-700 text-neutral-600 px-3 py-2 rounded-lg transition-smooth">
                   {q}
                 </button>
               ))}
