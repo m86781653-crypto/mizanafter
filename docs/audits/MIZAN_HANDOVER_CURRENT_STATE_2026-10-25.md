@@ -88,8 +88,9 @@ Refreshed from Supabase Advisor at 2026-10-25 16:52 UTC; read-only catalog/body 
 ### Performance
 - **INFO (28):** foreign keys without covering indexes.
 - **INFO (50):** indexes reported unused by the advisor.
+- Exact read-only row counts for representative flagged tables: `faults` 2, `invoices` 10, `meter_readings` 10, `payments` 1, `pump_operation_cycles` 0, `service_interruptions` 0, `water_production_meters` 0, and `water_production_readings` 0. `pg_stat_user_tables` also shows the related tables are small (roughly 96–229 KB total relation size in the queried set), despite recorded sequential scans. These counts describe the current production dataset, not expected client scale.
 
-Do not create 28 indexes or drop 50 indexes based on counts alone. Prioritize using production query plans, table cardinalities, actual workloads, write costs, and retention windows. The advisor's unused-index result can reflect limited production traffic and is not by itself evidence that an index is unnecessary.
+Do not create 28 indexes or drop 50 indexes based on counts alone. The current row counts do not prove a production performance bottleneck; they are too small to justify blind index creation or removal. Prioritize candidate indexes using production query plans, representative expected scale, join/delete paths, write costs, and retention windows. The advisor's unused-index result can reflect limited production traffic and is not by itself evidence that an index is unnecessary.
 
 ## Water-production OCR persistence
 
