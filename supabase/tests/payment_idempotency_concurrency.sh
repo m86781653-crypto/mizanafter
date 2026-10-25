@@ -30,6 +30,8 @@ fi
 
 KEY="00000000-0000-4000-8000-000000000621"
 MATCH_KEY="00000000-0000-4000-8000-000000000622"
+REF_KEY_A="00000000-0000-4000-8000-000000000623"
+REF_KEY_B="00000000-0000-4000-8000-000000000624"
 USER_ID="00000000-0000-4000-8000-000000000620"
 PROJECT_ID="00000000-0000-4000-8000-000000000613"
 INVOICE_A="00000000-0000-4000-8000-000000000618"
@@ -49,7 +51,9 @@ drop function if exists public.mizan_test_payment_idempotency_delay();
 delete from public.audit_logs where project_id='00000000-0000-4000-8000-000000000613';
 delete from public.payments where client_payment_id in (
   '00000000-0000-4000-8000-000000000621',
-  '00000000-0000-4000-8000-000000000622'
+  '00000000-0000-4000-8000-000000000622',
+  '00000000-0000-4000-8000-000000000623',
+  '00000000-0000-4000-8000-000000000624'
 );
 delete from public.invoices where id in (
   '00000000-0000-4000-8000-000000000618',
@@ -115,7 +119,9 @@ as $test$
 begin
   if new.client_payment_id in (
     '00000000-0000-4000-8000-000000000621'::uuid,
-    '00000000-0000-4000-8000-000000000622'::uuid
+    '00000000-0000-4000-8000-000000000622'::uuid,
+    '00000000-0000-4000-8000-000000000623'::uuid,
+    '00000000-0000-4000-8000-000000000624'::uuid
   ) then
     perform pg_catalog.pg_sleep(8);
   end if;
@@ -135,6 +141,16 @@ run_payment() {
   PGAPPNAME=mizan-payment-idempotency-race psql_db -At >"$output" 2>&1 <<SQL
 select set_config('request.jwt.claim.sub','${USER_ID}',false);
 select (public.mizan_record_payment('${invoice_id}',10,'cash',null,'concurrent idempotency fixture','${key}')).id;
+SQL
+}
+
+run_reference_payment() {
+  local invoice_id="$1"
+  local key="$2"
+  local output="$3"
+  PGAPPNAME=mizan-payment-idempotency-race psql_db -At >"$output" 2>&1 <<SQL
+select set_config('request.jwt.claim.sub','${USER_ID}',false);
+select (public.mizan_record_payment('${invoice_id}',10,'cash','IDEMP-CONC-REF-001','concurrent reference fixture','${key}')).id;
 SQL
 }
 
@@ -196,6 +212,56 @@ fi
 ROW_COUNT="$(psql_db -Atqc "select count(*) from public.payments where client_payment_id='${KEY}'")"
 if [[ "$ROW_COUNT" != "1" ]]; then
   echo "Expected exactly one payment row for conflicting concurrent idempotency key; found $ROW_COUNT." >&2
+  exit 1
+fi
+
+# Same project-scoped reference on different invoices must reject one
+# conflicting concurrent request via the reference-number unique-violation path.
+: >"$LOG_A"
+: >"$LOG_B"
+set +e
+run_reference_payment "$INVOICE_A" "$REF_KEY_A" "$LOG_A" &
+PID_A=$!
+run_reference_payment "$INVOICE_B" "$REF_KEY_B" "$LOG_B" &
+PID_B=$!
+OVERLAP_CONFIRMED=0
+for attempt in $(seq 1 120); do
+  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and application_name='mizan-payment-idempotency-race' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+  if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
+    OVERLAP_CONFIRMED=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$OVERLAP_CONFIRMED" != "1" ]]; then
+  echo "Could not confirm both independent reference-number sessions overlapped inside the delay trigger." >&2
+  kill "$PID_A" "$PID_B" 2>/dev/null || true
+  wait "$PID_A" 2>/dev/null || true
+  wait "$PID_B" 2>/dev/null || true
+  cat "$LOG_A" "$LOG_B" >&2
+  exit 1
+fi
+wait "$PID_A"; RC_A=$?
+wait "$PID_B"; RC_B=$?
+set -e
+if [[ "$RC_A" -eq 0 && "$RC_B" -ne 0 ]]; then
+  LOSER_LOG="$LOG_B"
+elif [[ "$RC_B" -eq 0 && "$RC_A" -ne 0 ]]; then
+  LOSER_LOG="$LOG_A"
+else
+  echo "Expected exactly one concurrent reference-number request to succeed and one to reject." >&2
+  echo "--- reference request A (exit $RC_A) ---" >&2; cat "$LOG_A" >&2
+  echo "--- reference request B (exit $RC_B) ---" >&2; cat "$LOG_B" >&2
+  exit 1
+fi
+if ! grep -q 'PAYMENT_REFERENCE_REUSED' "$LOSER_LOG"; then
+  echo "Losing reference-number request did not fail with PAYMENT_REFERENCE_REUSED." >&2
+  cat "$LOSER_LOG" >&2
+  exit 1
+fi
+REF_COUNT="$(psql_db -Atqc "select count(*) from public.payments where project_id='${PROJECT_ID}' and reference_number='IDEMP-CONC-REF-001'")"
+if [[ "$REF_COUNT" != "1" ]]; then
+  echo "Expected exactly one payment row for conflicting concurrent reference number; found $REF_COUNT." >&2
   exit 1
 fi
 
