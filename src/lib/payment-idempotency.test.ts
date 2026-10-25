@@ -6,7 +6,7 @@ import {
 } from "./payment-idempotency";
 
 const validDraft = {
-  version: 1,
+  version: 1 as const,
   projectId: "project-a",
   actorId: "actor-a",
   invoiceId: "invoice-a",
