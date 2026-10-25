@@ -143,6 +143,28 @@ run_payment "$INVOICE_A" "$KEY" "$LOG_A" &
 PID_A=$!
 run_payment "$INVOICE_B" "$KEY" "$LOG_B" &
 PID_B=$!
+
+# Prove both independent sessions reached the trigger's sleep after their
+# initial key lookup. Fail closed instead of treating a merely concurrent
+# process launch as proof of an overlapping database race.
+OVERLAP_CONFIRMED=0
+for attempt in $(seq 1 60); do
+  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+  if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
+    OVERLAP_CONFIRMED=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$OVERLAP_CONFIRMED" != "1" ]]; then
+  echo "Could not confirm both independent sessions overlapped inside the delay trigger." >&2
+  kill "$PID_A" "$PID_B" 2>/dev/null || true
+  wait "$PID_A" 2>/dev/null || true
+  wait "$PID_B" 2>/dev/null || true
+  cat "$LOG_A" "$LOG_B" >&2
+  exit 1
+fi
+
 wait "$PID_A"; RC_A=$?
 wait "$PID_B"; RC_B=$?
 set -e
