@@ -85,7 +85,7 @@ jobs:
           if (!edge.includes('profileError') || !edge.includes('projectError')) {
             throw new Error('Copilot must fail closed when actor/project authorization lookups fail');
           }
-          if (!edge.includes("project.status !== 'active'") || !edge.includes("projectTenant.status !== 'active'") || !edge.includes("parentTenant.status !== 'active'")) {
+          if (!(edge.includes("project.status !== 'active'") || edge.includes("!isCopilotProjectActive(project.status)")) || !edge.includes("projectTenant.status !== 'active'") || !edge.includes("parentTenant.status !== 'active'")) {
             throw new Error('Copilot must reject archived project, sub-tenant, and parent-authority contexts');
           }
           if (!edge.includes("profile.tenant_id !== parentTenant.id") || !edge.includes("'operations_maintenance'")) {
