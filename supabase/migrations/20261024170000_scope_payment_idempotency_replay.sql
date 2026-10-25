@@ -47,6 +47,18 @@ begin
     raise exception 'INVALID_PAYMENT_AMOUNT';
   end if;
 
+  -- A project-scoped reference can be submitted against different invoices.
+  -- Serialize that namespace before checking/inserting, so correctness does not
+  -- depend solely on a unique-index violation to resolve concurrent requests.
+  if p_reference_number is not null then
+    perform pg_advisory_xact_lock(
+      hashtextextended(
+        'mizan:payment-reference:' || inv.project_id::text || ':' || p_reference_number,
+        0
+      )
+    );
+  end if;
+
   if p_client_payment_id is not null then
     select * into pay
     from public.payments
