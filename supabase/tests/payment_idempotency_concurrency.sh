@@ -132,7 +132,7 @@ run_payment() {
   local invoice_id="$1"
   local key="$2"
   local output="$3"
-  psql_db -At >"$output" 2>&1 <<SQL
+  PGAPPNAME=mizan-payment-idempotency-race psql_db -At >"$output" 2>&1 <<SQL
 select set_config('request.jwt.claim.sub','${USER_ID}',false);
 select (public.mizan_record_payment('${invoice_id}',10,'cash',null,'concurrent idempotency fixture','${key}')).id;
 SQL
@@ -148,8 +148,8 @@ PID_B=$!
 # initial key lookup. Fail closed instead of treating a merely concurrent
 # process launch as proof of an overlapping database race.
 OVERLAP_CONFIRMED=0
-for attempt in $(seq 1 60); do
-  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep' and query ilike '%mizan_record_payment%' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+for attempt in $(seq 1 120); do
+  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and application_name='mizan-payment-idempotency-race' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
   if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
     OVERLAP_CONFIRMED=1
     break
