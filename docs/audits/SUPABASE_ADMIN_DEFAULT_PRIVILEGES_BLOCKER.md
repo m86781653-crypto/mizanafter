@@ -2,12 +2,15 @@
 
 **Status: OPEN — release/security blocker. Production was not modified.**
 
-## Latest verified live evidence (2026-10-24)
+## Latest verified live evidence (2026-10-25)
 
 Project `dofteozulbjwnzofcfmo`:
 
 - PostGIS `3.3.7` is installed in `public`, owned by `supabase_admin`.
 - The SQL session is `postgres`, not a superuser and not a member of `supabase_admin`.
+- `pg_extension.extrelocatable` is `false`; the extension cannot be moved by an ordinary `ALTER EXTENSION ... SET SCHEMA` under the current owner/session. No extension metadata, ownership, or grants were changed.
+- Fresh extension-membership inventory counted 876 PostGIS objects: 744 functions, 24 types, 3 relations, 26 casts, 51 operators, 14 operator classes, and 14 operator families. Nine production tables have `geography` columns; the two extension composite types `geometry_dump` and `valid_detail` each contain a geometry attribute.
+- Fresh `pg_default_acl` inspection found `supabase_admin` defaults in `public` grant all table privileges (`arwdDxtm`), sequence privileges (`rwU`), and function EXECUTE (`X`) to `anon`, `authenticated`, `service_role`, and `postgres`. `postgres` defaults differ: future tables grant only `MAINTAIN` (`m`) to the three API roles, while its sequence/function defaults are limited to `postgres`. This is a separate future-object exposure that ordinary role-level defaults do not fix.
 - Direct ACL inspection shows the EXECUTE and SELECT grants were made by `supabase_admin`, including grants to PUBLIC, `anon`, and `authenticated`. The current `postgres` session cannot revoke these owner-granted privileges; adding another ordinary migration REVOKE is not a root fix.
 - Nine live tables have geometry/geography columns, and two composite types have geometry attributes.
 - Database-contract run **867** on head `5b140c0978a91bab5b348ae6c936163e37391a9a` passed: [run 40113130865](https://github.com/m86781653-crypto/mizanafter/actions/runs/40113130865).
