@@ -59,6 +59,7 @@ Read-only catalog queries against production returned:
 - `public.spatial_ref_sys` is owned by `supabase_admin`, has RLS disabled, and SELECT is available to `anon`, `authenticated`, and `PUBLIC`.
 - The available `postgres` role is not a superuser and is not a member of `supabase_admin`.
 - `pg_default_acl` for creator `supabase_admin` in schema `public` grants future tables (`arwdDxtm`), sequences (`rwU`), and functions (`X`) to `anon`, `authenticated`, `service_role`, and `postgres`. This is a future-object privilege exposure in addition to the existing PostGIS object grants. The prior attempt to change another role's default privileges failed with SQLSTATE `42501`; no role membership or default-ACL change was made.
+- A broader read-only `pg_default_acl` query found that the `postgres` creator defaults differ: future tables grant `MAINTAIN` (`m`) to `anon`, `authenticated`, and `service_role`, while sequences and functions are granted only to `postgres`. This does not neutralize the separate, broader `supabase_admin` defaults; both creator-role ACL sets must be considered when reviewing future object exposure.
 
 **Disposition:** unresolved security blocker. Do not treat a client-side `REVOKE` attempt by a non-owner as proof of remediation. Resolution requires a supported owner/platform-authorized path, followed by fresh catalog evidence and contract tests. No production grants, ownership, or extension schema were changed.
 
