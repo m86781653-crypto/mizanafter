@@ -45,6 +45,13 @@ describe("durable payment retry identity", () => {
 
   test("only definitive database rejections may release an operation for correction", () => {
     expect(isDefinitivePaymentRejection({ code: "P0001", message: "INVALID_PAYMENT_AMOUNT" })).toBe(true);
+    expect(isDefinitivePaymentRejection({ code: "42501", message: "PAYMENT_FORBIDDEN" })).toBe(true);
+    expect(isDefinitivePaymentRejection({ code: "22023", message: "INVALID_PAYMENT_AMOUNT" })).toBe(true);
+    expect(isDefinitivePaymentRejection({ code: "23505", message: "UNEXPECTED_UNIQUE_CONFLICT" })).toBe(true);
+    expect(isDefinitivePaymentRejection({ code: "40P01", message: "deadlock detected" })).toBe(true);
+    expect(isDefinitivePaymentRejection({ code: "08006", message: "connection failure after request" })).toBe(false);
+    expect(isDefinitivePaymentRejection({ code: "57P01", message: "admin shutdown" })).toBe(false);
+    expect(isDefinitivePaymentRejection({ code: "XX000", message: "internal error" })).toBe(false);
     expect(isDefinitivePaymentRejection({ code: "PGRST116", message: "API error" })).toBe(false);
     expect(isDefinitivePaymentRejection(new TypeError("Failed to fetch"))).toBe(false);
     expect(isDefinitivePaymentRejection({
