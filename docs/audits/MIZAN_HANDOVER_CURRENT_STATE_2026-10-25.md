@@ -115,13 +115,21 @@ The configured model ID `gemini-3.8-flash` is listed as a stable model in the of
 
 ## Pull-request and release boundary
 
-- PR #103 — offline meter-reading retry backoff: open draft; CI/database contract and approved preview were previously reported successful.
-- PR #104 — reload-safe payment operation persistence: open draft.
-- PR #106 — server-side payment replay payload validation: open draft.
-- PR #107 — combined payment fix: open draft; CI #877 and database contract #908 passed on its recorded head.
-- PR #108 — Copilot period metrics and tenant authorization: open draft; latest checks were queued when last inspected.
+| PR | Scope | Latest recorded evidence | State |
+|---|---|---|---|
+| #96 | Original MRX durable online capture | Superseded/overlaps later MRX work; do not merge independently with #99 | Open, not merged |
+| #99 | MRX persistence/retry, business date, audit lineage, billing timezone | MIZAN CI #794 passed; database-contract #825 failed at the PostGIS API-surface contract | Open, not merged |
+| #100 | Persist production-reading OCR metadata | MIZAN CI #788 and database-contract #819 passed on its branch head | Open, not merged |
+| #101 | Broad MRX/PostGIS/migration-chain consolidation | MIZAN CI #839 and database-contract #870 passed on its branch head; this does not remediate live PostGIS or authorize its broad migration diff | Open draft |
+| #103 | Offline meter-reading retry backoff | MIZAN CI #841 and database-contract #872 passed | Open draft |
+| #104 | Reload-safe payment operation persistence | MIZAN CI #876 and database-contract #907 passed on its recorded head | Open draft |
+| #105 | Allow approved fourth operational role | MIZAN CI #844 and database-contract #875 passed on its recorded head | Open draft |
+| #106 | Server-side payment replay payload validation | MIZAN CI #869 and database-contract #900 passed on its recorded head | Open draft |
+| #107 | Combined payment fix | MIZAN CI #877 and database-contract #908 passed on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1` | Open draft |
+| #108 | Copilot context completeness, tenant scope, prompt boundary, and UI recovery | MIZAN CI #894 passed on head `4899e1460eb4fe6f51f05e1cb16dfc128ad3b5f5`; database-contract #925 was still running at last check | Open draft |
+| #109 | This current handover evidence/runbook update | Documentation-only branch; does not change production | Open draft |
 
-No PR above is merged by this work. No production deployment has been performed. Failures from other Vercel project/team contexts are not release evidence for the approved project `mizanafterv1`.
+These are branch/test results, not production deployment evidence. PR #99 has a known database-contract failure and overlaps earlier MRX work; PR #101 has a broad migration/security diff and remains blocked by production PostGIS and migration-history divergence. Do not merge overlapping MRX branches together. No PR above was merged by this work. No production deployment was performed. Failures from other Vercel project/team contexts are not release evidence for the approved project `mizanafterv1`.
 
 ## Production backup, restore, and rollback runbook gate
 
