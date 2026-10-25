@@ -149,7 +149,7 @@ PID_B=$!
 # process launch as proof of an overlapping database race.
 OVERLAP_CONFIRMED=0
 for attempt in $(seq 1 60); do
-  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep' and query ilike '%mizan_record_payment%' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
   if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
     OVERLAP_CONFIRMED=1
     break
