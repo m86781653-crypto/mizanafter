@@ -7,6 +7,27 @@ if [[ $# -ne 1 || -z "$1" ]]; then
 fi
 
 DB_URL="$1"
+
+# This script creates and deletes fixture rows and a trigger. Fail closed unless
+# the caller explicitly opts in and the URL targets a loopback local database.
+if [[ "${MIZAN_ALLOW_LOCAL_TEST_DB:-}" != "1" ]]; then
+  echo "Refusing to run: set MIZAN_ALLOW_LOCAL_TEST_DB=1 only for local Supabase CI." >&2
+  exit 2
+fi
+DB_HOST="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).hostname or "")' "$DB_URL")"
+DB_NAME="$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlparse(sys.argv[1]).path.lstrip("/"))' "$DB_URL")"
+case "$DB_HOST" in
+  localhost|127.0.0.1|::1) ;;
+  *)
+    echo "Refusing to run against non-loopback database host: $DB_HOST" >&2
+    exit 2
+    ;;
+esac
+if [[ "$DB_NAME" != "postgres" ]]; then
+  echo "Refusing to run against unexpected database name: $DB_NAME" >&2
+  exit 2
+fi
+
 KEY="00000000-0000-4000-8000-000000000621"
 USER_ID="00000000-0000-4000-8000-000000000620"
 PROJECT_ID="00000000-0000-4000-8000-000000000613"
