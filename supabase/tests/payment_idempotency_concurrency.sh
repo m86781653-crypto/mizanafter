@@ -47,6 +47,7 @@ SQL
   rm -f "$LOG_A" "$LOG_B"
 }
 trap cleanup EXIT
+cleanup
 
 # Isolated local-CI fixture only. The delay trigger makes independent sessions
 # overlap after both have passed the RPC's initial idempotency-key lookup.
