@@ -123,6 +123,40 @@ The configured model ID `gemini-3.8-flash` is listed as a stable model in the of
 
 No PR above is merged by this work. No production deployment has been performed. Failures from other Vercel project/team contexts are not release evidence for the approved project `mizanafterv1`.
 
+## Production backup, restore, and rollback runbook gate
+
+**Status: documented plan only; no rehearsal completed.** The current tool session has no authorized isolated Supabase branch/restore environment, and the earlier branch-creation attempt required cost confirmation. Production backup state, PITR retention, and restore success have not been independently verified.
+
+### Before a change window
+
+1. Obtain explicit written approval for the exact production operation, target project, approved deployment target, maintenance window, and rollback authority. Approval to develop/test code is not approval to modify production.
+2. Have the project owner/platform operator verify the current backup/PITR configuration, retention window, latest successful backup timestamp, and provider-supported restore procedure in the Supabase dashboard. Record evidence without copying credentials or secret values.
+3. Produce a protected pre-change logical backup of schema, functions, policies, grants, extension metadata, and required data. Record the backup artifact identifier, size, checksum, timestamp, tool version, database/PostgreSQL/PostGIS versions, and storage location. Keep it outside the production project with restricted access.
+4. Capture read-only baselines for migration history, extension ownership/schema/version, all PostGIS dependencies, function signatures and ACLs, RLS/policies, constraints, indexes, project/tenant status, operational roles, row counts for affected tables, Edge Function versions/configuration, and the approved Vercel deployed commit.
+5. Do not proceed if the backup is incomplete, cannot be independently read, or has not been restored successfully into an isolated non-production environment.
+
+### Isolated rehearsal
+
+1. Restore the backup into a separate non-production project or approved isolated branch with compatible Postgres/PostGIS versions; never use production credentials or service-role secrets in the test environment.
+2. Apply only the provider-confirmed PostGIS operation and the reconciled forward migrations. Do not replay historical migrations or edit migration history to make the ledger appear aligned.
+3. Verify the extension owner/schema/version, all `st_estimatedextent` overload ACLs, `spatial_ref_sys` exposure, geometry/geography types, operators, casts, indexes, triggers, views, and every application function referencing PostGIS. Check all `search_path='' ` functions for explicit schema qualification after any extension schema change.
+4. Run the full database contract suite, the no-service-role contract, authorization and archived-tenant tests, meter-reading/OCR flows, production-cycle flows, billing/payment idempotency tests, reporting boundary tests, maintenance/interruption flows, and Copilot authorization/data-completeness tests.
+5. Restore a second copy from the same backup and prove the recovery procedure independently. A successful SQL migration or a green CI run alone does not count as a restore rehearsal.
+
+### Production execution gate
+
+1. Require an approved runbook signed off by the project owner and the responsible database/platform operator, including exact SQL/provider actions, expected catalog changes, duration, impact, rollback trigger, and post-change verification queries.
+2. Confirm the restore point and backup artifacts are still available immediately before the window. Establish a controlled write freeze or documented write-reconciliation procedure so writes after the recovery point are not silently lost.
+3. Execute only the approved sequence, with the provider performing operations that require `supabase_admin` ownership. Do not grant role membership, bypass ownership checks, or attempt ineffective client-role `REVOKE` operations.
+4. Stop immediately on any unexpected schema/object count, ACL, function resolution, API response, data-integrity, or application-health difference. Do not continue to the next step by assumption.
+
+### Rollback criteria and recovery
+
+- Roll back/stop if any expected ACL remains open, a required spatial symbol no longer resolves, a function signature or authorization check changes unexpectedly, a data invariant fails, the application build/acceptance suite fails, or the approved health checks regress.
+- Use only the rehearsed recovery mechanism. If restoring in place would discard writes made after the recovery point, stop and use the pre-approved write-freeze/reconciliation plan; do not restore blindly.
+- Re-run the same catalog, row-count, business-invariant, API, and end-to-end checks after recovery. Capture the final database and deployment identifiers and reconcile any writes made during the change window.
+- If the restore or rollback path has not been demonstrated successfully in isolation, the production operation remains prohibited.
+
 ## Required gates before client handover
 
 1. Complete the migration SQL-body/effect matrix for all repository files and live records; resolve both confirmed effect mismatches and all unexplained security-sensitive differences.
