@@ -48,6 +48,7 @@ The live-history scan found these 11 duplicate normalized-name groups; the versi
 1. `private.mizan_can_access_project(uuid)` currently allows the direct tenant branch when the project tenant equals the user's tenant, but does not require the project status or that tenant status to be active in that branch. The sub-tenant/parent branch does check active tenant status.
 2. `public.invoices` has both `invoices_customer_id_fkey ON DELETE CASCADE` and `fk_invoices_project_customer ON DELETE NO ACTION`. The legacy cascade remains present and can undermine preservation of customer financial history if that FK path is exercised.
 3. The live migration history does not establish that the repository fixes for the above effects were applied. Do not apply either migration until the full body/effect matrix, clean-chain result, backup/restore rehearsal, and rollback procedure are approved.
+4. PR #110 currently includes multiple SQL files timestamped earlier than the latest live migration version `20261021130304`. Their clean-chain tests pass, but that does not establish safe production ordering against the divergent live history. Do not run production `db push` or apply these files until each missing/duplicate migration's body and effect are reconciled and the intended forward-only migration plan is proven.
 
 ## PostGIS privilege evidence
 
