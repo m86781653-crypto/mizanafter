@@ -154,6 +154,9 @@ select (public.mizan_record_payment('${invoice_id}',10,'cash','IDEMP-CONC-REF-00
 SQL
 }
 
+# Mark both RPC sessions so the observer can distinguish them from its own
+# polling connection in pg_stat_activity.
+export PGAPPNAME=mizan-payment-idempotency-race
 set +e
 run_payment "$INVOICE_A" "$KEY" "$LOG_A" &
 PID_A=$!
