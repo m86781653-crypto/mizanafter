@@ -69,7 +69,22 @@ jobs:
           if (!edge.includes("mizan_log_ai_interaction")) {
             throw new Error('mizan-copilot must use the governed AI audit path');
           }
-          console.log('Copilot single-authority contract: PASS');
+          if (!edge.includes('profileError') || !edge.includes('projectError')) {
+            throw new Error('Copilot must fail closed when actor/project authorization lookups fail');
+          }
+          if (edge.includes(".limit(1000)")) {
+            throw new Error('Copilot KPIs must not be calculated from a truncated reading sample');
+          }
+          if (!edge.includes("gte('reading_date', periodStart).lt('reading_date', periodEndExclusive)")) {
+            throw new Error('Copilot reading metrics must use the governed selected reporting period');
+          }
+          if (!edge.includes('customers.error || meters.error || faults.error || interruptions.error || ocrReadings.error || anomalies.error || lowConfidence.error || wells.error || operational.error')) {
+            throw new Error('Copilot must not return partial metrics when any authoritative data query fails');
+          }
+          if (!edge.includes('open_faults: faults.count || 0') || !edge.includes('open_interruptions: interruptions.count || 0')) {
+            throw new Error('Copilot open-fault and interruption KPIs must use exact filtered counts, not capped sample lengths');
+          }
+          console.log('Copilot single-authority and completeness contract: PASS');
           NODE
       - name: Verify UI source-of-truth contracts
         run: |
