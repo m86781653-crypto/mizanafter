@@ -1,95 +1,87 @@
--- READ-ONLY VERIFICATION: PostGIS client privilege boundary.
--- Run after an authorized administrator executes POSTGIS_PRIVILEGE_REMEDIATION.sql.
--- This file performs no GRANT, REVOKE, ALTER, CREATE, or DROP operations.
--- Expected: every boolean column below is false; the DO block raises if any unsafe
--- browser/PUBLIC access remains. It does not substitute for the migration/CI contract.
+-- READ-ONLY POSTGIS RELOCATION VERIFICATION.
+-- This verifies schema placement after the Supabase Support-operated relocation.
+-- It intentionally does NOT require ACLs on extension objects to be revoked:
+-- Supabase's supported fix is to move PostGIS out of the Data API-exposed public
+-- schema. Grants may remain on objects in extensions and must not be mistaken
+-- for API exposure when extensions is not exposed.
+-- Run only after Support confirms the relocation is complete.
+-- API schema exposure must also be verified in project configuration and with
+-- an API-level negative test; SQL catalog checks alone cannot prove that setting.
 
 SELECT
-  p.oid::regprocedure::text AS function_name,
-  pg_get_userbyid(p.proowner) AS owner,
-  has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_can_execute,
-  has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_can_execute,
-  EXISTS (
-    SELECT 1
-    FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-    WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'
-  ) AS public_can_execute
-FROM pg_proc p
-JOIN pg_namespace n ON n.oid = p.pronamespace
-WHERE n.nspname = 'public'
-  AND p.proname = 'st_estimatedextent'
-  AND p.oid IN (
-    'public.st_estimatedextent(text,text)'::regprocedure,
-    'public.st_estimatedextent(text,text,text)'::regprocedure,
-    'public.st_estimatedextent(text,text,text,boolean)'::regprocedure
-  )
-ORDER BY p.oid::regprocedure::text;
+  e.extname,
+  e.extversion,
+  n.nspname AS installed_schema,
+  e.extrelocatable,
+  pg_get_userbyid(e.extowner) AS extension_owner
+FROM pg_extension e
+JOIN pg_namespace n ON n.oid = e.extnamespace
+WHERE e.extname = 'postgis';
 
 SELECT
-  c.oid::regclass::text AS object_name,
-  pg_get_userbyid(c.relowner) AS owner,
-  has_table_privilege('anon', c.oid, 'SELECT') AS anon_can_select,
-  has_table_privilege('authenticated', c.oid, 'SELECT') AS authenticated_can_select,
-  EXISTS (
-    SELECT 1
-    FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
-    WHERE a.grantee = 0 AND a.privilege_type = 'SELECT'
-  ) AS public_can_select
-FROM pg_class c
-WHERE c.oid = 'public.spatial_ref_sys'::regclass;
+  table_schema,
+  table_name,
+  column_name,
+  udt_schema,
+  udt_name
+FROM information_schema.columns
+WHERE udt_name IN ('geometry', 'geography')
+ORDER BY table_schema, table_name, column_name;
+
+SELECT
+  to_regclass('extensions.spatial_ref_sys') IS NOT NULL AS extensions_spatial_ref_sys_exists,
+  to_regclass('public.spatial_ref_sys') IS NOT NULL AS public_spatial_ref_sys_exists,
+  to_regprocedure('extensions.st_estimatedextent(text,text)') IS NOT NULL AS extensions_two_arg_overload_exists,
+  to_regprocedure('extensions.st_estimatedextent(text,text,text)') IS NOT NULL AS extensions_three_arg_overload_exists,
+  to_regprocedure('extensions.st_estimatedextent(text,text,text,boolean)') IS NOT NULL AS extensions_four_arg_overload_exists,
+  to_regprocedure('public.st_estimatedextent(text,text)') IS NOT NULL AS public_two_arg_overload_exists,
+  to_regprocedure('public.st_estimatedextent(text,text,text)') IS NOT NULL AS public_three_arg_overload_exists,
+  to_regprocedure('public.st_estimatedextent(text,text,text,boolean)') IS NOT NULL AS public_four_arg_overload_exists;
 
 DO $verify$
+DECLARE
+  v_schema text;
+  v_public_spatial_columns integer;
+  v_public_estimatedextent integer;
 BEGIN
-  IF has_table_privilege('anon', 'public.spatial_ref_sys', 'SELECT')
-     OR has_table_privilege('authenticated', 'public.spatial_ref_sys', 'SELECT')
-     OR EXISTS (
-       SELECT 1
-       FROM pg_class c
-       CROSS JOIN LATERAL aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
-       WHERE c.oid = 'public.spatial_ref_sys'::regclass
-         AND a.grantee = 0 AND a.privilege_type = 'SELECT'
-     )
-  THEN
-    RAISE EXCEPTION 'POSTGIS_ACL_VERIFICATION_FAILED: browser/PUBLIC SELECT remains on public.spatial_ref_sys';
+  SELECT n.nspname INTO v_schema
+  FROM pg_extension e
+  JOIN pg_namespace n ON n.oid = e.extnamespace
+  WHERE e.extname = 'postgis';
+
+  IF v_schema IS DISTINCT FROM 'extensions' THEN
+    RAISE EXCEPTION 'POSTGIS_SCHEMA_VERIFICATION_FAILED: expected extensions, got %', v_schema;
   END IF;
 
-  IF has_function_privilege('anon', 'public.st_estimatedextent(text,text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.st_estimatedextent(text,text)', 'EXECUTE')
-     OR EXISTS (
-       SELECT 1
-       FROM pg_proc p
-       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-       WHERE p.oid = 'public.st_estimatedextent(text,text)'::regprocedure
-         AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
-     )
-  THEN
-    RAISE EXCEPTION 'POSTGIS_ACL_VERIFICATION_FAILED: browser/PUBLIC EXECUTE remains on st_estimatedextent(text,text)';
+  IF to_regclass('extensions.spatial_ref_sys') IS NULL
+     OR to_regclass('public.spatial_ref_sys') IS NOT NULL THEN
+    RAISE EXCEPTION 'POSTGIS_SCHEMA_VERIFICATION_FAILED: spatial_ref_sys is not isolated in extensions';
   END IF;
 
-  IF has_function_privilege('anon', 'public.st_estimatedextent(text,text,text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.st_estimatedextent(text,text,text)', 'EXECUTE')
-     OR EXISTS (
-       SELECT 1
-       FROM pg_proc p
-       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-       WHERE p.oid = 'public.st_estimatedextent(text,text,text)'::regprocedure
-         AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
-     )
-  THEN
-    RAISE EXCEPTION 'POSTGIS_ACL_VERIFICATION_FAILED: browser/PUBLIC EXECUTE remains on st_estimatedextent(text,text,text)';
+  SELECT count(*) INTO v_public_spatial_columns
+  FROM information_schema.columns
+  WHERE udt_name IN ('geometry', 'geography')
+    AND udt_schema = 'public';
+
+  IF v_public_spatial_columns <> 0 THEN
+    RAISE EXCEPTION 'POSTGIS_SCHEMA_VERIFICATION_FAILED: % columns still resolve geometry/geography from public', v_public_spatial_columns;
   END IF;
 
-  IF has_function_privilege('anon', 'public.st_estimatedextent(text,text,text,boolean)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.st_estimatedextent(text,text,text,boolean)', 'EXECUTE')
-     OR EXISTS (
-       SELECT 1
-       FROM pg_proc p
-       CROSS JOIN LATERAL aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-       WHERE p.oid = 'public.st_estimatedextent(text,text,text,boolean)'::regprocedure
-         AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
-     )
-  THEN
-    RAISE EXCEPTION 'POSTGIS_ACL_VERIFICATION_FAILED: browser/PUBLIC EXECUTE remains on st_estimatedextent(text,text,text,boolean)';
+  SELECT count(*) INTO v_public_estimatedextent
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.proname = 'st_estimatedextent';
+
+  IF v_public_estimatedextent <> 0 THEN
+    RAISE EXCEPTION 'POSTGIS_SCHEMA_VERIFICATION_FAILED: % st_estimatedextent overloads remain in public', v_public_estimatedextent;
   END IF;
 END
 $verify$;
+
+-- REQUIRED OUT-OF-BAND ACCEPTANCE:
+-- 1. Confirm "extensions" is not included in the Data API exposed-schema list.
+-- 2. Through the supported API endpoint, confirm clients cannot resolve
+--    extensions.spatial_ref_sys or call extensions.st_estimatedextent.
+-- 3. Run the approved MIZAN end-to-end spatial/operational smoke tests.
+-- 4. Capture the before/after catalogs and the support operation reference.
