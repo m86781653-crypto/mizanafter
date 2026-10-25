@@ -1,16 +1,17 @@
 # PostGIS schema migration dependency inventory
 
-**Evidence date:** 2026-10-24  
+**Evidence date:** 2026-10-25  
 **Project:** `dofteozulbjwnzofcfmo`  
 **Method:** read-only catalog queries; no production writes.
 
 ## Confirmed live extension state
 
 - PostGIS `3.3.7` is installed in `public`, owned by `supabase_admin`.
-- Extension dependency membership query returned **876 objects** belonging to PostGIS. This is an extension object inventory signal, not a count of application dependencies.
+- Extension dependency membership query returned **876 objects** belonging to PostGIS. This is an extension object inventory signal, not a count of application dependencies. A fresh breakdown returned 744 functions, 24 types, 3 relations, 26 casts, 51 operators, 14 operator classes, and 14 operator families, all extension members in `public` for the functions/types/relations; the membership count is not a full application dependency inventory.
 - The SQL session is `postgres`, not a superuser and not a member of `supabase_admin`.
 - Direct ACL expansion confirms the EXECUTE grants on all three `public.st_estimatedextent` overloads were granted by `supabase_admin`; the ACLs include PUBLIC, `anon`, `authenticated`, `service_role`, `postgres`, and the owner. `postgres` cannot revoke the owner-granted ACLs.
 - Direct ACL expansion confirms SELECT on `public.spatial_ref_sys` was granted by `supabase_admin` to PUBLIC, `anon`, `authenticated`, `service_role`, and `postgres`; `postgres` cannot revoke the owner-granted ACLs.
+- Fresh `pg_default_acl` inspection found a separate future-object issue: `supabase_admin` defaults in `public` grant all table privileges (`arwdDxtm`), sequence privileges (`rwU`), and function EXECUTE (`X`) to `anon`, `authenticated`, `service_role`, and `postgres`. The `postgres` creator defaults differ: future tables grant `MAINTAIN` (`m`) to the three API roles, while its future sequence/function defaults are restricted to `postgres`. No default-ACL changes were made.
 - Live catalog shows `public.geometry_columns` and `public.geography_columns` views, plus `public.geometry_dump` and `public.valid_detail` composite types, all owned by `supabase_admin`.
 
 ## Confirmed live geometry/geography columns
