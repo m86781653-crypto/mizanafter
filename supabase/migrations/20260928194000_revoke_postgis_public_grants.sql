@@ -1,9 +1,12 @@
-revoke all on table public.spatial_ref_sys from public, anon, authenticated;
-do $$
-declare r record;
-begin
-  for r in select p.oid::regprocedure as f
-  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-  where n.nspname='public' and p.proname='st_estimatedextent'
-  loop execute format('revoke all on function %s from public, anon, authenticated', r.f); end loop;
-end $$;
+DO $$
+DECLARE postgis_schema name; r record;
+BEGIN
+  SELECT n.nspname INTO postgis_schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='postgis';
+  IF postgis_schema IS NULL THEN RAISE EXCEPTION 'PostGIS extension is not installed'; END IF;
+  IF postgis_schema = 'public' THEN
+    REVOKE ALL ON TABLE public.spatial_ref_sys FROM PUBLIC, anon, authenticated;
+    FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+             WHERE n.nspname='public' AND p.proname='st_estimatedextent'
+    LOOP EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.f); END LOOP;
+  END IF;
+END $$;

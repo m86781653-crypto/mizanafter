@@ -71,6 +71,7 @@ jobs:
           done
 
       - name: Start local Supabase
+        id: local_supabase
         run: supabase db start
 
       - name: Run authorization security contract
@@ -133,6 +134,9 @@ jobs:
       - name: Run water production measurement contract
         run: supabase test db supabase/tests/029_water_production_measurement_contract.test.sql
 
+      - name: Run production reading OCR metadata contract
+        run: supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
+
       - name: Run no service-role application contract
         run: supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
 
@@ -173,6 +177,22 @@ jobs:
       - name: Run governed payment recording lock contract
         run: supabase test db supabase/tests/044_payment_recording_lock_contract.test.sql
 
+      - name: Run payment idempotency payload scope contract
+        run: supabase test db supabase/tests/059_payment_idempotency_payload_scope.test.sql
+
+      - name: Run payment idempotency independent-session race contract
+        shell: bash
+        env:
+          MIZAN_ALLOW_LOCAL_TEST_DB: "1"
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          if [[ -z "${DB_URL:-}" ]]; then
+            echo "Supabase local DB_URL was not provided by supabase status." >&2
+            exit 1
+          fi
+          bash supabase/tests/payment_idempotency_concurrency.sh "$DB_URL"
+
       - name: Run customer history deletion contract
         run: supabase test db supabase/tests/047_customer_history_delete_contract.test.sql
 
@@ -181,6 +201,27 @@ jobs:
 
       - name: Run project lifecycle access behavior
         run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
+      - name: Run idempotent MRX retry state-order contract
+        run: supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
+      - name: Run MRX retry-after-deactivation behavior test
+        run: supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
+      - name: Run meter business-date contract
+        run: supabase test db supabase/tests/051_meter_business_date_contract.test.sql
+      - name: Run audit event identifier contract
+        run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
+      - name: Run governed manual meter exception behavior test
+        run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
+      - name: Run tenant timezone consistency contract
+        run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
+      - name: Run PostGIS API surface contract
+        run: supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
+      - name: Run profile role provisioning alignment contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
+
+      - name: Run operations maintenance profile role contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
 
       - name: Stop local Supabase
         if: always()

@@ -14,9 +14,9 @@ select is(
 );
 
 select is(
-  (select count(*)::integer from pg_extension e join pg_namespace n on n.oid=e.extnamespace where e.extname='postgis' and n.nspname='public'),
+  (select count(*)::integer from pg_extension e join pg_namespace n on n.oid=e.extnamespace where e.extname='postgis' and n.nspname='extensions'),
   1,
-  'PostGIS relocation remains explicit and separately governed'
+  'PostGIS is installed in the non-exposed extensions schema'
 );
 
 select * from finish();

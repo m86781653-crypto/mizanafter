@@ -144,9 +144,8 @@ revoke insert, update, delete
 on table public.tenants
 from anon, authenticated;
 
--- Public catalog PostGIS object is never an application data surface.
-revoke all on table public.spatial_ref_sys from anon, authenticated;
-
+-- PostGIS catalog grants are handled by the dedicated PostGIS migrations.
+-- Keep this write-boundary migration independent of extension-owned objects.
 revoke all on function private.mizan_can_write_project(uuid,text,text)
 from public, anon, authenticated;
 grant execute on function private.mizan_can_write_project(uuid,text,text)

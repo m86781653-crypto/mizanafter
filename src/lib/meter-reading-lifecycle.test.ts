@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { classifyVerificationError, verificationFailureMessage } from "./meter-reading-lifecycle";
 
 async function readPageSource() {
@@ -9,6 +9,138 @@ async function readOfflineDbSource() {
   return Bun.file(new URL("./mirrorOfflineDb.ts", import.meta.url)).text();
 }
 
+async function readSyncSource() {
+  return Bun.file(new URL("./mirrorSync.ts", import.meta.url)).text();
+}
+
+
+type FakeQueueItem = {
+  clientId: string;
+  status: string;
+  attempts: number;
+  createdAt: string;
+  lastAttemptAt?: string;
+  [key: string]: unknown;
+};
+
+const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+afterEach(() => {
+  if (originalNavigatorDescriptor) Object.defineProperty(globalThis, "navigator", originalNavigatorDescriptor);
+  else Reflect.deleteProperty(globalThis, "navigator");
+});
+
+const fakeSyncState: {
+  queue: FakeQueueItem[];
+  blobs: Map<string, Blob>;
+  uploadedPaths: Set<string>;
+  serverRows: Map<string, { id: string; client_capture_id: string }>;
+  rpcCalls: string[];
+  uploadResponseLost: boolean;
+  rpcResponseLost: boolean;
+  loseUploadResponse: boolean;
+  loseRpcResponse: boolean;
+  rejectRpcDefinitively: boolean;
+} = {
+  queue: [],
+  blobs: new Map(),
+  uploadedPaths: new Set(),
+  serverRows: new Map(),
+  rpcCalls: [],
+  uploadResponseLost: false,
+  rpcResponseLost: false,
+  loseUploadResponse: false,
+  loseRpcResponse: false,
+  rejectRpcDefinitively: false,
+};
+
+mock.module("./mirrorOfflineDb", () => ({
+  idbDelete: async (_store: string, key: string) => { fakeSyncState.blobs.delete(key); },
+  idbGet: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
+  idbGetStrict: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
+  idbGetAll: async (_store: string) => fakeSyncState.queue.map((item) => ({ ...item })),
+  idbPut: async (_store: string, item: FakeQueueItem) => {
+    const index = fakeSyncState.queue.findIndex((queued) => queued.clientId === item.clientId);
+    if (index < 0) fakeSyncState.queue.push({ ...item });
+    else fakeSyncState.queue[index] = { ...item };
+  },
+  idbPutQueueWithPhoto: async (item: FakeQueueItem, photo: Blob) => {
+    fakeSyncState.queue.push({ ...item });
+    fakeSyncState.blobs.set(item.clientId, photo);
+  },
+  requestPersistentStorage: async () => true,
+  STORE_BLOBS: "blobs",
+  STORE_QUEUE: "queue",
+}));
+
+mock.module("@/lib/supabase", () => ({
+  supabase: {
+    storage: {
+      from: () => ({
+        upload: async (path: string) => {
+          if (fakeSyncState.uploadedPaths.has(path)) return { error: { message: "The resource already exists", statusCode: "409" } };
+          fakeSyncState.uploadedPaths.add(path);
+          if (fakeSyncState.loseUploadResponse && !fakeSyncState.uploadResponseLost) {
+            fakeSyncState.uploadResponseLost = true;
+            return { error: { message: "Network timeout" } };
+          }
+          return { error: null };
+        },
+      }),
+    },
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      const captureId = String(args.p_client_capture_id);
+      fakeSyncState.rpcCalls.push(captureId);
+      if (fakeSyncState.rejectRpcDefinitively) return { data: null, error: { message: "METER_NOT_ACTIVE" } };
+      const existing = fakeSyncState.serverRows.get(captureId);
+      if (existing) return { data: existing, error: null };
+      const row = { id: `server-row-${fakeSyncState.serverRows.size + 1}`, client_capture_id: captureId };
+      fakeSyncState.serverRows.set(captureId, row);
+      if (fakeSyncState.loseRpcResponse && !fakeSyncState.rpcResponseLost) {
+        fakeSyncState.rpcResponseLost = true;
+        return { data: null, error: { message: "request timed out" } };
+      }
+      return { data: row, error: null };
+    },
+  },
+}));
+
+const syncModulePromise = import("./mirrorSync");
+
+function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-rejection") {
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
+  const clientId = "stable-capture-id";
+  fakeSyncState.queue = [{
+    clientId,
+    customerId: "customer-1",
+    meterId: "meter-1",
+    meterNumber: "M-1",
+    meterSerialNumber: "SERIAL-1",
+    projectId: "project-1",
+    current: 123,
+    readingDate: "2026-10-18T10:00:00.000Z",
+    readingSource: "OCR",
+    aiExtractedValue: 123,
+    aiConfidence: 95,
+    aiModel: "test-model",
+    detectedMeterSerialNumber: "SERIAL-1",
+    hasPhoto: true,
+    photoType: "image/jpeg",
+    status: "pending",
+    attempts: 0,
+    createdAt: "2026-10-18T10:00:00.000Z",
+  }];
+  fakeSyncState.blobs = new Map([[clientId, new Blob(["meter evidence"], { type: "image/jpeg" })]]);
+  fakeSyncState.uploadedPaths = new Set();
+  fakeSyncState.serverRows = new Map();
+  fakeSyncState.rpcCalls = [];
+  fakeSyncState.uploadResponseLost = false;
+  fakeSyncState.rpcResponseLost = false;
+  fakeSyncState.loseUploadResponse = mode === "upload-timeout";
+  fakeSyncState.loseRpcResponse = mode === "rpc-timeout";
+  fakeSyncState.rejectRpcDefinitively = mode === "definitive-rejection";
+}
+
 function section(source: string, startMarker: string, endMarker: string) {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
@@ -17,6 +149,67 @@ function section(source: string, startMarker: string, endMarker: string) {
 }
 
 describe("meter reading lifecycle contracts", () => {
+  test("commit followed by RPC timeout retries the same capture without deleting evidence early", async () => {
+    resetFakeSync("rpc-timeout");
+    const { syncPendingReadings } = await syncModulePromise;
+    const first = await syncPendingReadings(true);
+    expect(first.failed).toBe(1);
+    expect(fakeSyncState.queue[0]?.status).toBe("failed");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+
+    const second = await syncPendingReadings(true);
+    expect(second.synced).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id", "stable-capture-id"]);
+    expect(fakeSyncState.uploadedPaths.size).toBe(1);
+    expect(fakeSyncState.queue[0]?.status).toBe("synced");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
+  test("definitive business rejection retains local evidence for controlled recovery", async () => {
+    resetFakeSync("definitive-rejection");
+    const { syncPendingReadings } = await syncModulePromise;
+    const first = await syncPendingReadings(true);
+    expect(first.failed).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(0);
+    expect(fakeSyncState.queue[0]?.status).toBe("failed");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+
+    fakeSyncState.rejectRpcDefinitively = false;
+    const second = await syncPendingReadings(true);
+    expect(second.synced).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id", "stable-capture-id"]);
+    expect(fakeSyncState.queue[0]?.status).toBe("synced");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
+  test("lost upload response retries the same object path before recording once", async () => {
+    resetFakeSync("upload-timeout");
+    const { syncPendingReadings } = await syncModulePromise;
+    const first = await syncPendingReadings(true);
+    expect(first.failed).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual([]);
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+
+    const second = await syncPendingReadings(true);
+    expect(second.synced).toBe(1);
+    expect(fakeSyncState.uploadedPaths.size).toBe(1);
+    expect(fakeSyncState.serverRows.size).toBe(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
+    expect(fakeSyncState.queue[0]?.status).toBe("synced");
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
+  test("IndexedDB writes resolve only after the transaction commits", async () => {
+    const source = await readOfflineDbSource();
+    const implementation = section(source, "function tx<T>", "export async function idbGet<T>");
+    expect(implementation).toContain("transaction.oncomplete=()=>");
+    expect(implementation).toContain("resolve(result)");
+    expect(implementation).not.toContain("request.onsuccess=()=>resolve(request.result)");
+  });
+
   test("IndexedDB queue read errors are not converted into an empty queue", async () => {
     const source = await readOfflineDbSource();
     const implementation = section(source, "export async function idbGetAll", "/** الكتابة الحرجة");
@@ -35,6 +228,15 @@ describe("meter reading lifecycle contracts", () => {
   test("readings page releases the meter sync scheduler on unmount", async () => {
     const source = await readPageSource();
     expect(source).toContain("useEffect(() => {\n    return startMeterReadingSync();\n  }, []);");
+  });
+
+  test("network reconnection retries immediately while focus and interval retries respect backoff", async () => {
+    const source = await Bun.file(new URL("./mirrorSync.ts", import.meta.url)).text();
+    expect(source).toContain("const retryOnReconnect = () => retry(true);");
+    expect(source).toContain("const retryWithBackoff = () => retry();");
+    expect(source).toContain('window.addEventListener("online", retryOnReconnect);');
+    expect(source).toContain('window.addEventListener("focus", retryWithBackoff);');
+    expect(source).toContain("window.setInterval(retryWithBackoff, 60_000);");
   });
 
   test("identity mismatch has an explicit Arabic user-facing message", () => {
@@ -74,21 +276,52 @@ describe("meter reading lifecycle contracts", () => {
     const save = section(source, "const save = async", "const reviewReading = async");
     expect(save).toContain("if (!navigator.onLine)");
     expect(save).toContain("await addPendingReading({");
-    expect(save).toContain("readingSource: 'OCR'");
-    expect(save).toContain("detectedMeterSerialNumber: form.detected_meter_serial");
+    expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
+    expect(save).toContain("detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial");
     expect(save).toContain("}, capturedPhoto.file)");
   });
 
-  test("online save uploads evidence and sends the capture id to the governed RPC", async () => {
+  test("OCR failure preserves the captured photo and offers a permission-gated manual fallback", async () => {
+    const source = await readPageSource();
+    const capture = section(source, "const handleCapture = async", "const save = async");
+    const save = section(source, "const save = async", "const reviewReading = async");
+    expect(capture).toContain("setCapturedPhoto({ file, previewUrl })");
+    expect(capture).toContain("setOcrFailed(true)");
+    expect(source).toContain("ocrFailed && capturedPhoto && !manualEntry");
+    expect(source).toContain("الانتقال إلى الإدخال اليدوي الاستثنائي");
+    expect(source).toContain("يتحقق الخادم من الصلاحية قبل التسجيل");
+    expect(save).toContain("if (manualEntry)");
+    expect(save).toContain("الإدخال اليدوي الاستثنائي يتطلب توثيق سبب الإدخال");
+    expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
+    expect(save).toContain("notes: form.notes || null");
+    expect(save).toContain("}, capturedPhoto.file)");
+    expect(save).toContain("if (value < selectedMeter.last_reading)");
+  });
+
+  test("online and offline captures persist one local queue item before any network sync", async () => {
     const source = await readPageSource();
     const save = section(source, "const save = async", "const reviewReading = async");
-    const upload = save.indexOf("supabase.storage.from('meter-readings').upload");
-    const rpc = save.indexOf("supabase.rpc('mrx_capture_meter_reading'");
-    expect(upload).toBeGreaterThanOrEqual(0);
-    expect(rpc).toBeGreaterThan(upload);
-    expect(save).toContain("p_image_url: imagePath");
-    expect(save).toContain("p_client_capture_id: clientCaptureId");
-    expect(save).toContain("await supabase.storage.from('meter-readings').remove([imagePath])");
+    const persist = save.indexOf("await addPendingReading({");
+    const sync = save.indexOf("await syncPendingReadings(true)");
+    expect(persist).toBeGreaterThanOrEqual(0);
+    expect(sync).toBeGreaterThan(persist);
+    expect(save).toContain("const queued = await addPendingReading({");
+    expect(save).toContain("if (!navigator.onLine)");
+    expect(save).toContain("find((item) => item.clientId === queued.clientId)");
+    expect(save).not.toContain("supabase.rpc('mrx_capture_meter_reading'");
+    expect(save).not.toContain("supabase.storage.from('meter-readings').upload");
+    expect(save).not.toContain("supabase.storage.from('meter-readings').remove");
+  });
+
+  test("retry reuses the durable queue id for evidence path and governed capture RPC", async () => {
+    const source = await readSyncSource();
+    const upload = section(source, "async function uploadEvidence", "async function syncOne");
+    const syncOne = section(source, "async function syncOne", "export async function syncPendingReadings");
+    expect(upload).toContain("${item.clientId}");
+    expect(upload).toContain('(error as { statusCode?: unknown }).statusCode === "409"');
+    expect(syncOne).toContain("p_client_capture_id: item.clientId");
+    expect(syncOne).toContain("p_image_url: imagePath");
+    expect(syncOne).not.toContain("supabase.storage.from('meter-readings').remove");
   });
 
   test("server and timeout errors are classified separately", () => {

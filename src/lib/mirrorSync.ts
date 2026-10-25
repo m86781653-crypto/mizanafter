@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
-import { idbDelete, idbGet, idbGetAll, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
+import { idbDelete, idbGetAll, idbGetStrict, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
 
-export type QueueStatus = "pending" | "syncing" | "synced" | "failed";
+export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "conflict";
 
 export interface PendingReading {
   clientId: string;
@@ -27,6 +27,7 @@ export interface PendingReading {
   attempts: number;
   createdAt: string;
   lastError?: string;
+  conflictReason?: "READING_DECREASE_REQUIRES_EXCEPTION";
   lastAttemptAt?: string;
   syncedAt?: string;
 }
@@ -36,6 +37,15 @@ let syncing = false;
 
 function notify() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENT));
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return String(error);
 }
 
 function validImage(blob: Blob) {
@@ -79,13 +89,22 @@ async function uploadEvidence(item: PendingReading, blob: Blob) {
     contentType: blob.type || "image/jpeg",
     upsert: false,
   });
-  if (error && !error.message.toLowerCase().includes("already exists")) throw error;
+  // Supabase Storage JS 2.12.1 exposes the response body's statusCode on
+  // StorageApiError. Only its explicit 409 conflict is safe to treat as an
+  // already-uploaded object after an ambiguous upload response; message text
+  // alone is not a reliable success signal.
+  const isExistingObjectConflict =
+    typeof error === "object" &&
+    error !== null &&
+    "statusCode" in error &&
+    (error as { statusCode?: unknown }).statusCode === "409";
+  if (error && !isExistingObjectConflict) throw error;
   return path;
 }
 
 async function syncOne(item: PendingReading) {
   let imagePath: string | null = null;
-  const blob = item.hasPhoto ? await idbGet<Blob>(STORE_BLOBS, item.clientId) : null;
+  const blob = item.hasPhoto ? await idbGetStrict<Blob>(STORE_BLOBS, item.clientId) : null;
   if (item.readingSource === "OCR" && !blob) throw new Error("صورة القراءة غير موجودة محلياً");
   if (blob) imagePath = await uploadEvidence(item, blob);
 
@@ -124,7 +143,9 @@ export async function syncPendingReadings(force = false) {
   let synced = 0, failed = 0;
   try {
     for (const item of await getPendingReadings()) {
-      if (item.status === "synced") continue;
+      // A business conflict is not a transient transport failure. Never resubmit it
+      // automatically; preserve the capture and require an explicit review workflow.
+      if (item.status === "synced" || item.status === "conflict") continue;
       if (!force && item.status === "failed" && item.lastAttemptAt) {
         const wait = Math.min(15 * 60_000, 30_000 * 2 ** Math.min(item.attempts, 5));
         if (Date.now() - Date.parse(item.lastAttemptAt) < wait) continue;
@@ -138,12 +159,17 @@ export async function syncPendingReadings(force = false) {
         if (item.hasPhoto) await idbDelete(STORE_BLOBS, item.clientId);
         synced++;
       } catch (error) {
+        const lastError = errorMessage(error);
+        const conflictReason = lastError.includes("READING_DECREASE_REQUIRES_EXCEPTION")
+          ? "READING_DECREASE_REQUIRES_EXCEPTION" as const
+          : undefined;
         await idbPut(STORE_QUEUE, {
           ...item,
-          status: "failed",
+          status: conflictReason ? "conflict" : "failed",
+          conflictReason,
           attempts: item.attempts + 1,
           lastAttemptAt: new Date().toISOString(),
-          lastError: error instanceof Error ? error.message : String(error),
+          lastError,
         });
         failed++;
       }
@@ -157,14 +183,20 @@ export async function syncPendingReadings(force = false) {
 
 export function startMeterReadingSync() {
   if (typeof window === "undefined") return () => {};
-  const retry = () => { if (navigator.onLine) void syncPendingReadings(true).catch(() => { /* The page subscription re-reads the queue and surfaces storage errors. */ }); };
-  window.addEventListener("online", retry);
-  window.addEventListener("focus", retry);
-  const timer = window.setInterval(retry, 60_000);
-  retry();
+  const retry = (force = false) => {
+    if (navigator.onLine) void syncPendingReadings(force).catch(() => { /* The page subscription re-reads the queue and surfaces storage errors. */ });
+  };
+  // Resume queued work immediately after connectivity returns. Focus and periodic
+  // retries respect the existing backoff to avoid repeatedly hammering a failing API.
+  const retryOnReconnect = () => retry(true);
+  const retryWithBackoff = () => retry();
+  window.addEventListener("online", retryOnReconnect);
+  window.addEventListener("focus", retryWithBackoff);
+  const timer = window.setInterval(retryWithBackoff, 60_000);
+  retryWithBackoff();
   return () => {
-    window.removeEventListener("online", retry);
-    window.removeEventListener("focus", retry);
+    window.removeEventListener("online", retryOnReconnect);
+    window.removeEventListener("focus", retryWithBackoff);
     window.clearInterval(timer);
   };
 }

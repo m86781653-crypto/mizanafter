@@ -1,8 +1,13 @@
--- Lock down PostGIS Data API surface without changing application-facing PostGIS usage.
--- spatial_ref_sys is an extension-owned lookup table; revoke client access rather than enabling RLS.
-revoke all on table public.spatial_ref_sys from anon, authenticated;
-
--- st_estimatedextent is not part of the MIZAN client API.
-revoke execute on function public.st_estimatedextent(text,text) from public, anon, authenticated;
-revoke execute on function public.st_estimatedextent(text,text,text) from public, anon, authenticated;
-revoke execute on function public.st_estimatedextent(text,text,text,boolean) from public, anon, authenticated;
+-- PostGIS in a non-exposed schema is protected by API schema isolation.
+DO $$
+DECLARE postgis_schema name; r record;
+BEGIN
+  SELECT n.nspname INTO postgis_schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='postgis';
+  IF postgis_schema IS NULL THEN RAISE EXCEPTION 'PostGIS extension is not installed'; END IF;
+  IF postgis_schema = 'public' THEN
+    REVOKE ALL ON TABLE public.spatial_ref_sys FROM anon, authenticated;
+    FOR r IN SELECT p.oid::regprocedure AS f FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+             WHERE n.nspname='public' AND p.proname='st_estimatedextent'
+    LOOP EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', r.f); END LOOP;
+  END IF;
+END $$;
