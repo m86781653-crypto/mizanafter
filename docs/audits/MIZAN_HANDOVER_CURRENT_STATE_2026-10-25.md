@@ -165,6 +165,13 @@ These are branch/test results, not production deployment evidence. PR #99 has a 
 - Re-run the same catalog, row-count, business-invariant, API, and end-to-end checks after recovery. Capture the final database and deployment identifiers and reconcile any writes made during the change window.
 - If the restore or rollback path has not been demonstrated successfully in isolation, the production operation remains prohibited.
 
+## Live deployment evidence and limits
+
+- Supabase reports the production Edge Function `mizan-copilot` is ACTIVE at deployed version **7**, with source fingerprint `f9da279be9fbd73f836e489c6f7a3f06b5608f07916dcd723319d3c8b93c7f33`. The retrieved deployed source still contains the old capped 1,000-reading sample, counts capped by 20-row arrays, ignored context-query errors, and unscoped central/local project checks. PR #108 is not deployed to this function.
+- The production Supabase project reports status `ACTIVE_HEALTHY`, database engine PostgreSQL 17.6.1.166. This is platform health metadata, not application acceptance evidence.
+- GitHub's approved Vercel status context for PR #108's branch preview passed on the recorded commit. An attempt to inspect the `mizanafterv1` project directly through the connected Vercel API returned **403 scope authorization denied**. Consequently, the production Vercel deployment's exact commit/runtime has not been verified in this session. Do not treat the preview check as production deployment evidence.
+- No Supabase Edge Function deployment or Vercel production deployment was performed.
+
 ## Required gates before client handover
 
 1. Complete the migration SQL-body/effect matrix for all repository files and live records; resolve both confirmed effect mismatches and all unexplained security-sensitive differences.
