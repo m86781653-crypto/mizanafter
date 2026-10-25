@@ -19,10 +19,12 @@ export default {
     if (typeof project_id !== 'string' || typeof question !== 'string' || !question.trim()) return json({ error: 'project_id و question مطلوبان' }, 400);
     if (question.length > 1500) return json({ error: 'السؤال طويل جداً' }, 400);
 
-    const { data: profile } = await ctx.supabase.from('profiles').select('role,tenant_id,project_id').eq('id', ctx.userClaims.sub).maybeSingle();
+    const { data: profile, error: profileError } = await ctx.supabase.from('profiles').select('role,tenant_id,project_id').eq('id', ctx.userClaims.sub).maybeSingle();
+    if (profileError) return json({ error: 'تعذر التحقق من صلاحيات المستخدم' }, 502);
     if (!profile) return json({ error: 'ملف المستخدم غير موجود' }, 403);
 
-    const { data: project } = await ctx.supabase.from('projects').select('id,name_ar,tenant_id,status,beneficiary_count,operational_capacity').eq('id', project_id).maybeSingle();
+    const { data: project, error: projectError } = await ctx.supabase.from('projects').select('id,name_ar,tenant_id,status,beneficiary_count,operational_capacity').eq('id', project_id).maybeSingle();
+    if (projectError) return json({ error: 'تعذر تحميل المشروع' }, 502);
     if (!project) return json({ error: 'المشروع غير موجود' }, 404);
 
     const local = profile.tenant_id === project.tenant_id && profile.project_id === project_id;
@@ -34,18 +36,23 @@ export default {
     const periodStart = `${year}-01-01`;
     const [y, m, d] = today.split('-').map(Number);
     const periodEndExclusive = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-    const [customers, meters, faults, interruptions, readings, wells, operational] = await Promise.all([
+    const [customers, meters, faults, interruptions, ocrReadings, anomalies, lowConfidence, wells, operational] = await Promise.all([
       ctx.supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', project_id).eq('status', 'active'),
       ctx.supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', project_id).eq('status', 'active'),
-      ctx.supabase.from('faults').select('fault_number,severity,status,fault_type,description').eq('project_id', project_id).not('status', 'in', '(closed,resolved)').limit(20),
-      ctx.supabase.from('service_interruptions').select('interruption_number,severity,status,interruption_type,started_at,affected_subscribers,estimated_water_loss_m3,description').eq('project_id', project_id).not('status', 'in', '(restored,closed)').limit(20),
-      ctx.supabase.from('meter_readings').select('reading_value,consumption,ai_extracted_value,ai_confidence,anomaly_flag,status,reading_date').eq('project_id', project_id).order('reading_date', { ascending: false }).limit(1000),
+      ctx.supabase.from('faults').select('fault_number,severity,status,fault_type,description', { count: 'exact' }).eq('project_id', project_id).not('status', 'in', '(closed,resolved)').limit(20),
+      ctx.supabase.from('service_interruptions').select('interruption_number,severity,status,interruption_type,started_at,affected_subscribers,estimated_water_loss_m3,description', { count: 'exact' }).eq('project_id', project_id).not('status', 'in', '(restored,closed)').limit(20),
+      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStart).lt('reading_date', periodEndExclusive).not('ai_extracted_value', 'is', null),
+      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStart).lt('reading_date', periodEndExclusive).eq('anomaly_flag', true),
+      ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStart).lt('reading_date', periodEndExclusive).not('ai_extracted_value', 'is', null).or('ai_confidence.is.null,ai_confidence.lt.80'),
       ctx.supabase.from('wells').select('code,name_ar,status').eq('project_id', project_id),
       ctx.supabase.rpc('mizan_operational_report', { p_project_id: project_id, p_period_start: periodStart, p_period_end: periodEndExclusive }),
     ]);
 
-    const r = readings.data || [], wd = wells.data || [], report = operational.data || {};
-    if (operational.error) return json({ error: 'تعذر تحميل مؤشرات المشروع التشغيلية' }, 502);
+    if (customers.error || meters.error || faults.error || interruptions.error || ocrReadings.error || anomalies.error || lowConfidence.error || wells.error || operational.error) {
+      return json({ error: 'تعذر تحميل بيانات المشروع كاملة؛ لم تُنشأ إجابة تحليلية جزئية' }, 502);
+    }
+
+    const wd = wells.data || [], report = operational.data || {};
     const production = Number(report.production_m3 || 0);
     const consumption = Number(report.recorded_consumption_m3 || 0);
     const totalBilled = Number(report.invoiced_amount || 0);
@@ -54,10 +61,10 @@ export default {
     const context = {
       period: { start: periodStart, end: today },
       project: { name: project.name_ar, status: project.status, beneficiaries: project.beneficiary_count, operational_capacity: project.operational_capacity },
-      kpis: { customers: customers.count || 0, meters: meters.count || 0, ocr_readings: r.filter((x: any) => x.ai_extracted_value !== null).length, anomalies: r.filter((x: any) => x.anomaly_flag).length, low_confidence: r.filter((x: any) => x.ai_extracted_value !== null && Number(x.ai_confidence || 0) < 80).length, production_m3_period: production, consumption_m3: consumption, total_billed: totalBilled, approved_collected: approvedCollected, outstanding, open_faults: (faults.data || []).length, open_interruptions: (interruptions.data || []).length },
+      kpis: { customers: customers.count || 0, meters: meters.count || 0, ocr_readings: ocrReadings.count || 0, anomalies: anomalies.count || 0, low_confidence: lowConfidence.count || 0, production_m3_period: production, consumption_m3: consumption, total_billed: totalBilled, approved_collected: approvedCollected, outstanding, open_faults: faults.count || 0, open_interruptions: interruptions.count || 0 },
       faults: faults.data || [], interruptions: interruptions.data || [], wells: wd,
     };
-    const prompt = `أنت "مساعد ميزان" لمنصة استدامة خدمات المياه. أجب بالعربية من البيانات المرفقة فقط. لا تخترع رقماً أو اسماً أو سبباً غير موجود. إذا كانت البيانات غير كافية فقل ذلك. لا تنفذ أي تغيير. لا تصف فجوة الإنتاج والاستهلاك بأنها تسرب مؤكد. السؤال: ${question.trim()}\\n\\nبيانات المشروع المصرح بها:\\n${JSON.stringify(context)}`;
+    const prompt = `أنت "مساعد ميزان" لمنصة استدامة خدمات المياه. أجب بالعربية من البيانات المرفقة فقط. لا تخترع رقماً أو اسماً أو سبباً غير موجود. إذا كانت البيانات غير كافية فقل ذلك. لا تنفذ أي تغيير. لا تصف فجوة الإنتاج والاستهلاك بأنها تسرب مؤكد. السؤال: ${question.trim()}\n\nبيانات المشروع المصرح بها:\n${JSON.stringify(context)}`;
 
     const aiResponse = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
       method: 'POST',
