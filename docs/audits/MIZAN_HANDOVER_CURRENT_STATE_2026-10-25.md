@@ -1,0 +1,104 @@
+# MIZAN AI — Current Handover Evidence Snapshot
+
+**Snapshot date:** 2026-10-25  
+**Repository:** `m86781653-crypto/mizanafter`  
+**Production Supabase project:** `dofteozulbjwnzofcfmo`  
+**Approved Vercel project:** `mizanafterv1`  
+**Purpose:** Fresh, read-only release-gate evidence. This record does not authorize merge, migration, production write, or deployment.
+
+## Executive disposition
+
+**Production handover remains BLOCKED.** The current evidence shows unresolved PostGIS execution grants, migration-history/schema-effect divergence, an active-project authorization gap in the live helper, a customer/invoice cascade path, and a live operational-role snapshot that does not match the four-role contract. Payment replay hardening and Copilot completeness/scope fixes exist only in unmerged review branches. No production write was performed during this snapshot.
+
+## Repository and migration inventory
+
+| Evidence | Current observation |
+|---|---|
+| SQL migration files on `main` | 132 |
+| Live migration-history records | 164 |
+| Latest live migration record | `20261021130304 — enable_rls_on_private_operational_tables` |
+| Live records whose normalized names match repository migration names | 102 |
+| Unique repository migration files matched by at least one live record | 91 |
+| Repository files with no normalized live-name match | 41 |
+| Live records with no normalized repository-name match | 62 |
+| Duplicate normalized live-name groups | 11 |
+
+Normalization strips filename timestamps, optional numeric prefixes, punctuation, and case. Matching is many-to-many and does **not** prove SQL-body equivalence, successful application, or whether an unmatched file is pending. Do not compare version strings as if repository filename timestamps and live history versions were a canonical shared identifier.
+
+### Known effect mismatches confirmed by live catalog inspection
+
+1. `private.mizan_can_access_project(uuid)` currently allows the direct tenant branch when the project tenant equals the user's tenant, but does not require the project status or that tenant status to be active in that branch. The sub-tenant/parent branch does check active tenant status.
+2. `public.invoices` has both `invoices_customer_id_fkey ON DELETE CASCADE` and `fk_invoices_project_customer ON DELETE NO ACTION`. The legacy cascade remains present and can undermine preservation of customer financial history if that FK path is exercised.
+3. The live migration history does not establish that the repository fixes for the above effects were applied. Do not apply either migration until the full body/effect matrix, clean-chain result, backup/restore rehearsal, and rollback procedure are approved.
+
+## PostGIS privilege evidence
+
+Read-only catalog queries against production returned:
+
+- PostGIS version `3.3.7` is installed in schema `public`, owned by `supabase_admin`.
+- Three `public.st_estimatedextent` overloads are `SECURITY DEFINER`, owned by `supabase_admin`.
+- Each overload is executable by `anon`, `authenticated`, and `PUBLIC`.
+- `public.spatial_ref_sys` is owned by `supabase_admin`, has RLS disabled, and SELECT is available to `anon`, `authenticated`, and `PUBLIC`.
+- The available `postgres` role is not a superuser and is not a member of `supabase_admin`.
+
+**Disposition:** unresolved security blocker. Do not treat a client-side `REVOKE` attempt by a non-owner as proof of remediation. Resolution requires a supported owner/platform-authorized path, followed by fresh catalog evidence and contract tests. No production grants, ownership, or extension schema were changed.
+
+## Payment idempotency
+
+The live six-argument function `mizan_record_payment(uuid,numeric,text,text,text,uuid)` is `SECURITY DEFINER`, owned by `postgres`, has an empty search path, denies execution to `anon`, and permits `authenticated`. The legacy five-argument overload denies both `anon` and `authenticated`.
+
+A read-only function-definition probe confirmed that the live six-argument body does not contain the new `PAYMENT_IDEMPOTENCY_KEY_REUSED` or `PAYMENT_REFERENCE_REUSED` guards. Therefore the reviewed changes in PRs #104 and #106, and their combined PR #107, are **not** live production behavior.
+
+PR #107 has passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`, and the approved Vercel preview check passed. It remains a draft and unmerged. These results are branch/preview evidence, not production verification.
+
+## Operational role snapshot
+
+A live grouped query of `public.profiles` returned five role values:
+
+- `central_governance`: 1
+- `collection_officer`: 1
+- `meter_reader`: 1
+- `project_manager`: 1
+- `viewer`: 1
+
+No `operations_maintenance` profile appeared in this snapshot. This is a snapshot of current profiles, not proof that no such identity can exist elsewhere or that every tenant has been inventoried. The contract requires four project-operational roles: `project_manager`, `meter_reader`, `collection_officer`, and `operations_maintenance`. Validate per active project and reconcile the unexpected `viewer` role against the approved reference before handover.
+
+## AI analytical layer
+
+The main branch contains an actual read-only Copilot path:
+- Authenticated Edge Function `mizan-copilot`.
+- Project operational KPIs sourced through `mizan_operational_report`.
+- Context queries for customers, meters, faults, interruptions, readings, and wells.
+- Gemini API generation using `GEMINI_API_KEY`.
+- Governed audit logging through `mizan_log_ai_interaction`.
+
+The existing implementation nevertheless had proven correctness and authorization gaps: OCR/anomaly/low-confidence counts were derived from a capped 1,000-row sample across all dates; open fault/interruption KPIs were based on arrays capped at 20; errors from several context queries were ignored; central governance access was not explicitly bound to the project's active parent tenant; and archived projects could pass the local-role check. A dedicated unmerged fix is in PR #108, which adds exact period-scoped counts, fail-closed query handling, active project/subtenant/parent checks, and four-role scoping. CI and database-contract runs were queued at the time this snapshot was prepared; no live AI endpoint acceptance test has been claimed.
+
+The configured model ID `gemini-3.8-flash` is listed as a stable model in the official Gemini API model documentation: https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash. This verifies the documented model identifier only; it does not prove production API-key validity, quota, latency, or successful live requests.
+
+## Pull-request and release boundary
+
+- PR #103 — offline meter-reading retry backoff: open draft; CI/database contract and approved preview were previously reported successful.
+- PR #104 — reload-safe payment operation persistence: open draft.
+- PR #106 — server-side payment replay payload validation: open draft.
+- PR #107 — combined payment fix: open draft; CI #877 and database contract #908 passed on its recorded head.
+- PR #108 — Copilot period metrics and tenant authorization: open draft; latest checks were queued when last inspected.
+
+No PR above is merged by this work. No production deployment has been performed. Failures from other Vercel project/team contexts are not release evidence for the approved project `mizanafterv1`.
+
+## Required gates before client handover
+
+1. Complete the migration SQL-body/effect matrix for all repository files and live records; resolve both confirmed effect mismatches and all unexplained security-sensitive differences.
+2. Establish a platform-supported PostGIS privilege/ownership remediation path; verify all overload ACLs and metadata-table access from live catalogs afterward.
+3. Prove the four canonical operational roles and tenant/project isolation for every active project, including archived-project and archived-parent cases.
+4. Complete review and integration of the payment fix; verify idempotent retry after reload, mismatched-key rejection, reference reuse rejection, and concurrent submissions in isolated CI.
+5. Complete review and integration of the Copilot fix; test authorized/unauthorized tenant paths, archived project/parent rejection, query failure behavior, period-boundary counts, and full-context completeness.
+6. Reconcile the repository migration chain and production schema/history before authorizing any migration; do not edit migration history or replay historical SQL as a shortcut.
+7. Complete an isolated backup/restore rehearsal and rollback rehearsal before high-risk production changes.
+8. Run authenticated end-to-end acceptance against the approved production deployment, covering camera/OCR/evidence, production cycles, reporting period boundaries, billing/collection, maintenance/interruption lifecycle, audit lineage, and password recovery.
+9. Verify the actual deployed commit and runtime configuration for `mizanafterv1`; a successful branch preview is not production deployment evidence.
+10. Close semantic parity review of the official product reference and record any owner-approved exceptions before final handover.
+
+## Safety record
+
+All production checks referenced in this snapshot were read-only catalog/function/data queries. No `service_role` was used. No production migration, grant, ownership, data, merge, or deployment change was performed.
