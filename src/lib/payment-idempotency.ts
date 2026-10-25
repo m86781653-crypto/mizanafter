@@ -47,10 +47,12 @@ export function isDefinitivePaymentRejection(error: unknown): boolean {
     message.includes("PAYMENT_IDEMPOTENCY_KEY_REUSED") ||
     message.includes("PAYMENT_REFERENCE_REUSED")
   ) return false;
-  // A Postgres SQLSTATE means the RPC returned a database rejection. PGRST
-  // transport/API errors and errors without a SQLSTATE remain ambiguous, so the
-  // durable operation key must be retained for a safe retry.
-  return typeof value.code === "string" &&
-    /^[0-9A-Z]{5}$/.test(value.code) &&
-    !value.code.startsWith("PGRST");
+  // Only allow known SQLSTATE classes whose transaction outcome is definitive.
+  // Connection failures (08), server shutdowns (57), internal errors (XX), PostgREST
+  // transport errors, and unknown codes stay ambiguous so the key is retained.
+  const code = value.code;
+  if (typeof code !== "string" || !/^[0-9A-Z]{5}$/.test(code) || code.startsWith("PGRST")) return false;
+  return code === "P0001" ||
+    code === "42501" ||
+    ["22", "23", "40"].includes(code.slice(0, 2));
 }
