@@ -19,6 +19,18 @@ The user confirms that Supabase Support has replied in the prior conversation. T
 
 This is a summary of the response, not a verbatim transcript. Do not claim exact quoted wording from this file.
 
+## Current official guidance update (2026-10-25)
+
+The current Supabase Knowledge Base article `Security Advisor flags spatial_ref_sys and other PostGIS objects in the public schema` distinguishes projects with PostGIS-typed columns from projects without them. For projects with geometry/geography columns, it directs the user to ask Supabase Support to move PostGIS without dropping it; the provider operation is described as transactional and preserves the spatial columns, data, indexes, and dependent views. The published operation temporarily makes the extension relocatable, moves it to `extensions`, runs the documented extension update sequence, restores the non-relocatable flag, and commits.
+
+This project has nine live geography columns and two PostGIS composite types, so the support-operated relocation is the preferred path. The older SU-520440 response summary describes backup/drop/recreate/restore, but it does not prove the current support-operated path was performed or approved. The follow-up required is to ask Support to perform/confirm the current non-destructive relocation on project `dofteozulbjwnzofcfmo`, PostGIS `3.3.7`, and confirm post-change verification. Do not execute the support-only catalog transaction as `postgres`.
+
+The same current KB explains that the `supabase_admin` default ACLs cannot be changed by the project `postgres` role and apply to objects created by that internal role, principally extension-owned objects. Moving PostGIS out of the Data API-exposed `public` schema is the supported fix; repeated direct `REVOKE` or default-privilege attempts are not.
+
+Official current references:
+- https://supabase.com/kb/troubleshooting/security-advisor-flags-spatial_ref_sys-and-other-postgis-objects-in-the-public-schema
+- https://supabase.com/kb/troubleshooting/cant-change-the-default-privileges-of-supabase_admin-in-the-public-schema
+
 ## Critical engineering interpretation
 
 The project has nine live tables with PostGIS-typed columns and two composite types with geometry-typed attributes. Dropping/recreating the extension can affect types, functions, operators, casts, indexes, views, composite types, triggers, constraints, and application SQL. A database backup is not proven recoverable until a restore is completed successfully in an isolated non-production database.
