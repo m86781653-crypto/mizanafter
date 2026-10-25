@@ -32,7 +32,8 @@ describe("billing payment idempotency contract", () => {
     const helper = await Bun.file(new URL("../lib/payment-idempotency.ts", import.meta.url)).text();
     expect(helper).toContain("PAYMENT_IDEMPOTENCY_KEY_REUSED");
     expect(helper).toContain("PAYMENT_REFERENCE_REUSED");
-    expect(helper).toContain('["22", "23", "40"].includes(code.slice(0, 2))');
+    expect(helper).toContain('["22", "23"].includes(code.slice(0, 2))');
+    expect(helper).toContain('["40000", "40001", "40002", "40P01"].includes(code)');
     expect(helper).toContain('code === "P0001"');
     expect(helper).toContain('code === "42501"');
     expect(helper).not.toContain('!value.code.startsWith("PGRST")');
