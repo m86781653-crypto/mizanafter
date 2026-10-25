@@ -81,8 +81,11 @@ jobs:
           if (edge.includes(".limit(1000)")) {
             throw new Error('Copilot KPIs must not be calculated from a truncated reading sample');
           }
-          if (!edge.includes("gte('reading_date', periodStart).lt('reading_date', periodEndExclusive)")) {
-            throw new Error('Copilot reading metrics must use the governed selected reporting period');
+          if (!edge.includes("periodStartAt = new Date(`${periodStart}T00:00:00+03:00`).toISOString()") || !edge.includes("periodEndAt = new Date(`${periodEndExclusive}T00:00:00+03:00`).toISOString()")) {
+            throw new Error('Copilot reading metrics must use Asia/Aden business-day timestamps');
+          }
+          if (!edge.includes("gte('reading_date', periodStartAt).lt('reading_date', periodEndAt)")) {
+            throw new Error('Copilot reading metrics must use the same business-day boundaries as the governed report');
           }
           if (!edge.includes('customers.error || meters.error || faults.error || interruptions.error || ocrReadings.error || anomalies.error || lowConfidence.error || wells.error || operational.error')) {
             throw new Error('Copilot must not return partial metrics when any authoritative data query fails');
