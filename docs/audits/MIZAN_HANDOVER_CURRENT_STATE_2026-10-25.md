@@ -51,6 +51,24 @@ A read-only function-definition probe confirmed that the live six-argument body 
 
 PR #107 has passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`, and the approved Vercel preview check passed. It remains a draft and unmerged. These results are branch/preview evidence, not production verification.
 
+## Fresh Supabase Security and Performance Advisor snapshot
+
+Observed at approximately 2026-10-25 13:46 UTC:
+
+### Security
+- **ERROR (1):** `public.spatial_ref_sys` has RLS disabled in the exposed `public` schema.
+- **WARN (1):** PostGIS is installed in `public`.
+- **WARN (3):** all three `public.st_estimatedextent` overloads are callable by `anon` as `SECURITY DEFINER`.
+- **WARN (29):** `SECURITY DEFINER` functions are callable by `authenticated`. This is an inventory for intent and authorization review, not proof that every function is vulnerable; many are intended governed RPCs.
+- **INFO (5):** RLS-enabled tables have no policies: three in `private` and two sequence-counter tables in `public`. Direct grants and indirect function/trigger access must be reviewed before adding policies; do not blindly create policies just to silence the advisor.
+- **WARN (1):** Supabase Auth leaked-password protection is disabled. The available connected toolset has no Auth security-settings mutation operation, so this setting was not changed.
+
+### Performance
+- **INFO (28):** foreign keys without covering indexes.
+- **INFO (50):** indexes reported unused by the advisor.
+
+Do not create 28 indexes or drop 50 indexes based on counts alone. Prioritize using production query plans, table cardinalities, actual workloads, write costs, and retention windows. The advisor's unused-index result can reflect limited production traffic and is not by itself evidence that an index is unnecessary.
+
 ## Water-production OCR persistence
 
 A read-only production schema/function inspection confirmed:
