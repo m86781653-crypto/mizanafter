@@ -17,6 +17,8 @@ jobs:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
         run: bun test src/lib/meter-reading-lifecycle.test.ts
+      - name: Test water-balance comparability behavior
+        run: bun test src/lib/water-balance-context.test.ts
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -99,8 +101,12 @@ jobs:
           if (!edge.includes('open_faults: faults.count || 0') || !edge.includes('open_interruptions: interruptions.count || 0')) {
             throw new Error('Copilot open-fault and interruption KPIs must use exact filtered counts, not capped sample lengths');
           }
-          if (!edge.includes('water_balance_gap_m3: waterBalanceComparable ? Number(report.water_balance_gap_m3) : null') || !edge.includes('water_balance_comparable: waterBalanceComparable') || !edge.includes('report.water_balance_has_production === true') || !edge.includes('report.water_balance_has_consumption === true')) {
-            throw new Error('Copilot must suppress the water-balance gap unless both production and consumption evidence make the period comparable');
+          const waterBalance = fs.readFileSync('supabase/functions/_shared/water-balance-context.ts', 'utf8');
+          if (!edge.includes("import { buildWaterBalanceContext } from '../_shared/water-balance-context.ts'") || !edge.includes('water_balance_gap_m3: waterBalanceContext.water_balance_gap_m3') || !edge.includes('data_quality: waterBalanceContext.data_quality')) {
+            throw new Error('Copilot must pass the tested water-balance context to the model');
+          }
+          if (!waterBalance.includes('productionDataAvailable &&') || !waterBalance.includes('consumptionDataAvailable &&') || !waterBalance.includes('report.data_quality?.water_balance_is_comparable === true') || !waterBalance.includes('Number.isFinite(parsedGap)')) {
+            throw new Error('Water-balance context must fail closed when evidence is absent or invalid');
           }
           if (!edge.includes(".order('reported_at', { ascending: false }).limit(20)") || !edge.includes(".order('started_at', { ascending: false }).limit(20)")) {
             throw new Error('Copilot incident context must select the newest records deterministically');
