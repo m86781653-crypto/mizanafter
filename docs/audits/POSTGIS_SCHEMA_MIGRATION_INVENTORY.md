@@ -41,7 +41,7 @@ Read-only role configuration shows:
 - `supabase_realtime_admin`: `public, extensions, realtime`
 - `supabase_storage_admin`: `storage`
 
-These are role-level settings only. They do not prove that no function has its own `SET search_path`, or that application source contains schema-qualified references. A complete migration rehearsal must check function-level `proconfig`, migrations, and application code.
+These are role-level settings only. A fresh catalog scan found 89 non-extension functions owned by `postgres` with an explicit function-level `search_path` that does not include `extensions`. The scan searched their definitions for `geometry`, `geography`, and `st_*` tokens; the 15 token matches were false positives such as `st_change_password` and status constants, and none of the scanned definitions contained `geometry` or `geography`. This lowers the known function-level search-path risk but does not replace a source/migration scan or the isolated rehearsal. A complete migration rehearsal must still check function-level `proconfig`, migrations, and application source.
 
 ## CI evidence — latest verified head (2026-10-24)
 
