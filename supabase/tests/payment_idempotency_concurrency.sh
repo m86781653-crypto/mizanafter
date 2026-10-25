@@ -177,6 +177,8 @@ for attempt in $(seq 1 120); do
 done
 if [[ "$OVERLAP_CONFIRMED" != "1" ]]; then
   echo "Could not confirm both independent sessions overlapped inside the delay trigger." >&2
+  echo "Active database session diagnostics before cleanup:" >&2
+  psql_db -P pager=off -c "select pid, application_name, state, wait_event_type, wait_event, left(query, 300) as query from pg_stat_activity where datname=current_database() and pid <> pg_backend_pid() order by pid" >&2 || true
   kill "$PID_A" "$PID_B" 2>/dev/null || true
   wait "$PID_A" 2>/dev/null || true
   wait "$PID_B" 2>/dev/null || true
