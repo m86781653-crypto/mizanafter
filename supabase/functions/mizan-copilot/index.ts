@@ -27,8 +27,41 @@ export default {
     if (projectError) return json({ error: 'تعذر تحميل المشروع' }, 502);
     if (!project) return json({ error: 'المشروع غير موجود' }, 404);
 
-    const local = profile.tenant_id === project.tenant_id && profile.project_id === project_id;
-    if (!local && profile.role !== 'central_governance' && profile.role !== 'platform_admin') return json({ error: 'غير مصرح بالوصول إلى هذا المشروع' }, 403);
+    if (profile.role === 'platform_admin') {
+      // The explicit platform-admin governance path is retained for controlled administration.
+    } else {
+      if (project.status !== 'active') return json({ error: 'المشروع غير نشط' }, 403);
+
+      const { data: projectTenant, error: projectTenantError } = await ctx.supabase
+        .from('tenants')
+        .select('id,status,tenant_type,parent_tenant_id')
+        .eq('id', project.tenant_id)
+        .maybeSingle();
+      if (projectTenantError) return json({ error: 'تعذر التحقق من نطاق المشروع' }, 502);
+      if (!projectTenant || projectTenant.status !== 'active') return json({ error: 'جهة المشروع غير نشطة' }, 403);
+
+      const localRole = ['project_manager', 'meter_reader', 'collection_officer', 'operations_maintenance'].includes(profile.role);
+      const local = localRole && profile.tenant_id === project.tenant_id && profile.project_id === project_id;
+      if (local) {
+        if (projectTenant.tenant_type !== 'sub_tenant') return json({ error: 'نموذج جهة المشروع غير صالح' }, 403);
+      } else if (profile.role === 'central_governance') {
+        const { data: authorityTenant, error: authorityTenantError } = await ctx.supabase
+          .from('tenants')
+          .select('id,status,tenant_type')
+          .eq('id', profile.tenant_id)
+          .maybeSingle();
+        if (authorityTenantError) return json({ error: 'تعذر التحقق من جهة الحوكمة المركزية' }, 502);
+        if (
+          !authorityTenant ||
+          authorityTenant.status !== 'active' ||
+          authorityTenant.tenant_type !== 'main_tenant' ||
+          projectTenant.tenant_type !== 'sub_tenant' ||
+          projectTenant.parent_tenant_id !== authorityTenant.id
+        ) return json({ error: 'غير مصرح بالوصول إلى هذا المشروع' }, 403);
+      } else {
+        return json({ error: 'غير مصرح بالوصول إلى هذا المشروع' }, 403);
+      }
+    }
 
     const now = new Date();
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
