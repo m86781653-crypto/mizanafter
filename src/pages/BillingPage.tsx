@@ -11,6 +11,12 @@ import { StatCard } from '@/components/ui/StatCard';
 import { ErrorState, LoadingSpinner } from '@/lib/hooks';
 import { formatCurrency, formatDate, formatNumber, invoiceStatusLabels } from '@/lib/utils';
 import type { Customer, Invoice, Payment, Tariff, TariffTier } from '@/types';
+import {
+  isDefinitivePaymentRejection,
+  parsePendingPaymentDraft,
+  pendingPaymentStorageKey,
+  type PendingPaymentDraft,
+} from '@/lib/payment-idempotency';
 
 type Tab = 'invoices' | 'payments' | 'tariffs';
 
@@ -33,6 +39,7 @@ export function BillingPage() {
   const [showPaymentForm,setShowPaymentForm] = useState(false);
   const [showTariffForm,setShowTariffForm] = useState(false);
   const [paymentForm,setPaymentForm] = useState<Record<string,string>>({});
+  const [paymentRetryLocked,setPaymentRetryLocked] = useState(false);
   const [tariffForm,setTariffForm] = useState({name_ar:'',customer_type:'residential',fixed_fee:'0',base_liters_per_person_per_day:'50',base_price_per_m3:'0',reference_period_days:'30',tiers:[{from_m3:'0',to_m3:'',price_per_m3:''}]});
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -70,6 +77,44 @@ export function BillingPage() {
   useEffect(()=>{void fetchData();},[fetchData]);
 
   useEffect(() => {
+    if (!currentProject?.id || !profile?.id) return;
+    const storageKey = pendingPaymentStorageKey(currentProject.id, profile.id);
+    let raw: string | null;
+    try {
+      raw = sessionStorage.getItem(storageKey);
+    } catch {
+      setPaymentRetryLocked(true);
+      setFormError('تعذر الوصول إلى سجل محاولة التحصيل المحفوظ؛ لن تُرسل عملية جديدة حفاظاً على سلامة السجلات المالية.');
+      return;
+    }
+    if (!raw) {
+      setPaymentRetryLocked(false);
+      return;
+    }
+    setPaymentRetryLocked(true);
+    const draft = parsePendingPaymentDraft(raw);
+    if (!draft || draft.projectId !== currentProject.id || draft.actorId !== profile.id) {
+      setFormError('تعذر التحقق من محاولة التحصيل المحفوظة. أُوقفت إعادة الإرسال حفاظاً على سلامة السجل المالي.');
+      setShowPaymentForm(true);
+      return;
+    }
+    if (loading) return;
+    const invoice = invoices.find((item) => item.id === draft.invoiceId);
+    setPaymentForm({
+      invoice_id: draft.invoiceId,
+      amount: draft.amount,
+      payment_method: draft.paymentMethod,
+      reference_number: draft.referenceNumber,
+      client_payment_id: draft.clientPaymentId,
+    });
+    setFormError(invoice
+      ? 'تمت استعادة محاولة تحصيل غير محسومة. أعد إرسال البيانات نفسها للتحقق من النتيجة؛ لا تغيّرها.'
+      : 'محاولة التحصيل المحفوظة تشير إلى فاتورة غير متاحة حالياً. لم تُحذف المحاولة ولم تُنشأ عملية جديدة.');
+    setShowPaymentForm(true);
+  }, [currentProject?.id, profile?.id, invoices, loading]);
+
+
+  useEffect(() => {
     if (!currentProject) return;
     const channel = supabase.channel(`mizan-billing-${currentProject.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); })
@@ -89,30 +134,127 @@ export function BillingPage() {
   const outstanding=invoices.reduce((s,i)=>s+Number(i.balance||0),0);
   const pendingPayments=payments.filter(p=>(p.approval_status??'pending')==='pending').reduce((s,p)=>s+Number(p.amount||0),0);
 
+
   const openPayment=(invoice:Invoice)=>{
-    // Keep the same idempotency key for retries of this form submission. A fresh
-    // key per click would allow a committed request with a lost response to be
-    // recorded again when the user retries.
-    setPaymentForm({invoice_id:invoice.id,amount:String(invoice.balance),payment_method:'cash',reference_number:'',client_payment_id:crypto.randomUUID()});
-    setFormError(null);setShowPaymentForm(true);
+    if (!currentProject?.id || !profile?.id) {
+      setFormError('تعذر تحديد المشروع أو المستخدم الحالي؛ لم تُفتح عملية تحصيل جديدة.');
+      return;
+    }
+    const storageKey = pendingPaymentStorageKey(currentProject.id, profile.id);
+    let raw: string | null;
+    try {
+      raw = sessionStorage.getItem(storageKey);
+    } catch {
+      setPaymentRetryLocked(true);
+      setFormError('تعذر الوصول إلى سجل محاولة التحصيل المحفوظ؛ لن تُنشأ عملية جديدة.');
+      setShowPaymentForm(true);
+      return;
+    }
+    if (raw) {
+      const pending = parsePendingPaymentDraft(raw);
+      setPaymentRetryLocked(true);
+      if (!pending || pending.projectId !== currentProject.id || pending.actorId !== profile.id) {
+        setFormError('تعذر التحقق من محاولة التحصيل المحفوظة. أُوقفت إعادة الإرسال حفاظاً على سلامة السجل المالي.');
+        setShowPaymentForm(true);
+        return;
+      }
+      setPaymentForm({
+        invoice_id: pending.invoiceId,
+        amount: pending.amount,
+        payment_method: pending.paymentMethod,
+        reference_number: pending.referenceNumber,
+        client_payment_id: pending.clientPaymentId,
+      });
+      setFormError('توجد محاولة تحصيل غير محسومة. أعد إرسال بياناتها نفسها قبل بدء تحصيل آخر.');
+      setShowPaymentForm(true);
+      return;
+    }
+    setPaymentRetryLocked(false);
+    setPaymentForm({
+      invoice_id:invoice.id,
+      amount:String(invoice.balance),
+      payment_method:'cash',
+      reference_number:'',
+      client_payment_id:crypto.randomUUID()
+    });
+    setFormError(null);
+    setShowPaymentForm(true);
   };
 
   const recordPayment=async()=>{
     const invoice=invoices.find(i=>i.id===paymentForm.invoice_id);
     if(!invoice){setFormError('الفاتورة غير موجودة');return;}
+    if (!currentProject?.id || !profile?.id) {
+      setFormError('تعذر تحديد المشروع أو المستخدم الحالي؛ لم تُرسل عملية التحصيل.');
+      return;
+    }
     const amount=Number(paymentForm.amount);
     if(!Number.isFinite(amount)||amount<=0||amount>Number(invoice.balance)){setFormError('مبلغ التحصيل غير صالح أو يتجاوز المتبقي');return;}
-    setSaving(true);setFormError(null);
+
+    const storageKey = pendingPaymentStorageKey(currentProject.id, profile.id);
+    try {
+      const raw = sessionStorage.getItem(storageKey);
+      if (raw) {
+        const existing = parsePendingPaymentDraft(raw);
+        if (
+          !existing ||
+          existing.projectId !== currentProject.id ||
+          existing.actorId !== profile.id ||
+          existing.invoiceId !== invoice.id ||
+          existing.amount !== paymentForm.amount ||
+          existing.paymentMethod !== (paymentForm.payment_method || 'cash') ||
+          existing.referenceNumber !== (paymentForm.reference_number || '') ||
+          existing.clientPaymentId !== paymentForm.client_payment_id
+        ) {
+          setPaymentRetryLocked(true);
+          setFormError('تختلف البيانات الحالية عن محاولة محفوظة غير محسومة. لم تُرسل العملية؛ استعد المحاولة المحفوظة أولاً.');
+          return;
+        }
+      } else {
+        const draft: PendingPaymentDraft = {
+          version: 1,
+          projectId: currentProject.id,
+          actorId: profile.id,
+          invoiceId: invoice.id,
+          amount: paymentForm.amount,
+          paymentMethod: paymentForm.payment_method || 'cash',
+          referenceNumber: paymentForm.reference_number || '',
+          clientPaymentId: paymentForm.client_payment_id,
+          createdAt: Date.now(),
+        };
+        sessionStorage.setItem(storageKey, JSON.stringify(draft));
+      }
+    } catch {
+      setFormError('تعذر حفظ هوية عملية التحصيل محلياً. لم تُرسل العملية؛ تحقق من إعدادات تخزين المتصفح ثم أعد المحاولة.');
+      return;
+    }
+
+    setPaymentRetryLocked(true);
+    setSaving(true);
+    setFormError(null);
     try{
       const {error:e}=await supabase.rpc('mizan_record_payment',{
         p_invoice_id:invoice.id,p_amount:amount,p_payment_method:paymentForm.payment_method||'cash',
         p_reference_number:paymentForm.reference_number||null,p_notes:null,p_client_payment_id:paymentForm.client_payment_id
       });
       if(e)throw e;
+      try { sessionStorage.removeItem(storageKey); } catch { /* Same-key replay remains safe if storage cleanup fails. */ }
       toast('تم تسجيل التحصيل بانتظار اعتماد المدير.');
-      setShowPaymentForm(false);setPaymentForm({});await fetchData();
-    }catch(e){setFormError(e instanceof Error?e.message:'تعذر تسجيل التحصيل');}
-    finally{setSaving(false);}
+      setPaymentRetryLocked(false);
+      setShowPaymentForm(false);
+      setPaymentForm({});
+      await fetchData();
+    }catch(e){
+      if (isDefinitivePaymentRejection(e)) {
+        try {
+          sessionStorage.removeItem(storageKey);
+          setPaymentRetryLocked(false);
+        } catch {
+          // Retain the lock if the durable operation record cannot be cleared.
+        }
+      }
+      setFormError(e instanceof Error?e.message:'تعذر تسجيل التحصيل. ستبقى هوية العملية محفوظة لإعادة المحاولة الآمنة.');
+    }finally{setSaving(false);}
   };
 
   const reviewPayment=async(paymentId:string,decision:'approved'|'rejected')=>{
