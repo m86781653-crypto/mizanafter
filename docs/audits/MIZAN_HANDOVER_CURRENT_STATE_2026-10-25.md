@@ -49,7 +49,7 @@ The live six-argument function `mizan_record_payment(uuid,numeric,text,text,text
 
 A read-only function-definition probe confirmed that the live six-argument body does not contain the new `PAYMENT_IDEMPOTENCY_KEY_REUSED` or `PAYMENT_REFERENCE_REUSED` guards. Therefore the reviewed changes in PRs #104 and #106, and their combined PR #107, are **not** live production behavior.
 
-PR #107 previously passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`. A later review found that its client error classifier treated every non-PGRST SQLSTATE as definitive, which could release a key after ambiguous connection/statement-completion failures. The explicit conservative SQLSTATE allowlist and regression tests are now on head `5a033dca02dffeee96685803404ba727d1a38006`; MIZAN CI #903 passed, while database contract #934 was still running the independent-session race contract at last check. It remains a draft and unmerged. No production verification is implied.
+PR #107 previously passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`. A later review found that its client error classifier treated every non-PGRST SQLSTATE as definitive, which could release a key after ambiguous connection/statement-completion failures. The explicit conservative SQLSTATE allowlist and regression tests are now on head `5a033dca02dffeee96685803404ba727d1a38006`; MIZAN CI #903 and database contract #934 both passed on the current head, including the independent-session race contract. It remains a draft and unmerged. No production verification is implied.
 
 ## Fresh Supabase Security and Performance Advisor snapshot
 
@@ -125,7 +125,7 @@ The configured model ID `gemini-3.8-flash` is listed as a stable model in the of
 | #104 | Reload-safe payment operation persistence | MIZAN CI #876 and database-contract #907 passed on its recorded head | Open draft |
 | #105 | Allow approved fourth operational role | MIZAN CI #844 and database-contract #875 passed on its recorded head | Open draft |
 | #106 | Server-side payment replay payload validation | MIZAN CI #869 and database-contract #900 passed on its recorded head | Open draft |
-| #107 | Combined payment fix | MIZAN CI #903 passed on head `5a033dca02dffeee96685803404ba727d1a38006`; database-contract #934 running the independent-session race contract | Open draft |
+| #107 | Combined payment fix | MIZAN CI #903 and database-contract #934 passed on head `5a033dca02dffeee96685803404ba727d1a38006`, including independent-session race contract | Open draft |
 | #108 | Copilot context completeness, tenant scope, prompt boundary, failure audit, and UI recovery | MIZAN CI #907 passed on head `039ccb71b98c5a895010e39b3b1c71c66d34d109`; database-contract #938 running | Open draft |
 | #109 | This current handover evidence/runbook update | Documentation-only branch; does not change production | Open draft |
 
