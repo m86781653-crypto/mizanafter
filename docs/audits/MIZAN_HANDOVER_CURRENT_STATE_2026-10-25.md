@@ -49,7 +49,7 @@ The live six-argument function `mizan_record_payment(uuid,numeric,text,text,text
 
 A read-only function-definition probe confirmed that the live six-argument body does not contain the new `PAYMENT_IDEMPOTENCY_KEY_REUSED` or `PAYMENT_REFERENCE_REUSED` guards. Therefore the reviewed changes in PRs #104 and #106, and their combined PR #107, are **not** live production behavior.
 
-PR #107 has passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`, and the approved Vercel preview check passed. It remains a draft and unmerged. These results are branch/preview evidence, not production verification.
+PR #107 previously passed MIZAN CI #877 and database contract #908 on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1`. A later review found that its client error classifier treated every non-PGRST SQLSTATE as definitive, which could release a key after ambiguous connection/statement-completion failures. The explicit conservative SQLSTATE allowlist and regression tests are now on head `5a033dca02dffeee96685803404ba727d1a38006`; MIZAN CI #903 passed, while database contract #934 was still running the independent-session race contract at last check. It remains a draft and unmerged. No production verification is implied.
 
 ## Fresh Supabase Security and Performance Advisor snapshot
 
@@ -125,8 +125,8 @@ The configured model ID `gemini-3.8-flash` is listed as a stable model in the of
 | #104 | Reload-safe payment operation persistence | MIZAN CI #876 and database-contract #907 passed on its recorded head | Open draft |
 | #105 | Allow approved fourth operational role | MIZAN CI #844 and database-contract #875 passed on its recorded head | Open draft |
 | #106 | Server-side payment replay payload validation | MIZAN CI #869 and database-contract #900 passed on its recorded head | Open draft |
-| #107 | Combined payment fix | MIZAN CI #877 and database-contract #908 passed on head `22d0eafb7f5ba8ce7afbd5658def1612585429a1` | Open draft |
-| #108 | Copilot context completeness, tenant scope, prompt boundary, and UI recovery | MIZAN CI #894 passed on head `4899e1460eb4fe6f51f05e1cb16dfc128ad3b5f5`; database-contract #925 was still running at last check | Open draft |
+| #107 | Combined payment fix | MIZAN CI #903 passed on head `5a033dca02dffeee96685803404ba727d1a38006`; database-contract #934 running the independent-session race contract | Open draft |
+| #108 | Copilot context completeness, tenant scope, prompt boundary, failure audit, and UI recovery | MIZAN CI #907 passed on head `039ccb71b98c5a895010e39b3b1c71c66d34d109`; database-contract #938 running | Open draft |
 | #109 | This current handover evidence/runbook update | Documentation-only branch; does not change production | Open draft |
 
 These are branch/test results, not production deployment evidence. PR #99 has a known database-contract failure and overlaps earlier MRX work; PR #101 has a broad migration/security diff and remains blocked by production PostGIS and migration-history divergence. Do not merge overlapping MRX branches together. No PR above was merged by this work. No production deployment was performed. Failures from other Vercel project/team contexts are not release evidence for the approved project `mizanafterv1`.
