@@ -1,4 +1,5 @@
 import { withSupabase } from 'npm:@supabase/server';
+import { buildWaterBalanceContext } from '../_shared/water-balance-context.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -115,12 +116,7 @@ export default {
     const totalBilled = Number(report.invoiced_amount || 0);
     const outstanding = Number(report.current_outstanding_amount || 0);
     const approvedCollected = Number(report.approved_collected_amount || 0);
-    const hasProductionData = report.water_balance_has_production === true;
-    const hasConsumptionData = report.water_balance_has_consumption === true;
-    const waterBalanceComparable =
-      hasProductionData &&
-      hasConsumptionData &&
-      report.data_quality?.water_balance_is_comparable === true;
+    const waterBalanceContext = buildWaterBalanceContext(report);
     const context = {
       period: { start: periodStart, end: today },
       project: { name: project.name_ar, status: project.status, beneficiaries: project.beneficiary_count, operational_capacity: project.operational_capacity },
@@ -132,18 +128,14 @@ export default {
         low_confidence: lowConfidence.count || 0,
         production_m3_period: production,
         consumption_m3: consumption,
-        water_balance_gap_m3: waterBalanceComparable ? Number(report.water_balance_gap_m3) : null,
+        water_balance_gap_m3: waterBalanceContext.water_balance_gap_m3,
         total_billed: totalBilled,
         approved_collected: approvedCollected,
         outstanding,
         open_faults: faults.count || 0,
         open_interruptions: interruptions.count || 0,
       },
-      data_quality: {
-        production_data_available: hasProductionData,
-        consumption_data_available: hasConsumptionData,
-        water_balance_comparable: waterBalanceComparable,
-      },
+      data_quality: waterBalanceContext.data_quality,
       faults: faults.data || [], interruptions: interruptions.data || [], wells: wd,
     };
     const prompt = `أنت "مساعد ميزان" لمنصة استدامة خدمات المياه. أجب بالعربية من البيانات المرفقة فقط. لا تخترع رقماً أو اسماً أو سبباً غير موجود. إذا كانت البيانات غير كافية فقل ذلك. لا تنفذ أي تغيير. لا تصف فجوة الإنتاج والاستهلاك بأنها تسرب مؤكد. السؤال: ${question.trim()}\n\nبيانات المشروع المصرح بها:\n${JSON.stringify(context)}`;
