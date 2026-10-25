@@ -168,7 +168,7 @@ PID_B=$!
 # process launch as proof of an overlapping database race.
 OVERLAP_CONFIRMED=0
 for attempt in $(seq 1 120); do
-  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and application_name='mizan-payment-idempotency-race' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and state='active' and wait_event_type='Timeout' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
   if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
     OVERLAP_CONFIRMED=1
     break
@@ -229,7 +229,7 @@ run_reference_payment "$INVOICE_B" "$REF_KEY_B" "$LOG_B" &
 PID_B=$!
 OVERLAP_CONFIRMED=0
 for attempt in $(seq 1 120); do
-  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and application_name='mizan-payment-idempotency-race' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
+  ACTIVE_SLEEPERS="$(psql_db -Atqc "select count(*) from pg_stat_activity where datname=current_database() and state='active' and wait_event_type='Timeout' and wait_event='PgSleep' and pid <> pg_backend_pid()" 2>/dev/null || echo 0)"
   if [[ "$ACTIVE_SLEEPERS" =~ ^[0-9]+$ ]] && (( ACTIVE_SLEEPERS >= 2 )); then
     OVERLAP_CONFIRMED=1
     break
