@@ -72,7 +72,22 @@ jobs:
 
       - name: Start local Supabase
         id: local_supabase
-        run: supabase db start
+        shell: bash
+        run: |
+          set -euo pipefail
+          # GHCR can transiently rate-limit image pulls. Retry the isolated local
+          # database startup; never fall back to a remote or production database.
+          for attempt in 1 2 3 4; do
+            if supabase db start; then
+              exit 0
+            fi
+            supabase stop --no-backup || true
+            if [ "$attempt" -lt 4 ]; then
+              sleep "$((attempt * 15))"
+            fi
+          done
+          echo "::error::Local Supabase failed to start after 4 attempts." >&2
+          exit 1
 
       - name: Run authorization security contract
         run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
@@ -222,6 +237,10 @@ jobs:
       - name: Run operations maintenance profile role contract
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
+
+      - name: Run four operational role invariant contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/060_four_operational_role_invariant.test.sql
 
       - name: Stop local Supabase
         if: always()
