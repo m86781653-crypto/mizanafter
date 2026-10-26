@@ -242,6 +242,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/060_four_operational_role_invariant.test.sql
 
+      - name: Run private trigger routine ACL contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
+
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
