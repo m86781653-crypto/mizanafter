@@ -40,15 +40,23 @@ SELECT ok(
 SELECT ok(
   EXISTS (
     SELECT 1
-    FROM pg_constraint
-    WHERE conrelid = 'public.profiles'::regclass
-      AND contype IN ('p', 'u')
-  ) OR EXISTS (
-    SELECT 1 FROM pg_indexes
-    WHERE schemaname = 'public'
-      AND indexname = 'profiles_required_role_per_tenant_uidx'
+    FROM pg_index i
+    JOIN pg_class idx ON idx.oid = i.indexrelid
+    JOIN pg_class tbl ON tbl.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = tbl.relnamespace
+    WHERE n.nspname = 'public'
+      AND tbl.relname = 'profiles'
+      AND idx.relname = 'profiles_required_role_per_tenant_uidx'
+      AND i.indisunique
+      AND i.indisvalid
+      AND i.indisready
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%tenant_id IS NOT NULL%'
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%project_manager%'
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%meter_reader%'
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%collection_officer%'
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%operations_maintenance%'
   ),
-  'profile role integrity is backed by a database constraint or unique index'
+  'role index is valid and unique with a tenant-scoped predicate for all four roles'
 );
 
 SELECT * FROM finish();
