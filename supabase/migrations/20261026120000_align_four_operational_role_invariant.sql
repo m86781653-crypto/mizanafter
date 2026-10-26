@@ -1,7 +1,11 @@
 -- Align the tenant-level role invariant with the product owner's approved
 -- four-role model (docs/mizanbaseline/decisions/2026-10-15-four-operational-roles.md).
+-- Forward-only migration. The live catalog is the authority for the observed starting
+-- state: the existing index name currently has a different role predicate, so replace
+-- it by exact object name rather than assuming the repository's historical predicate.
 -- This migration changes schema/catalog metadata only; it does not provision users
--- or mutate operational records.
+-- or mutate operational records. No reverse migration is promised; recovery is by a
+-- separately reviewed forward migration if a post-commit defect is discovered.
 BEGIN;
 
 DO $$
@@ -44,7 +48,7 @@ INSERT INTO public.mizan_role_catalog (role_code, name_ar, description_ar, is_le
 VALUES (
   'operations_maintenance',
   'مسؤول التشغيل والصيانة',
-  'دور تشغيلي معتمد لمشاريع المياه الفرعية',
+  'تشغيل ومراقبة الآبار والمضخات وتوثيق إنتاج المياه وإدارة الأعطال والصيانة وأوامر العمل ضمن المشروع.',
   false
 )
 ON CONFLICT (role_code) DO UPDATE
