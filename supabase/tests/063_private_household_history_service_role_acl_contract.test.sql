@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(6);
+SELECT plan(7);
 
 SELECT ok(
   to_regclass('private.customer_household_history') IS NOT NULL,
@@ -28,6 +28,18 @@ SELECT ok(
   AND NOT has_table_privilege('service_role','private.customer_household_history','REFERENCES')
   AND NOT has_table_privilege('service_role','private.customer_household_history','TRIGGER'),
   'service_role has no other direct table privileges'
+);
+
+SELECT ok(
+  NOT has_table_privilege('anon','private.customer_household_history','SELECT')
+  AND NOT has_table_privilege('authenticated','private.customer_household_history','SELECT')
+  AND NOT has_table_privilege('anon','private.customer_household_history','INSERT')
+  AND NOT has_table_privilege('authenticated','private.customer_household_history','INSERT')
+  AND NOT has_table_privilege('anon','private.customer_household_history','UPDATE')
+  AND NOT has_table_privilege('authenticated','private.customer_household_history','UPDATE')
+  AND NOT has_table_privilege('anon','private.customer_household_history','DELETE')
+  AND NOT has_table_privilege('authenticated','private.customer_household_history','DELETE'),
+  'anon and authenticated have no direct table access'
 );
 
 SELECT ok(
