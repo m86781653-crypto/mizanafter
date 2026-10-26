@@ -67,9 +67,9 @@ ALTER TABLE private.admin_password_reset_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.customer_household_history ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL PRIVILEGES ON TABLE private.admin_password_reset_tokens
-  FROM anon, authenticated, service_role;
+  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL PRIVILEGES ON TABLE private.customer_household_history
-  FROM anon, authenticated;
+  FROM PUBLIC, anon, authenticated;
 GRANT ALL PRIVILEGES ON TABLE private.customer_household_history TO service_role;
 
 DO $verify$
