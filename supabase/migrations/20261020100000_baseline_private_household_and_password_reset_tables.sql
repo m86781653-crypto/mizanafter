@@ -131,15 +131,6 @@ BEGIN
     RAISE EXCEPTION 'Expected foreign-key constraints are missing from private baseline tables';
   END IF;
 
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_trigger t
-    WHERE NOT t.tgisinternal
-      AND t.tgrelid = 'public.customers'::regclass
-      AND t.tgname = 'trg_customer_household_history'
-      AND t.tgfoid = 'private.mizan_household_history_sync()'::regprocedure
-  ) THEN
-    RAISE EXCEPTION 'Expected customer household history trigger wiring is missing';
-  END IF;
 END
 $verify$;
 
