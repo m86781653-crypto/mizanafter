@@ -49,12 +49,13 @@ SELECT ok(
 );
 
 SELECT ok(
-  (SELECT count(*) = 4 FROM pg_indexes
+  (SELECT count(*) = 5 FROM pg_indexes
    WHERE schemaname='private' AND tablename='customer_household_history'
      AND indexname IN ('customer_household_history_pkey',
                        'idx_customer_household_history_changed_by',
                        'idx_customer_household_history_lookup',
-                       'idx_customer_household_history_project_id')),
+                       'idx_customer_household_history_project_id',
+                       'ux_customer_household_history_start')),
   'customer household history primary and lookup indexes exist'
 );
 
