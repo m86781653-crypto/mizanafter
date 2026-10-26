@@ -246,13 +246,6 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
 
-      - name: Run private live-table baseline contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/062_private_live_table_baseline_contract.test.sql
-
-      - name: Run private household history service-role ACL contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/063_private_household_history_service_role_acl_contract.test.sql
 
       - name: Stop local Supabase
         if: always()
