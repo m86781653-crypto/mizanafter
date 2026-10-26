@@ -40,9 +40,7 @@ BEGIN
       CONSTRAINT customer_household_history_members_nonnegative
         CHECK (household_members >= 0),
       CONSTRAINT customer_household_history_range_valid
-        CHECK (effective_to IS NULL OR effective_to >= effective_from),
-      CONSTRAINT ux_customer_household_history_start
-        UNIQUE (customer_id, effective_from)
+        CHECK (effective_to IS NULL OR effective_to >= effective_from)
     );
   END IF;
 END
@@ -59,6 +57,11 @@ CREATE INDEX IF NOT EXISTS idx_customer_household_history_lookup
 
 CREATE INDEX IF NOT EXISTS idx_customer_household_history_project_id
   ON private.customer_household_history USING btree (project_id);
+
+-- The live catalog shows this as a standalone unique index, not a UNIQUE
+-- constraint; preserve that distinction in the reconstructed baseline.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_household_history_start
+  ON private.customer_household_history USING btree (customer_id, effective_from);
 
 ALTER TABLE private.admin_password_reset_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE private.customer_household_history ENABLE ROW LEVEL SECURITY;
