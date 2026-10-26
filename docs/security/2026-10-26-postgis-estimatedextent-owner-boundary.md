@@ -16,12 +16,13 @@ The existing clean-room database contract asserts that PostGIS belongs in the no
 
 ### SEC-POSTGIS-001 — Public SECURITY DEFINER extension functions remain executable by anon
 
-- **Priority:** P1 / high-priority remediation candidate; exploit impact remains unproven.
+- **Disposition:** **Accepted Risk — Deferred P0 by explicit product-owner decision dated 2026-10-26.** This is a governance disposition, not a technical remediation or evidence that the exposure is safe.
+- **Priority:** P0 accepted/deferred; exploit impact remains unproven.
 - **Evidence observed:** Three `public.st_estimatedextent` overloads; owner `supabase_admin`; `prosecdef = true`; `has_function_privilege('anon', ..., 'EXECUTE') = true`; same privilege check is true for `authenticated`.
 - **Why it matters:** A privileged function in an API-exposed schema with anonymous execution creates an unauthenticated callable surface. The actual endpoint reachability and information returned must be tested separately before claiming an exploit or data leak.
 - **Root-cause boundary:** The extension and functions are owned by `supabase_admin`, not the application's ordinary migration role. Existing attempts to revoke privileges do not constitute proof of remediation; the live catalog is the authority.
-- **Required next evidence:** Verify the exact overload signatures and grants from the live catalog; verify whether the project's Data API exposes the relevant schema/RPC; establish an owner-authorized/provider-supported way to change privileges or move/hide the extension functions; then apply the smallest supported fix and re-query the live catalog. Do not retry speculative `REVOKE` statements as a substitute for the ownership solution.
-- **Release condition:** Every overload must be absent from the exposed API surface or demonstrably non-executable by `anon` and unauthorized roles, while required internal PostGIS functionality remains intact. Re-run the existing contract and add a production verification record.
+- **Owner decision:** Do not attempt to remediate PostGIS or change extension/function ownership while this accepted-risk decision is in force. Do not alter its grants, schema placement, or definitions as part of this security branch.
+- **Deferred follow-up condition:** Reopen only after a new explicit owner decision authorizes a provider-supported remediation plan. The risk remains open and is not considered technically closed.
 
 ### SEC-PRIVATE-001 — Two private SECURITY DEFINER routines have anon EXECUTE ACLs
 
@@ -37,6 +38,14 @@ The existing clean-room database contract asserts that PostGIS belongs in the no
 - **Observed protection:** Both tables currently have RLS enabled; the observed `private` schema has no `anon` USAGE and no `anon`/ `authenticated` table SELECT.
 - **Risk statement:** Missing authoritative table definitions make clean-room reconstruction and schema-drift verification incomplete. This is not evidence that the tables are currently readable by anonymous users.
 - **Required next evidence:** Recover authoritative definitions, constraints, indexes, triggers, grants, policies, and dependencies from the live catalog; reconcile them against source-controlled migrations; then create a reviewed forward-only reconstruction migration without modifying production records.
+
+## Owner decision and risk acceptance record
+
+- **Decision date:** 2026-10-26.
+- **Decision owner:** Product owner (explicit instruction in the current conversation).
+- **Decision:** Accept the observed PostGIS `st_estimatedextent` privilege/ownership exposure as **Accepted Risk — Deferred P0**. No ownership change or technical remediation is authorized in this workstream.
+- **Scope of acceptance:** Deferral only; the catalog findings and uncertainty about actual API reachability remain recorded. This does not mean the exposure is harmless or that an exploit was demonstrated.
+- **Reopen trigger:** Explicit owner authorization to resume the PostGIS remediation.
 
 ## Safe remediation sequence
 
