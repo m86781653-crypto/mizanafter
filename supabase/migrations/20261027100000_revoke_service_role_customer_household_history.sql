@@ -1,25 +1,26 @@
--- MIZAN AI: private tenant history is backend-only and deny-by-default.
--- Revoke the explicit service_role table grant. Trusted SECURITY DEFINER routines
--- owned by postgres continue to execute their database logic without a direct
--- service_role table grant; client roles remain without direct table privileges.
+-- MIZAN AI: revoke all direct table privileges from service_role.
+-- Production is expected to already contain this live table. The clean-room
+-- CI migration chain intentionally does not reconstruct live-only tables, so
+-- absence is tolerated there; production release is accepted only after the
+-- separate read-only ACL verification confirms the table exists and privileges
+-- are absent.
 BEGIN;
 
-DO $guard$
+DO $revoke$
 BEGIN
   IF to_regclass('private.customer_household_history') IS NULL THEN
-    RAISE EXCEPTION 'Required table private.customer_household_history is missing; refusing ACL change';
+    RAISE NOTICE 'Skipping private.customer_household_history ACL change: table absent in clean-room database';
+    RETURN;
   END IF;
 
-  IF (SELECT relrowsecurity FROM pg_class WHERE oid = 'private.customer_household_history'::regclass) IS DISTINCT FROM TRUE THEN
+  IF (SELECT relrowsecurity
+      FROM pg_class
+      WHERE oid = 'private.customer_household_history'::regclass) IS DISTINCT FROM TRUE THEN
     RAISE EXCEPTION 'RLS must remain enabled on private.customer_household_history';
   END IF;
-END
-$guard$;
 
-REVOKE ALL PRIVILEGES ON TABLE private.customer_household_history FROM service_role;
+  EXECUTE 'REVOKE ALL PRIVILEGES ON TABLE private.customer_household_history FROM service_role';
 
-DO $verify$
-BEGIN
   IF has_table_privilege('service_role', 'private.customer_household_history', 'SELECT')
      OR has_table_privilege('service_role', 'private.customer_household_history', 'INSERT')
      OR has_table_privilege('service_role', 'private.customer_household_history', 'UPDATE')
@@ -30,6 +31,6 @@ BEGIN
     RAISE EXCEPTION 'service_role still has a direct table privilege on private.customer_household_history';
   END IF;
 END
-$verify$;
+$revoke$;
 
 COMMIT;
