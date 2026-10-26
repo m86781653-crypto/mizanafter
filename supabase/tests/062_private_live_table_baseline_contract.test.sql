@@ -11,7 +11,7 @@ SELECT ok(
 );
 
 SELECT ok(
-  (SELECT array_agg(a.attname ORDER BY a.attnum)
+  (SELECT array_agg(a.attname::text ORDER BY a.attnum)
    FROM pg_attribute a
    WHERE a.attrelid = 'private.customer_household_history'::regclass
      AND a.attnum > 0 AND NOT a.attisdropped)
