@@ -63,4 +63,4 @@ SELECT is(
 SELECT * FROM finish();
 ROLLBACK;
 
--- trigger CI
+-- trigger CI: validate GHCR authentication ordering
