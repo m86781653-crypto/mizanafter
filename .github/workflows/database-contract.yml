@@ -246,6 +246,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
 
+      - name: Run reference admin RLS helper contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
+
 
       - name: Stop local Supabase
         if: always()
