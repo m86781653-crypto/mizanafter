@@ -82,6 +82,19 @@ select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312
   'platform admin retains explicit governance access to archived project');
 
 
+-- Diagnostic only: expose any surviving policy dependency on revoked legacy helpers.
+select diag(coalesce((
+  select string_agg(
+    format('%I.%I policy=%I command=%s roles=%s using=%s check=%s',
+      schemaname, tablename, policyname, cmd, roles::text,
+      coalesce(qual, '<null>'), coalesce(with_check, '<null>')),
+    E'\n' order by schemaname, tablename, policyname
+  )
+  from pg_policies
+  where concat_ws(' ', qual, with_check) ~
+    '(public\\.)?(get_user_project_id|is_super_admin)\\s*\\('
+), 'No surviving policy references to legacy authorization helpers.'));
+
 -- Switch to the real API role so PostgreSQL evaluates table policies.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000421',true);
