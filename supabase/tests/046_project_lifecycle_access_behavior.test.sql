@@ -91,8 +91,8 @@ select diag(coalesce((
     E'\n' order by schemaname, tablename, policyname
   )
   from pg_policies
-  where concat_ws(' ', qual, with_check) ~
-    '(public\\.)?(get_user_project_id|is_super_admin)\\s*\\('
+  where concat_ws(' ', qual, with_check) like '%get_user_project_id(%'
+     or concat_ws(' ', qual, with_check) like '%is_super_admin(%'
 ), 'No surviving policy references to legacy authorization helpers.'));
 
 -- Switch to the real API role so PostgreSQL evaluates table policies.
