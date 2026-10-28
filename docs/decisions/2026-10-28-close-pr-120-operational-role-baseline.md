@@ -22,3 +22,8 @@ The proposed reconciliation migration is rejected and will not be merged or appl
 - Close PR #120 without merging.
 - Invalidate its remote branch to prevent reuse.
 - Do not deploy, merge, or modify production as part of this decision.
+
+
+## Technical limitation and branch invalidation
+
+The available GitHub connector does not expose a delete-ref operation, so the original remote branch could not be deleted through the available tool. The branch was instead invalidated by adding a root-level `DEPRECATED.md` marker on `work/gate1-p0-gate2-p1-baseline` (commit `80be1d1173c2996521f6547fe7c13ca35605e566`) and creating the replacement branch `deprecated/baseline-gate1-p0-gate2`. A GitHub API search for open pull requests with head branch `work/gate1-p0-gate2-p1-baseline` returned zero results at the time of this check.
