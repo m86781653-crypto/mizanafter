@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(8);
 
 -- Isolated fixtures: the entire test transaction is rolled back.
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
