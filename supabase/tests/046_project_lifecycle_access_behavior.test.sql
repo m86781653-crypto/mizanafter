@@ -86,14 +86,20 @@ select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312
 select diag(coalesce((
   select string_agg(
     format('%I.%I policy=%I command=%s roles=%s using=%s check=%s',
-      schemaname, tablename, policyname, cmd, roles::text,
-      coalesce(qual, '<null>'), coalesce(with_check, '<null>')),
-    E'\n' order by schemaname, tablename, policyname
+      p.schemaname, p.tablename, p.policyname, p.cmd, p.roles::text,
+      coalesce(p.qual, '<null>'), coalesce(p.with_check, '<null>')),
+    E'\n' order by p.schemaname, p.tablename, p.policyname
   )
-  from pg_policies
-  where concat_ws(' ', qual, with_check) like '%get_user_project_id(%'
-     or concat_ws(' ', qual, with_check) like '%is_super_admin(%'
-), 'No surviving policy references to legacy authorization helpers.'));
+  from pg_policies p
+  where p.schemaname = 'public'
+    and p.tablename in (
+      select distinct legacy.tablename
+      from pg_policies legacy
+      where legacy.schemaname = 'public'
+        and (concat_ws(' ', legacy.qual, legacy.with_check) like '%get_user_project_id(%'
+          or concat_ws(' ', legacy.qual, legacy.with_check) like '%is_super_admin(%')
+    )
+), 'No legacy-helper policies found.'));
 
 -- Switch to the real API role so PostgreSQL evaluates table policies.
 set local role authenticated;
