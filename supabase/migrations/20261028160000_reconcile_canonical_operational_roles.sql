@@ -25,6 +25,7 @@ DECLARE
   v_ready boolean;
   v_unique boolean;
   v_key_count smallint;
+  v_key_columns_match boolean;
   v_has_tenant_not_null boolean;
   v_has_all_roles boolean;
   v_has_only_four_roles boolean;
@@ -56,6 +57,11 @@ BEGIN
 
   IF v_index_oid IS NOT NULL THEN
     -- Verify both the rendered definition and the catalog's structural metadata.
+    SELECT i.indkey[0] = v_tenant_att AND i.indkey[1] = v_role_att
+      INTO v_key_columns_match
+    FROM pg_index i
+    WHERE i.indexrelid = v_index_oid;
+
     v_has_tenant_not_null :=
       v_predicate IS NOT NULL
       AND regexp_replace(lower(v_predicate), '[[:space:]()]', '', 'g')
@@ -78,6 +84,7 @@ BEGIN
        AND v_ready
        AND v_unique
        AND v_key_count = 2
+       AND v_key_columns_match
        AND v_has_tenant_not_null
        AND v_has_only_four_roles
        AND position('profiles' IN lower(v_index_def)) > 0
