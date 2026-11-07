@@ -165,3 +165,25 @@ A full read of the 25-page owner Library DOCX through pages 22–25 and a direct
 The original DOCX pages 22–23 were read directly, including the extracted requirement text. The DOCX section 17 contains the same P0-01–P0-22 and P1-01–P1-15 catalog and P2 policy found in the repository Markdown. Arabic requirement wording matches the inspected source text at the catalog level; Word's extraction reverses mixed RTL/LTR identifiers (e.g., visual P0-01 can be extracted as 01 0 - P). Therefore, the IDs are not Markdown-only additions. The catalog's presence is verified; this is not a certification that every other section, table, gate, or workflow is semantically identical.
 
 A small editorial defect was confirmed in repository Markdown section 18: all eight gate-goal lines repeated الهدف: twice, while the source DOCX uses a single goal label. The eight duplicate labels were corrected in the Markdown mirror only, using the source DOCX as the authority; no requirement meaning or gate condition was changed. The source DOCX was not modified. The correction was committed as 656b0899579159d5454d0e4b6a7c53bc67f2d272. This is a controlled transcription correction, not a claim of complete semantic parity.
+
+
+## Targeted content-alignment update — 2026-11-07
+
+The following differences previously identified in this crosswalk were addressed in the repository Markdown derivative using the owner Product Reference DOCX as the source:
+
+1. **Global reference framework / Yemen context:** the DOCX table of nine domains (water/service; small supplies and safety; event detection; assets; AI; application/API security; enterprise security; accessibility/web; Yemen context) has been transcribed into the Markdown derivative. The wording records the source references, what is taken from them, and the stated MIZAN application. This is not a claim of standards certification.
+2. **Section 19 governance:** the Markdown now includes the DOCX rules on product-decision authority, version/date/change rationale, explicit decision supersession, preventing feature drift, proving value and reducing risk for added complexity, documenting technical changes that do not change behavior, and the agent's prohibition on silently changing product definition.
+3. **Evidence-before-completion rule:** the DOCX repeats the same two-cell evidence rule in 15 workflow tables. The Markdown now states that rule once as a general acceptance rule rather than duplicating 15 identical tables. This is a normalization of repeated text, not removal of a distinct workflow criterion.
+4. **Authority language:** the Markdown header now describes the Product Reference as a supplementary detailed product/engineering reference subordinate to the owner-designated references and explicit owner decisions. Agent execution procedure is explicitly assigned to the separate Agent Execution Contract.
+
+These changes close the specific content omissions listed above. They do **not** certify exact sentence-by-sentence parity for all 19 sections, each of the 22 workflow tables, every acceptance criterion and exception, footnotes, source citations, or rendered RTL/LTR layout. The crosswalk remains OPEN for that broader proof. No unresolved substantive difference has been silently adjudicated.
+
+## Updated targeted status
+
+| Item | Status on 2026-11-07 | Evidence |
+|---|---|---|
+| Nine-domain standards/context table | ALIGNED in Markdown | Compared against DOCX table 15 (2×4 header/data layout; 9 domain rows) |
+| Section 19 rules listed above | ALIGNED in Markdown | Compared against DOCX paragraphs under section 19 |
+| General evidence-before-completion rule | ALIGNED by single-rule normalization | DOCX repeats identical rule in 15 workflow tables; Markdown now states it once as a general rule |
+| Product Reference authority header | ALIGNED | Markdown header no longer claims independent authoritative status or a delivery-contract scope |
+| Full semantic parity across all sections/workflows | NOT VERIFIED | Requires complete paired comparison of every text block, table, footnote, and rendering detail |
