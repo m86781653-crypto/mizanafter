@@ -4,10 +4,10 @@
 
 ## Mandatory reading sequence
 
-1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.0.md`.
+1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.1.md`.
 2. **Owner-designated references:**
    - `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`
-   - `MIZAN_Decision_Log_v0.2.docx` and `MIZAN_Decision_Log_v0.2.md` (D-001–D-012; v0.1 remains preserved)
+   - `MIZAN_Decision_Log_v0.2.md` (D-001–D-012; v0.1 remains preserved). A DOCX rendering of v0.2 is a separate deliverable and must not be confused with the owner Library original v0.1.
    - `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md` (dated historical evidence, not current truth without re-verification)
    - Original owner-maintained DOCX files remain the source lineage; extracted text does not preserve all Word formatting.
 3. **Supplementary detailed product reference:** `MIZAN_Master_Product_Reference_v1.0.docx`, then `MIZAN_Master_Product_Reference_v1.0.md`. Consult `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.0.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.0.md` for verified alignment and remaining limitations.
