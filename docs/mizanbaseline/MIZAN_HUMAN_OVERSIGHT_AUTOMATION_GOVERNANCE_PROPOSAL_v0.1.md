@@ -259,3 +259,27 @@ This is a coverage analysis, not an approved permission matrix. The proposed cla
 All 22 workflows can be related to the proposed control loop without adding a new business workflow. The greatest need for explicit human authority appears in financial exceptions, service-affecting decisions, period close, higher-level decisions returned to projects, and water-safety escalation. The greatest need for evidence review appears in field readings, abnormal-condition detection, AI-human disagreement, offline conflicts and maintenance outcomes.
 
 The exact risk class, approver, reviewer, executor, verifier, threshold, response time and escalation destination remain owner decisions. The crosswalk does not assign these to `project_manager`, `meter_reader`, `collection_officer` or `operations_maintenance`.
+
+
+## 16. Candidate responsibility map for the four approved operational roles
+
+The following is a **candidate functional allocation for owner review**, inferred only from the role names and the operating scenarios. It is not an approved authorization matrix, does not grant permissions, and must not be implemented as access-control policy without explicit owner approval.
+
+| Existing role | Candidate operational responsibility | Candidate review/accountability boundary | Controls that should remain separate |
+|---|---|---|---|
+| `project_manager` | Coordinate the project's operating priorities, review project-level exceptions, maintain follow-up ownership, and prepare project-level decisions/reports | Candidate accountable owner for routine project-level operational disposition where the owner formally delegates it | Does not automatically gain authority to alter tariffs, write off debt, approve own financial transactions, certify water safety, or override central policy |
+| `meter_reader` | Capture field readings and evidence; confirm the intended measuring instrument and context; correct or resubmit readings with traceable reasons | May attest to what was observed and clarify capture context; should not be the sole approver of a consequential disputed reading they submitted | Independent review for material anomalies, identity mismatch, retrospective correction or suspected manipulation |
+| `collection_officer` | Record collections and supporting evidence; reconcile receipts against approved obligations; flag arrears, discrepancies and disputes | May attest to receipt/recording and explain reconciliation; should not approve their own refund, write-off or material adjustment | Separate authorization for refunds, write-offs, reversals and disputed financial adjustments |
+| `operations_maintenance` | Assess operational/asset faults, record diagnosis and work evidence, carry out authorized maintenance, and report post-work condition | May attest to technical work performed and observed asset/service condition; should not alone approve a high-impact service interruption or certify a specialist safety outcome outside competence | Separate authorization for material service-affecting interventions; competent specialist/authority for water-safety determinations where required |
+
+### Cross-cutting roles and boundaries already stated by D-012
+
+- **Central Governance:** oversight scope across projects; candidate recipient for matters outside project authority, systemic risks and cross-project governance. D-012 does not define its exact approval powers.
+- **Platform Administrator:** technical platform role; should not be treated as the business approver for water operations or financial decisions merely because of technical access.
+- **External or designated competent authority:** where a decision requires water-quality, public-health, engineering, financial or legal competence not established by the four operational roles, the accountable authority must be explicitly designated. Do not assume a role holder has professional qualification from the role name.
+
+### Separation-of-duties rule proposed for review
+
+For material or hard-to-reverse actions, avoid having the same person originate, approve and independently verify the same action. Where the operating context has too few staff to separate all duties, use an owner-approved compensating control (for example, later independent review, dual evidence, threshold limits, or central oversight) and record why the exception was necessary.
+
+This candidate map is deliberately conservative. It provides a starting point for a responsibility matrix while preserving D-012's four-role limit and leaving actual permission grants, approval thresholds, specialist authorities and escalation routes to explicit owner decisions.
