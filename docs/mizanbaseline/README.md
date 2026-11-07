@@ -1,36 +1,35 @@
 # MIZAN Reference Baseline — Start Here
 
-**Purpose:** Entry point for any human or AI agent working on MIZAN. This file is navigation only; it does not create or override product requirements.
+**Purpose:** Canonical entry point for humans and agents working on MIZAN. This file is navigation only; it does not create or override product requirements.
 
 ## Required reading order
 
-1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.0.md`.
-2. **Official owner references (repository text extracts):**
-   - `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`
-   - `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md`
-   - `official-reference-extracts/MIZAN_Decision_Log_v0.1.extract.md`
-   - The original DOCX files remain the owner-maintained sources in the owner's ChatGPT Library; extracts are not byte-identical copies.
-3. **Newer explicit owner decision:** `official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md` (D-012), plus traceability at `decisions/2026-10-15-four-operational-roles.md`. The addendum must be transcribed into the owner-maintained Decision Log or a formally versioned successor.
-4. **Supplementary product reference:** `MIZAN_Master_Product_Reference_v1.0.docx` is the source document for its repository Markdown counterpart. Read `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.0.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.0.md` before treating the DOCX and Markdown as equivalent. Semantic parity is not yet closed.
-5. **Execution rules:** `MIZAN_Agent_Execution_Contract_v1.0.md`.
-6. **Scoped architecture/governance documents:** read only when relevant, and apply the precedence in the authority index.
+1. **Authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.1.md`.
+2. **Owner-approved decisions:** `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md` (D-001–D-012). The source is the owner-maintained `MIZAN_Decision_Log_v0.2_CORRECTED.docx` in the owner's Library. The v0.1 DOCX and extract remain preserved as historical records.
+3. **Foundational product reference:** `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`. The owner-maintained DOCX remains the source.
+4. **Detailed product specification:** `MIZAN_Master_Product_Reference_v1.0.docx` (source) and `MIZAN_Master_Product_Reference_v1.0.md` (repository mirror). See `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.1.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.1.md` for the content comparison and its limits.
+5. **Observed system state:** `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md`, dated 2026-10-03 and historical. For a later but narrower production catalog snapshot, consult `../audits/production-baseline-2026-11-05.md`; it is not a full replacement baseline.
+6. **Execution rules:** `MIZAN_Agent_Execution_Contract_v1.1.md`.
+7. **Scoped technical documents:** architecture, security, governance, integration, and delivery documents apply only within their declared scope and the authority hierarchy.
 
-## Current role decision
+## Canonical child-project operational roles
 
-Every child water-project tenant must have these four operational roles:
+Every child water-project tenant must have exactly these four operational roles:
 
 - `project_manager`
 - `meter_reader`
 - `collection_officer`
 - `operations_maintenance`
 
-Platform Administrator is a technical role. Central Governance is a separate oversight scope; neither is a fifth child-project operational role.
+Platform Administrator is a technical platform role. Central Governance is a separate oversight scope; neither is a fifth child-project operational role.
 
-## Rules for agents
+## Agent rules
 
+- Read the authority index before interpreting conflicting sources.
+- Do not use the withdrawn PR #122 branch or its files/proposals as reference material.
 - Do not silently select a convenient source when documents differ.
-- Do not claim extracted text is identical to a DOCX source.
-- Treat the Current System Baseline as dated evidence, not current truth until re-verified.
+- Do not claim extracted text is byte-identical to a DOCX source.
+- Treat the Current System Baseline v0.1 as dated evidence, not current truth until re-verified.
 - Treat code, database, deployment, logs, and tests as evidence of implementation, not authority to redefine the product.
-- Record unresolved conflicts and do not implement a product decision that has not been authorized.
-- This documentation baseline does not itself authorize code, database, production-data, or deployment changes.
+- Record unresolved conflicts and do not implement an unauthorized product decision.
+- This documentation baseline does not authorize code, database, production-data, deployment, merge, or release changes.
