@@ -84,3 +84,26 @@ A complete read of the owner Library Product Reference DOCX through pages 22–2
 Direct inspection of the owner DOCX pages 22–24 confirms section 17 contains the same P0-01–P0-22 and P1-01–P1-15 catalog and P2 policy as Markdown. Reversed identifiers in extracted text are a mixed RTL/LTR extraction artifact, not evidence that the IDs are absent from Word.
 
 The DOCX uses one goal label for each quality gate; the Markdown mirror repeated the label on all eight gate-goal lines. The duplicate labels were corrected in the Markdown mirror only in commit `656b0899579159d5454d0e4b6a7c53bc67f2d272`. The owner DOCX remains unchanged. This is a verified editorial synchronization correction, not closure of full semantic parity.
+
+
+## Documentation-unification update — 2026-11-07
+
+### Completed in the documentation branch
+
+- A scoped authority matrix has been issued as `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.1.md`; the prior v1.0 file is preserved unchanged. The matrix distinguishes product decisions, target product definition, detailed product behavior, dated system baseline, agent execution procedure, navigation, and implementation evidence.
+- The Product Reference Markdown derivative was aligned to the owner DOCX for the nine-domain global standards/Yemen-context table, the detailed section 19 governance rules, and the general evidence-before-completion rule. The Markdown header now identifies the document as a subordinate detailed reference, not an independent product authority or delivery contract.
+- `README.md` now provides one canonical reading sequence and explicitly classifies the Master Prompt V2 outline as an outline, not a verified completed prompt.
+- The Agent Execution Contract now points to Authority Index v1.1.
+- A repository Markdown successor `MIZAN_Decision_Log_v0.2.md` preserves D-001–D-011 and adds the owner-approved D-012 decision dated 2026-10-15. The original v0.1 source remains unchanged.
+
+### Still not certified / unresolved
+
+1. **Full DOCX/Markdown semantic parity:** the targeted omissions above are aligned, but the entire body of all 19 sections, 22 workflow specifications, all acceptance criteria/exceptions, citations/footnotes, and visual RTL/LTR layout have not been certified line by line. Status: **NOT VERIFIED**.
+2. **Decision Log v0.2 DOCX archival:** the Markdown successor is present in the repository. A matching DOCX rendering has been generated as a separate deliverable; it is not yet established as stored in the owner's Library or repository. Do not describe the owner Library v0.1 as modified.
+3. **Master Prompt V2:** only `MIZAN_PLATFORM_2026_MASTER_PROMPT_V2_Outline.docx` is located in the reviewed set. A separate completed Master Prompt V2 is **NOT VERIFIED**. The Agent Execution Contract is a distinct available artifact; no claim is made that it is formally the same document or supersedes an unseen artifact.
+4. **Package v1.1:** a refreshed agent package must be assembled from the exact current branch artifacts and verified by archive listing and hashes before it can be called synchronized. The old ZIP remains unchanged.
+5. **Owner review / merge:** the documentation changes are isolated on `docs/reference-unification-2026-11-07`. They are not merged to `main`; PR review and merge remain separate owner-controlled actions.
+
+### Change boundary
+
+Only documentation files were changed in the branch. No product requirements, application code, database schema/data, grants, migrations, Vercel configuration, production deployment, or live system state were changed.
