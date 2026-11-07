@@ -36,7 +36,7 @@ See Product Reference Crosswalk v1.1 for the detailed table inventory and all re
 
 ## 4. Execution procedure and prompt status
 
-- `MIZAN_Agent_Execution_Contract_v1.0.md` is a distinct agent execution-procedure document. It does not redefine product meaning.
+- `MIZAN_Agent_Execution_Contract_v1.1.md` is the current distinct agent execution-procedure document; v1.0 remains preserved as its historical predecessor. The contract does not redefine product meaning.
 - `MIZAN_PLATFORM_2026_MASTER_PROMPT_V2_Outline.docx` is an outline. A separate completed Master Prompt V2 was not located in the inspected source set. Do not fill the outline's future placeholders or claim that the Agent Execution Contract is the same artifact or formally supersedes an unseen prompt.
 - `README.md`, package `START_HERE.md`, and the Authority Index are navigation/governance aids, not independent product requirements.
 
