@@ -2,7 +2,7 @@
 
 ## 0. Authority
 
-This document is the execution contract for the coding/building agent. It is subordinate only to explicit newer product decisions from the owner, and otherwise governs discovery, implementation, testing, security review and release preparation.
+This document governs the execution procedure for the coding/building agent: discovery, implementation, testing, security review, evidence, and release preparation. For product meaning and required business behavior, the owner-designated product references and explicit owner decisions govern. This contract does not independently redefine product behavior. Within the execution-process scope, the agent must follow this contract.
 
 The product reference describes business behavior and acceptance outcomes. It intentionally does NOT prescribe current repository names, database tables, functions, pages, files, routes, APIs, libraries, or a specific architecture. The agent MUST discover the existing implementation before changing it.
 
