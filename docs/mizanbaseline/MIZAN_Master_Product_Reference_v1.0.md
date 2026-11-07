@@ -1,7 +1,7 @@
 # MIZAN AI — Master Product Reference v1.0
 
 **Status:** Supplementary detailed product/engineering reference. It is subordinate to the owner-designated official references and explicit newer owner decisions; it does not independently supersede them.
-**Scope:** Detailed product behavior, operating model, information model, intelligence, governance, UX, performance, capabilities, requirements, and acceptance outcomes. Agent execution procedure is governed separately by `MIZAN_Agent_Execution_Contract_v1.0.md`.
+**Scope:** Detailed product behavior, operating model, information model, intelligence, governance, UX, performance, capabilities, requirements, and acceptance outcomes. Agent execution procedure is governed separately by `MIZAN_Agent_Execution_Contract_v1.1.md`.
 **Important:** This reference intentionally avoids prescribing current code, database, routes, pages, functions, libraries, or deployment architecture. The implementation agent must discover the current path before modifying it.
 
 ## Reference basis
