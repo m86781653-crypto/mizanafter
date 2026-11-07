@@ -27,7 +27,9 @@ The Library also contains `MIZAN_PLATFORM_2026_MASTER_PROMPT_V2_Outline.docx`. I
 | Decision Log v0.2 corrected DOCX | `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md` | New mirror; clean single header row; D-001–D-012 |
 | Product Reference v1.0 DOCX | `MIZAN_Master_Product_Reference_v1.0.md` | Content-level semantic parity closed for enumerated units |
 
-The original DOCX extracts are text mirrors; they do not preserve exact Word layout. The Decision Log v0.2 Markdown mirror was transcribed from the corrected v0.2 DOCX, not from the withdrawn PR #122 branch.
+The original DOCX extracts are text mirrors; they do not preserve exact Word layout. A normalized token-coverage check of the three v0.1 source DOCX reads against their repository extracts found no source-only token occurrences; the mirror-only additions are provenance/formatting notices, so this is a content-presence check, not exact sequence or visual parity. The Decision Log v0.2 Markdown mirror was transcribed from the corrected v0.2 DOCX, not from the withdrawn PR #122 branch.
+
+The inspected `main` tree contains no standalone root `START_HERE.md`. The existing `docs/mizanbaseline/README.md` is the repository entry point and now contains the required reading order and agent rules; no duplicate file was invented.
 
 ## 3. Product Reference content verification
 
