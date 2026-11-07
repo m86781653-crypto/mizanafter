@@ -223,3 +223,39 @@ Until these decisions are made, this document remains non-binding and must not b
 - ISO/IEC FDIS 42105 appeared in the standards search as a draft/final-draft item, not a confirmed published International Standard; it is not treated here as a binding requirement.
 
 These sources inform the proposal; they do not automatically impose certification, legal compliance, or a particular architecture on MIZAN. Yemen-specific operating conditions and the owner's product decisions remain controlling.
+
+
+## 15. Initial crosswalk against the 22 existing workflows
+
+This is a coverage analysis, not an approved permission matrix. The proposed class indicates where additional controls may be needed; individual events can move to a stricter class when evidence, impact or context warrants it.
+
+| Existing workflow | Proposed control emphasis | Why this needs attention |
+|---|---|---|
+| 1. Entry of an existing project | A for structured capture; B for uncertain or conflicting baseline evidence; human confirmation of material baseline facts | A baseline becomes the reference point for later comparisons and must preserve known/unknown provenance |
+| 2. New project | A for completeness/progress checks; human decision at material stage/readiness gates | AI or automation may assist but cannot manufacture evidence that a stage is complete |
+| 3. Water production event | A for calculations after validated measurement; B for suspect/missing readings; C where a decision materially affects operations | The approved production measurement drives dependent operational state |
+| 4. Storage/available water | A for deterministic balance calculations; B for unexplained imbalance or inconsistent inputs | Current balance must reconcile to accepted events and retain history |
+| 5. Field meter reading | B by default when extraction/identity is uncertain; A only after required identity and reading validation | Preserve original image, extracted value, confidence/context and human correction where needed |
+| 6. Consumption and entitlement | A for approved tariff/rule calculations; C for exceptions, corrections or discretionary changes | Calculation and authorization to change a customer's entitlement or amount are separate |
+| 7. Payment and collection | A for matching/reconciliation within approved rules; C for refunds, reversals, write-offs or disputed adjustments | Financial execution and exceptions require explicit authority and traceable reconciliation |
+| 8. Fault and maintenance | B for triage/diagnosis; C for material service-impacting intervention; verify operational result | Closing a work item is not proof that the fault or service impact was resolved |
+| 9. Service interruption and restoration | A for recording/timing/status updates; B/C for cause assessment and consequential service decisions | Distinguish reporting an outage from authorizing an intervention or confirming restoration |
+| 10. Abnormal-condition detection | B: alert/review rather than autonomous consequential action | Detection requires context, explanation, false-positive handling and accountable disposition |
+| 11. Smart alert | A for routing a valid alert; B/C/D escalation according to consequence | Sending a notification is not the same as resolving the underlying condition |
+| 12. Offline work | A for durable local capture and safe retry; B for material conflicts | Local save/sync status must remain visible; no silent loss or overwrite |
+| 13. Conflict and synchronization | B for conflicting material records; deterministic A only for explicitly safe duplicate/idempotency rules | Preserve both versions and route unresolved semantic conflicts for review |
+| 14. AI-human disagreement | B: preserve both outputs and require documented adjudication where the result matters | Corrections and disagreement are evaluation evidence, not grounds for silently changing policy |
+| 15. Period report | A for reproducible aggregation; human review before formal issuance where required by the organization | Every figure needs period, definition, source, quality and correction lineage |
+| 16. Period close | C for authorization of close and exceptions; A only for validated mechanical preparation | Closing fixes historical results and must not be triggered merely by an automated schedule |
+| 17. Next-period opening | A for carry-forward under explicit approved rules; B for missing/inconsistent source balances | Every continuing value must trace to the prior close and exceptions must not be silently resolved |
+| 18. Multi-level visibility | A for aggregation after access checks; D/escalation for suspected unauthorized exposure | Aggregation must preserve source context and tenant/project authorization boundaries |
+| 19. Decision returned to project | C: record accountable decision, authorization, local execution and measured impact | Higher-level direction must not erase local responsibility or skip outcome verification |
+| 20. Full traceability | A for assembling available audit lineage; B/escalation when a material link is missing | A trace report must reveal missing evidence rather than imply completeness |
+| 21. Water safety and risk | D for credible high-consequence safety concerns; qualified human assessment and documented follow-up | AI/indicators cannot be presented as a health guarantee or substitute for competent assessment |
+| 22. Energy affecting water | A for validated calculations/monitoring; B for anomalies; C for consequential operational changes | Preserve the link between energy, pumping, production, service and cost |
+
+### Crosswalk review conclusion
+
+All 22 workflows can be related to the proposed control loop without adding a new business workflow. The greatest need for explicit human authority appears in financial exceptions, service-affecting decisions, period close, higher-level decisions returned to projects, and water-safety escalation. The greatest need for evidence review appears in field readings, abnormal-condition detection, AI-human disagreement, offline conflicts and maintenance outcomes.
+
+The exact risk class, approver, reviewer, executor, verifier, threshold, response time and escalation destination remain owner decisions. The crosswalk does not assign these to `project_manager`, `meter_reader`, `collection_officer` or `operations_maintenance`.
