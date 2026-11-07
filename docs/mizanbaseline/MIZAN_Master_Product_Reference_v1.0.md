@@ -1,11 +1,29 @@
 # MIZAN AI — Master Product Reference v1.0
 
-**Status:** Authoritative product/business reference for implementation and verification, unless superseded by an explicit newer product decision.
-**Scope:** Product behavior, operating model, information model, intelligence, governance, UX, performance, capabilities, requirements, and delivery contract.
+**Status:** Supplementary detailed product/engineering reference. It is subordinate to the owner-designated official references and explicit newer owner decisions; it does not independently supersede them.
+**Scope:** Detailed product behavior, operating model, information model, intelligence, governance, UX, performance, capabilities, requirements, and acceptance outcomes. Agent execution procedure is governed separately by `MIZAN_Agent_Execution_Contract_v1.0.md`.
 **Important:** This reference intentionally avoids prescribing current code, database, routes, pages, functions, libraries, or deployment architecture. The implementation agent must discover the current path before modifying it.
 
 ## Reference basis
 The reference incorporates current relevant guidance available through 3 October 2026, including ISO water-service standards, WHO small-water-supply guidance, World Bank Digital Water, NIST AI/cybersecurity guidance, OWASP application/API/GenAI security, and W3C accessibility/web standards, then adapts those principles to the Yemen operating context.
+
+
+
+## Global reference framework and Yemen context
+
+The following reference domains and their stated use in MIZAN are transcribed from the owner Product Reference DOCX. This table identifies the source guidance and the intended application stated by that reference; it does not claim certification or implementation compliance.
+
+| المجال | المرجع | ما نأخذه منه | التطبيق في MIZAN |
+|---|---|---|---|
+| المياه والخدمة | ISO 24512:2024 / ISO 24510:2024 | إدارة الخدمة، تقييمها، احتياجات المستخدم، مؤشرات الأداء | تعريف النتائج والخدمة والمؤشرات دون نسخ معيارية غير لازمة |
+| الإمدادات الصغيرة والسلامة | WHO 2024 + Water Safety Planning | الإدارة القائمة على المخاطر، المراقبة، التحسين التدريجي | إدراج المخاطر والسلامة عندما تكون ضمن نطاق المشروع |
+| اكتشاف الأحداث | ISO/TS 24522:2019 | اكتشاف وتصنيف التغيرات غير الطبيعية | تنبيهات قائمة على سياق وسبب وأثر |
+| الأصول | ISO 55001:2024 | إدارة دورة حياة الأصل | ربط الحالة والتشغيل والصيانة والتاريخ |
+| الذكاء الاصطناعي | NIST AI RMF + GenAI Profile + ISO/IEC 42001/23894 | إدارة المخاطر، التقييم، الحوكمة، التتبع | AI مساعد/متحقق وليس مصدر حقيقة تلقائي |
+| أمن التطبيق والواجهة البرمجية | OWASP ASVS 5.0.0 + API Top 10 2023 | التحقق من الأمن، العزل، التفويض، الإدخال، الأصول | اختبارات سلبية وصلاحيات على مستوى البيانات/الخدمة |
+| الأمن المؤسسي | NIST CSF 2.0 + SP 800-61r3 + ISO/IEC 27001:2022 | الحوكمة والحماية والكشف والاستجابة والتعافي | أمن دورة حياة وليس فحصًا نهائيًا |
+| الوصولية والويب | WCAG 2.2 / ISO/IEC 40500:2025 + PWA/Web standards | إتاحة الاستخدام، الويب القابل للتثبيت، offline primitives | واجهة عربية وميدانية على الهاتف |
+| السياق اليمني | UNDP/UNICEF Yemen | قيود الكهرباء والوقود والريف والطاقة الشمسية والحاجة للخدمات المستدامة | offline-first، طاقة/اتصال غير موثوقين، تشغيل محلي |
 
 ## Foundation map
 The full product reference consists of 15 foundations:
@@ -627,11 +645,26 @@ The full product reference consists of 15 foundations:
 - شرط العبور: مراجعة مستقلة، evidence pack، خطة rollback واستمرار واضح.
 
 ## 19. إدارة المرجع والتغيير
-**هدف الخطوة:** منع تحول المرجع إلى مصدر فوضى أو تناقض أثناء التطوير.
-- قرار منتج جديد يغير السلوك يجب توثيقه قبل اعتماده كأساس للتنفيذ.
-- كل إصدار مرجعي يحمل رقمًا وتاريخًا.
-- كل ميزة جديدة يجب أن ترتبط بمشكلة ونتيجة ومتطلب أو قرار موثق.
-- الوكيل لا يغير تعريف المنتج بصمت.
+**هدف الخطوة:** منع تحوّل المرجع نفسه إلى مصدر فوضى أو تناقض أثناء التطوير.
+
+### مرجعية القرار
+- هذا المرجع يصف السلوك والنتيجة. قرار منتج جديد يغيّر السلوك يجب توثيقه كقرار جديد قبل أن يصبح أساسًا للتنفيذ.
+- عند وجود تعارض بين الواقع الحالي والمرجع، يعالج الوكيل التنفيذ إن كان السلوك معلومًا؛ أما القرار المنتجـي الجديد فيُعامل كقرار مستقل.
+
+### إدارة الإصدارات
+- كل إصدار مرجعي يحمل رقمًا وتاريخًا، ويجب أن يوضح ما تغير ولماذا.
+- لا يُحذف قرار سابق؛ يُستبدل فقط بقرار أحدث صريح إذا تغيرت المتطلبات.
+
+### منع الانحراف
+- أي ميزة جديدة يجب أن تربط بمشكلة ونتيجة ومتطلب أو قرار موثق.
+- أي تغيير يضيف تعقيدًا للمستخدم أو التشغيل يجب أن يثبت فائدته ويقلل خطره، لا أن يبرر نفسه بإمكانية التنفيذ.
+- التغييرات التقنية التي لا تغير السلوك المطلوب لا تحتاج إعادة كتابة المرجع، لكنها تحتاج توثيقًا هندسيًا مناسبًا.
+
+### قاعدة الوكيل
+- الوكيل مسؤول عن اكتشاف الواقع، التنفيذ، الاختبار، والمقارنة مع المرجع؛ وليس مخولًا بتغيير تعريف المنتج بصمت.
+
+### حالة الاكتمال
+- اكتمال تعريف السلوك والمتطلبات وبوابات الإثبات في المرجع لا يعني أن النظام الحالي أصبح مكتملًا تقنيًا. الجاهزية التقنية لا تُعلن إلا بعد تنفيذ حزمة وكيل البناء ونجاح بواباتها.
 
 ## حالة الاكتمال
 هذا المرجع مكتمل من الناحية المنتجية/التشغيلية عندما تكون الأقسام 1–19 حاضرة. هذا لا يعني أن النظام الحالي مكتمل؛ الجاهزية التقنية تتطلب نجاح بوابات التنفيذ والاختبار.
