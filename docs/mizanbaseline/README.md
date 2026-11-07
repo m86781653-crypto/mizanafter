@@ -4,12 +4,13 @@
 
 ## Mandatory reading sequence
 
-1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.2.md`.
-2. **Owner-designated references:**
-   - `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`
-   - `MIZAN_Decision_Log_v0.2.md` (D-001–D-012; v0.1 remains preserved). The v0.2 DOCX rendering is a separate generated artifact; it does not mean the owner Library v0.1 source was overwritten.
-   - `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md` (dated historical evidence, not current truth without re-verification)
-   - Owner-maintained DOCX files remain the source lineage; extracted text does not preserve all Word formatting.
+1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.3.md`.
+2. **Owner-designated references and repository reading copies:**
+   - Source: `MIZAN_Master_Reference_v0.1.docx`; clean text mirror: `official-reference-extracts/MIZAN_Master_Reference_v0.1.clean-extract.md`.
+   - Decision history: `MIZAN_Decision_Log_v0.2.md` (D-001–D-012; v0.1 source remains preserved). The v0.2 DOCX rendering is separate and must show version v0.2; it does not overwrite the owner Library v0.1.
+   - Source: `MIZAN_Current_System_Baseline_v0.1.docx`; clean text mirror: `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.clean-extract.md`. This is dated historical evidence, not current truth without re-verification.
+   - Clean mirror of owner Decision Log v0.1: `official-reference-extracts/MIZAN_Decision_Log_v0.1.clean-extract.md`.
+   - The earlier `*.extract.md` files are preserved as historical extraction artifacts; prefer the `*.clean-extract.md` files for repository reading. The DOCX files remain the source lineage.
 3. **Supplementary detailed product reference:** read `MIZAN_Master_Product_Reference_v1.0.docx`, then `MIZAN_Master_Product_Reference_v1.0.md` and `MIZAN_PRODUCT_REFERENCE_SOURCE_PARITY_SUPPLEMENT_v1.0.md`. The DOCX remains the owner source. Content-level parity and intentional normalizations are recorded in `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.1.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.1.md`.
 4. **Execution rules:** `MIZAN_Agent_Execution_Contract_v1.0.md`.
 5. **Scoped architecture, governance, and implementation evidence:** only when relevant, applying the authority and conflict rules above.
@@ -31,7 +32,7 @@ Platform Administrator is a technical platform role. Central Governance is a sep
 - Do not silently select a convenient source when authoritative documents differ.
 - Treat the Current System Baseline as dated evidence, not current truth until re-verified.
 - Treat code, database, deployment, logs, and tests as evidence of implementation, not authority to redefine the target product.
-- Do not claim extracted text is identical to its DOCX source; state the exact verified scope and any representation normalization.
+- Use clean extracts as reading aids, never as replacements for owner DOCX sources.
 - Record ambiguity as **UNRESOLVED / OWNER DECISION REQUIRED**; stop only the affected decision or implementation.
 - The Agent Execution Contract governs discovery and execution. It does not authorize an agent to change product meaning.
 - This reference package does not authorize code, database, production-data, merge-to-main, or deployment changes by itself.
