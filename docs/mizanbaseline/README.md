@@ -4,7 +4,7 @@
 
 ## Mandatory reading sequence
 
-1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.4.md`.
+1. **Reference authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.5.md`.
 2. **Owner-designated references and repository reading copies:**
    - Source: `MIZAN_Master_Reference_v0.1.docx`; clean text mirror: `official-reference-extracts/MIZAN_Master_Reference_v0.1.clean-extract.md`.
    - Decision history: `MIZAN_Decision_Log_v0.2.md` (D-001–D-012; v0.1 source remains preserved). The v0.2 DOCX rendering is separate and must show version v0.2; it does not overwrite the owner Library v0.1.
@@ -13,7 +13,7 @@
    - The earlier `*.extract.md` files are preserved as historical extraction artifacts; prefer the `*.clean-extract.md` files for repository reading. The DOCX files remain the source lineage.
 3. **Supplementary detailed product reference:** read `MIZAN_Master_Product_Reference_v1.0.docx`, then `MIZAN_Master_Product_Reference_v1.0.md` and `MIZAN_PRODUCT_REFERENCE_SOURCE_PARITY_SUPPLEMENT_v1.0.md`. The DOCX remains the owner source. Content-level parity and intentional normalizations are recorded in `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.1.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.1.md`.
 4. **Full reference-set crosswalk and audit:** `MIZAN_REFERENCE_SET_CROSSWALK_v1.0.md` and `MIZAN_REFERENCE_SET_AUDIT_v1.0.md`.
-5. **Execution rules:** `MIZAN_Agent_Execution_Contract_v1.0.md`.
+5. **Execution rules:** `MIZAN_Agent_Execution_Contract_v1.1.md`.
 6. **Scoped architecture, governance, and implementation evidence:** only when relevant, applying the authority and conflict rules above.
 
 ## Current owner-approved role decision
