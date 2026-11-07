@@ -1,6 +1,6 @@
 # MIZAN AI — AGENT EXECUTION CONTRACT v1.1
 
-**Revision note:** This successor preserves the v1.0 execution procedure and updates its authority-index pointer to v1.4. No product requirement or execution phase is added or removed. The v1.0 file remains preserved.
+**Revision note:** This successor preserves the v1.0 execution procedure and updates its authority-index pointer to v1.5. No product requirement or execution phase is added or removed. The v1.0 file remains preserved.
 
 ## 0. Authority
 
@@ -10,7 +10,7 @@ The product reference describes business behavior and acceptance outcomes. It in
 
 ## 0.1 Reference authority and conflict resolution
 
-Before implementation, read `docs/mizanbaseline/MIZAN_REFERENCE_AUTHORITY_INDEX_v1.4.md` and the available authoritative references. Follow the precedence defined there. The latest explicit owner decision controls only where it clearly supersedes an earlier decision; the current code and production state are evidence to inspect, not substitutes for the target product definition.
+Before implementation, read `docs/mizanbaseline/MIZAN_REFERENCE_AUTHORITY_INDEX_v1.5.md` and the available authoritative references. Follow the precedence defined there. The latest explicit owner decision controls only where it clearly supersedes an earlier decision; the current code and production state are evidence to inspect, not substitutes for the target product definition.
 
 The owner-approved decision dated 2026-10-15 requires exactly four operational roles per child water-project tenant: `project_manager`, `meter_reader`, `collection_officer`, and `operations_maintenance`. The platform administrator and central governance scope are not child-project operational roles.
 
