@@ -4,7 +4,7 @@
 
 ## Required reading order
 
-1. **Authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.1.md`.
+1. **Authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.2.md`.
 2. **G1 reference and requirements status:** `MIZAN_G1_REFERENCE_REQUIREMENTS_CLOSURE_PACK_v0.2.md` and `MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.2.md`. G1 remains OPEN / NOT PASSED until its exit criteria and owner approval are complete.
 3. **Dated owner clarifications:** `decisions/2026-11-13-owner-approved-product-clarifications.md` (supplemental record; not a numbered D-013 and not a replacement for the owner Decision Log DOCX).
 4. **Owner-approved decisions:** `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md` (D-001–D-012). The source is the owner-maintained `MIZAN_Decision_Log_v0.2_CORRECTED.docx` in the owner's Library. The v0.1 DOCX and extract remain preserved as historical records.
