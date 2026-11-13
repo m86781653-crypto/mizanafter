@@ -179,7 +179,7 @@ The current authorization for this work is limited to adding/updating G1 documen
 
 ## 11. G1 gate result
 
-<status>OPEN — NOT PASSED</status>
+**OPEN — NOT PASSED**
 
 **Reason:** Requirement traceability and acceptance-criteria coverage are incomplete; source/mirror limitations remain explicitly unresolved; multiple product definitions remain partially specified or unverified; owner closure approval has not been recorded for this consolidated G1 pack.
 
