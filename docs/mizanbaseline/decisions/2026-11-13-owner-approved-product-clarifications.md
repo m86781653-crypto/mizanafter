@@ -8,7 +8,7 @@
 
 ## 1. Relationship to the canonical references
 
-This supplement is subordinate to the owner-approved reference hierarchy in `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.4.md`. It records explicit owner clarifications approved on 2026-11-13 for the subjects below. It does not replace the Master Reference, Master Product Reference, Current System Baseline, or Decision Log v0.2. Where the supplement narrows an open subject, apply only the stated scope; do not infer unstated thresholds, formulas, roles, permissions, or implementation details.
+This supplement is subordinate to the owner-approved reference hierarchy in `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.5.md`. It records explicit owner clarifications approved on 2026-11-13 for the subjects below. It does not replace the Master Reference, Master Product Reference, Current System Baseline, or Decision Log v0.2. Where the supplement narrows an open subject, apply only the stated scope; do not infer unstated thresholds, formulas, roles, permissions, or implementation details.
 
 ## 2. Approved clarifications
 
