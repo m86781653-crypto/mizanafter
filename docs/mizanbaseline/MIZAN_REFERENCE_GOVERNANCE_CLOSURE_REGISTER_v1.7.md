@@ -9,7 +9,7 @@
 
 Register v1.1 closed the enumerated reference-unification work packages RG-01 through RG-05 and explicitly classified RG-06 (requirement reconciliation against implementation) as out of scope. It did not establish implementation conformance and did not, by itself, pass the project-program G1 gate.
 
-This v1.5 record preserves those historical dispositions. It adds the owner clarifications approved on 2026-11-13 and records the current G1 status without retroactively rewriting v1.1.
+This v1.6 record preserves those historical dispositions. It adds the owner clarifications approved on 2026-11-13 and records the current G1 status without retroactively rewriting v1.1.
 
 ## 2. Work package status
 
