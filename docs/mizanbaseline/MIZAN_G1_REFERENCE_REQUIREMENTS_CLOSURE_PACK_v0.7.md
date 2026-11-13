@@ -41,7 +41,7 @@ Excluded:
 | MIZAN_Master_Product_Reference_v1.0.docx | Owner-maintained detailed product source, 25 pages | `MIZAN_Master_Product_Reference_v1.0.md` | Content-level semantic crosswalk for enumerated units; no byte/visual parity claim |
 | MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.1.md | Repository audit record | Existing PR #123 file | Closed only its enumerated reference-unification work packages; requirement reconciliation was explicitly out of scope |
 | MIZAN_REFERENCE_PARITY_AUDIT_v1.2.md | Repository audit record | Existing PR #123 file | Records the source/mirror method and limitations |
-| MIZAN_REFERENCE_AUTHORITY_INDEX_v1.5.md | Owner-approved authority structure accepted 2026-11-08 | Existing PR #123 file | Governs precedence and conflict handling |
+| MIZAN_REFERENCE_AUTHORITY_INDEX_v1.7.md | Owner-approved authority structure accepted 2026-11-08 | Existing PR #123 file | Governs precedence and conflict handling |
 | MIZAN_Agent_Execution_Contract_v1.1.md | Owner-approved execution instrument under the accepted hierarchy | Existing PR #123 file | Governs execution method; does not redefine product behavior |
 | MIZAN_PLATFORM_2026_MASTER_PROMPT_V2_Outline.docx | Library artifact inspected | No completed v2.0 prompt mirror | Outline only; completed v2.0 prompt remains unverified |
 | Owner-approved product clarifications dated 2026-11-13 | Explicit owner approval in project conversation | `decisions/2026-11-13-owner-approved-product-clarifications.md` | Supplemental dated record; not a numbered D-013 and not yet incorporated into a new owner Decision Log DOCX |
