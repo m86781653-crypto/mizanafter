@@ -19,7 +19,7 @@ This v1.2 record preserves those historical dispositions. It adds the owner clar
 | RG-02 | Validate source extracts | CLOSED for inspected source set, with stated limits | Source DOCX files remain owner sources; Decision Log v0.2 exact ordered parity is not certified |
 | RG-03 | Product Reference DOCX/Markdown parity | CLOSED for enumerated semantic content | Crosswalk v1.1 covers listed content units; no byte/visual parity |
 | RG-04 | Synchronize D-012 | CLOSED in repository reference set | Decision Log v0.2 mirror records D-012; no implementation conformance claim |
-| RG-05 | Ratify reference authority | CLOSED for hierarchy accepted 2026-11-08 | Authority Index v1.2 is the current hierarchy; v1.1 remains historical |
+| RG-05 | Ratify reference authority | CLOSED for hierarchy accepted 2026-11-08 | Authority Index v1.3 is the current hierarchy; v1.2 and v1.1 remain historical |
 | RG-06 | Reconcile requirements against implementation | NOT STARTED / OUT OF SCOPE OF THIS PR | Requires a separately authorized G2/G4 implementation assessment; no implementation status is inferred |
 | G1-01 | Record 2026-11-13 owner clarifications | RECORDED | See `decisions/2026-11-13-owner-approved-product-clarifications.md`; supplemental record, not numbered D-013 |
 | G1-02 | Complete requirement-to-source-to-acceptance traceability | MATRIX DRAFTED — OWNER REVIEW OPEN | `MIZAN_P0_P1_REQUIREMENT_TRACEABILITY_MATRIX_v0.1.md` maps 22 P0 + 15 P1 rows to source anchors and proposed criteria; 0 implementation assessments and 0 tests performed under G1 |
