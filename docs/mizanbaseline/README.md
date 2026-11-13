@@ -4,8 +4,8 @@
 
 ## Required reading order
 
-1. **Authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.2.md`.
-2. **G1 reference and requirements status:** `MIZAN_G1_REFERENCE_REQUIREMENTS_CLOSURE_PACK_v0.2.md` and `MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.2.md`. G1 remains OPEN / NOT PASSED until its exit criteria and owner approval are complete.
+1. **Authority and conflict rules:** `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.3.md`.
+2. **G1 reference and requirements status:** `MIZAN_G1_REFERENCE_REQUIREMENTS_CLOSURE_PACK_v0.3.md`, `MIZAN_P0_P1_REQUIREMENT_TRACEABILITY_MATRIX_v0.1.md`, and `MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.3.md`. The matrix maps all 37 P0/P1 rows to source anchors and proposed criteria; G1 remains OPEN / NOT PASSED pending review, remaining dispositions, and owner approval.
 3. **Dated owner clarifications:** `decisions/2026-11-13-owner-approved-product-clarifications.md` (supplemental record; not a numbered D-013 and not a replacement for the owner Decision Log DOCX).
 4. **Owner-approved decisions:** `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md` (D-001–D-012). The source is the owner-maintained `MIZAN_Decision_Log_v0.2_CORRECTED.docx` in the owner's Library. The v0.1 DOCX and extract remain preserved as historical records.
 5. **Foundational product reference:** `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`. The owner-maintained DOCX remains the source.
