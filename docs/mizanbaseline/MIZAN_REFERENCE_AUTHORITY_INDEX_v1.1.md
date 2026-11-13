@@ -13,7 +13,7 @@ This index establishes one coherent reference set for MIZAN. It preserves the di
 
 Apply these rules together rather than treating every document as interchangeable:
 
-1. **Explicit owner-approved decisions** control the specific subject they address. A newer decision supersedes an earlier one only to the extent it explicitly identifies what it changes or replaces. Current record: `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md`, sourced from owner-maintained `MIZAN_Decision_Log_v0.2_CORRECTED.docx`. Preserve v0.1 as historical.
+1. **Explicit owner-approved decisions** control the specific subject they address. A newer decision supersedes an earlier one only to the extent it explicitly identifies what it changes or replaces. Current numbered record: `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md`, sourced from owner-maintained `MIZAN_Decision_Log_v0.2_CORRECTED.docx`. Preserve v0.1 as historical. The dated 2026-11-13 supplement `decisions/2026-11-13-owner-approved-product-clarifications.md` records additional owner-approved clarifications for its stated scope; it is not numbered D-013, does not silently amend v0.2, and must be formally incorporated only through a separately versioned owner Decision Log source.
 2. **Master Reference v0.1** defines foundational product intent, boundaries, and owner-level target model: `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`. The owner-maintained DOCX remains the original source.
 3. **Master Product Reference v1.0** provides detailed operational/product specification, including 22 workflows, the P0/P1 requirements catalog, quality gates, and global/Yemen reference mapping. Its owner DOCX is the source; `MIZAN_Master_Product_Reference_v1.0.md` is the repository mirror. It must remain consistent with the Master Reference and explicit owner decisions.
 4. **Current System Baseline v0.1** records dated system state as of 2026-10-03: `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md`. It is historical evidence, not a current-state assertion. The separately dated production catalog snapshot `docs/audits/production-baseline-2026-11-05.md` is a later, scoped technical observation, not a replacement for the full System Baseline.
@@ -28,7 +28,7 @@ If owner-level sources conflict and the explicit decision history does not resol
 | Layer | Canonical document | Purpose | Status |
 |---|---|---|---|
 | Entry point | `README.md` | Navigation and required reading order | Current |
-| Owner decisions | Decision Log v0.2 | Explicit decisions D-001–D-012 | Current successor |
+| Owner decisions | Decision Log v0.2 + dated 2026-11-13 supplement | D-001–D-012 plus scoped supplemental owner clarifications | v0.2 remains current numbered record; supplement is separately dated and non-numbered |
 | Foundational product | Master Reference v0.1 | Product purpose, boundaries, target model | Owner source; extract mirror |
 | Detailed product | Master Product Reference v1.0 | 15 foundations, 22 workflows, P0/P1, gates 0–7 | Owner DOCX + synchronized Markdown mirror |
 | Observed system | Current System Baseline v0.1 | Dated system-state evidence | Historical |
