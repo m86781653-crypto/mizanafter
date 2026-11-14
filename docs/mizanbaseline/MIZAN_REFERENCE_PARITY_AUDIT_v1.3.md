@@ -7,8 +7,8 @@
 
 ## 1. Canonical source and correct repository mirror
 
-- **Owner source:** Library file `MIZAN_Decision_Log_v0.2_CORRECTED.docx`, owner-maintained.
-- **Repository mirror:** `docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md`.
+- **Owner source:** Library file `MIZAN_Decision_Log_v0.2_CORRECTED.docx`, owner-maintained. SHA-256 of the materialized source bytes inspected for this comparison: `6b085239748ab10ac0fefaa133a3893aa1484852ed033ab6925c17b9204bfe9a`.
+- **Repository mirror:** `docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md`. Git blob SHA after the source-wording restoration: `c5a91d140e93b143ea54783fe71929b388ec9c55`.
 - **Historical metric:** v1.2 recorded 351 source tokens, 441 mirror tokens, and 51 source-only token occurrences. The normalization/tokenization procedure for that historical metric was not sufficiently captured to reproduce it exactly from the record.
 - **Correction to the audit method:** A similarly named Library Markdown file is not the repository mirror and must not be used for this parity check.
 
