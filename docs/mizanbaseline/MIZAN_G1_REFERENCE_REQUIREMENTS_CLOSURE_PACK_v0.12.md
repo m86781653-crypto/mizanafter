@@ -1,7 +1,7 @@
 # MIZAN AI — G1 Reference & Requirements Closure Pack
  
 **Revision:** Draft 0.13
-**Supersedes:** Draft 0.11 (retained as historical revision); v0.10 and earlier remain historical  
+**Supersedes:** Draft 0.12 (retained as historical revision); v0.11 and earlier remain historical  
 **Prepared:** 2026-11-14 (updated after owner acceptance of Decision Log v0.2 content-level parity)  
 **Gate:** G1 — References and Requirements  
 **Status:** **OPEN — NOT PASSED**  
@@ -198,7 +198,7 @@ The current authorization for this work is limited to adding/updating G1 documen
 
 **OPEN — NOT PASSED**
 
-**Reason:** The 37-row matrix is source-mapped and all criteria are owner-ratified, but independent human review remains open; DR/OPEN blocker/defer classifications are owner-approved but accountable-owner assignments and item-level evidence/decisions remain open; Decision Log v0.2 has a controlled content-level comparison with no substantive omission identified, while exact DOCX/layout/visual RTL parity remains uncertified pending owner acceptance; and owner closure approval has not been recorded.
+**Reason:** The 37-row matrix is source-mapped and all criteria are owner-ratified, but independent human review remains open; DR/OPEN blocker/defer classifications are owner-approved but accountable-owner assignments and item-level evidence/decisions remain open; Decision Log v0.2 has a controlled content-level comparison with no substantive omission identified; the owner accepted the documented content-level parity standard and its explicit DOCX/layout/visual RTL limitations; owner closure approval has not been recorded.
 
 **Next G1 work:** Obtain independent human review of the 37 owner-ratified P0/P1 criteria, using the assistant-led second-pass review as supporting evidence but not as independent assurance; assign accountable owners and complete the required evidence/decisions for DR/OPEN items; provide an authoritative source for OPEN-08/OPEN-09 or obtain a separate explicit owner cancellation/redefinition decision; then submit the evidence-backed closure report for owner approval. G1-03 is closed within the limited owner-approved content-level parity scope recorded in `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`.
 
