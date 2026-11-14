@@ -1,9 +1,9 @@
-# MIZAN Reference Governance Closure Register v2.0
+# MIZAN Reference Governance Closure Register v2.1
 
 **Date:** 2026-11-14  
 **Status:** Prior reference-set unification retained; G1 reference/requirements gate remains OPEN / NOT PASSED.  
 **Scope:** Governance record update for the 2026-11-13 owner clarifications and G1 continuation.  
-**Supersedes:** v1.9 for current register status only; v1.9 and earlier remain preserved as historical evidence.
+**Supersedes:** v2.0 for current register status only; v2.0 and earlier remain preserved as historical evidence.
 
 ## 1. Relationship to v1.1
 
@@ -23,7 +23,7 @@ This v1.7 record preserves those historical dispositions. It adds the owner clar
 | RG-06 | Reconcile requirements against implementation | NOT STARTED / OUT OF SCOPE OF THIS PR | Requires a separately authorized G2/G4 implementation assessment; no implementation status is inferred |
 | G1-01 | Record 2026-11-13 owner clarifications | RECORDED | See `decisions/2026-11-13-owner-approved-product-clarifications.md`; supplemental record, not numbered D-013 |
 | G1-02 | Complete requirement-to-source-to-acceptance traceability | 37/37 SOURCE-MAPPED; OWNER RATIFICATION APPROVED; INDEPENDENT HUMAN REVIEW OPEN | `MIZAN_P0_P1_REQUIREMENT_TRACEABILITY_MATRIX_v0.2.md`, the initial ratification supplement, the targeted-amendment approval supplement, and assistant-led second-pass review v0.2; initial owner ratification and later targeted amendments are recorded in separate approval supplements; second-pass review is not independent human assurance; 0 implementation assessments and 0 tests performed under G1 |
-| G1-03 | Resolve/accept Decision Log v0.2 parity limitation | CONTROLLED CONTENT COMPARISON COMPLETE — OWNER ACCEPTANCE OPEN | Controlled 2026-11-14 comparison against the correct repository mirror: 497 source tokens, 698 mirror tokens, 3 known RTL/token-boundary artifacts, and no substantive omission identified in purpose, D-001–D-012, change rule, or version note; exact DOCX/layout/visual RTL parity is not certified; historical 51-token metric retained as non-reproducible |
+| G1-03 | Resolve/accept Decision Log v0.2 parity limitation | CLOSED — OWNER ACCEPTANCE RECORDED (LIMITED CONTENT-LEVEL PARITY) | Owner explicitly accepted the controlled 2026-11-14 comparison and its residual limitations; exact DOCX/layout/visual RTL parity is not certified; owner DOCX remains authoritative; see `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md` |
 | G1-04 | Dispose all G1 DR/OPEN matters | CLASSIFICATION OWNER-APPROVED — ITEM ACCOUNTABILITY / OPEN-08/09 DISPOSITION OPEN | Proposal classifications approved on 2026-11-14; see `decisions/2026-11-14-owner-approved-DR-OPEN-dispositions.md`. Accountable owners remain unassigned; OPEN-08/09 remain Unverified pending source discovery or a separate owner decision |
 | G1-05 | Owner approval of G1 closure | PENDING | No closure approval recorded |
 
@@ -35,7 +35,11 @@ The detailed constraints and evidence limits are recorded in the dated supplemen
 
 ## 3.1 Owner approval of DR/OPEN classification — 2026-11-14
 
-The owner explicitly approved the blocker/conditional-blocker/deferral classifications in `MIZAN_G1_DR_OPEN_DISPOSITION_PROPOSAL_v0.1.md`. The approval is recorded in `decisions/2026-11-14-owner-approved-DR-OPEN-dispositions.md`. This satisfies the owner decision on the proposed classification only. It does not assign accountable owners, resolve the evidence gaps, dispose of OPEN-08/OPEN-09, accept the Decision Log parity limitation, close G1, or authorize G2. The P0/P1 acceptance criteria were separately owner-ratified on 2026-11-14; see the dated approval supplement.
+The owner explicitly approved the blocker/conditional-blocker/deferral classifications in `MIZAN_G1_DR_OPEN_DISPOSITION_PROPOSAL_v0.1.md`. The approval is recorded in `decisions/2026-11-14-owner-approved-DR-OPEN-dispositions.md`. This satisfies the owner decision on the proposed classification only. It does not assign accountable owners, resolve the evidence gaps, dispose of OPEN-08/OPEN-09, close G1, or authorize G2. The P0/P1 acceptance criteria were separately owner-ratified on 2026-11-14; see the dated approval supplement.
+
+## 3.2 Owner acceptance of Decision Log v0.2 parity — 2026-11-14
+
+The owner accepted the documented content-level source/mirror comparison as the applicable parity standard and expressly acknowledged that byte-identical DOCX equivalence, Word layout, visual rendering, and full visual RTL parity are not certified. The owner DOCX remains authoritative. G1-03 is closed only within this limited scope; see `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`.
 
 ## 4. G1 status
 
@@ -43,7 +47,7 @@ The owner explicitly approved the blocker/conditional-blocker/deferral classific
 
 The earlier reference-set alignment is complete for its stated scope. G1 remains open because:
 - the 37-row P0/P1 matrix is source-mapped; initial ratification and the three later targeted amendments are separately owner-approved; the assistant-led second-pass review does not substitute for independent human assurance, which remains open;
-- Decision Log v0.2 content-level comparison found no substantive omission; exact DOCX/layout/visual RTL parity remains uncertified pending owner acceptance;
+- Decision Log v0.2 content-level comparison found no substantive omission and the owner accepted the documented content-level parity standard and residual DOCX/layout/visual RTL limitations; no visual or binary parity is certified;
 - The DR/OPEN blocker/defer classifications are owner-approved, but accountable-owner assignments and item-level evidence/decisions remain open; OPEN-08/OPEN-09 remain Unverified;
 - owner approval of the consolidated G1 closure report is pending.
 
@@ -61,6 +65,6 @@ No G2 transition or implementation audit is authorized by this register.
 
 1. Obtain independent human review of the current v0.2 P0/P1 acceptance criteria, taking account of the assistant-led second-pass review v0.2 and both owner-approval supplements; do not treat that review as independent assurance.
 2. Record the approved blocker/defer classifications from the owner-approved supplement; assign an accountable owner to each DR/OPEN item and obtain the required evidence/decisions, including source discovery or separate owner disposition for OPEN-08/OPEN-09. Do not invent missing product rules.
-3. Review `MIZAN_REFERENCE_PARITY_AUDIT_v1.3.md` and obtain explicit owner acceptance of the documented content-level comparison and remaining DOCX/layout/visual RTL limitations, or a decision on a different parity standard.
+3. G1-03 is closed by the owner acceptance recorded in `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`; preserve its explicit DOCX/layout/visual RTL limitations.
 4. Submit the final G1 evidence pack for explicit owner approval.
 5. Only after G1 approval, request authorization for G2 current-system baseline verification.
