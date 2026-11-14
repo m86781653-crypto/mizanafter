@@ -1,8 +1,8 @@
 # MIZAN AI — G1 Reference & Requirements Closure Pack
  
-**Revision:** Draft 0.12
+**Revision:** Draft 0.13
 **Supersedes:** Draft 0.11 (retained as historical revision); v0.10 and earlier remain historical  
-**Prepared:** 2026-11-14 (updated after owner ratification of P0/P1 acceptance criteria)  
+**Prepared:** 2026-11-14 (updated after owner acceptance of Decision Log v0.2 content-level parity)  
 **Gate:** G1 — References and Requirements  
 **Status:** **OPEN — NOT PASSED**  
 **Execution mode:** Documentation-only; no implementation or production verification performed.  
@@ -171,12 +171,12 @@ G1 may be submitted for owner closure only after:
 6. Conflicts are recorded without silent resolution.
 7. The owner reviews and explicitly approves the G1 closure report.
 
-The current pack does not yet demonstrate all seven criteria. The owner has ratified all 37 P0/P1 acceptance criteria; however, independent human review remains open. The assistant-led second-pass review is not independent assurance. The DR/OPEN classifications are owner-approved, but accountable-owner assignment and item-level evidence/decisions remain pending; OPEN-08/OPEN-09 remain Unverified. Decision Log v0.2 parity acceptance remains open. Therefore G1 is **OPEN / NOT PASSED**.
+The current pack does not yet demonstrate all seven criteria. The owner has ratified all 37 P0/P1 acceptance criteria; however, independent human review remains open. The assistant-led second-pass review is not independent assurance. The DR/OPEN classifications are owner-approved, but accountable-owner assignment and item-level evidence/decisions remain pending; OPEN-08/OPEN-09 remain Unverified. Decision Log v0.2 parity acceptance is now recorded as accepted for the documented content-level comparison only; byte/layout/visual RTL parity remains uncertified. Therefore G1 is **OPEN / NOT PASSED**.
 
 ## 10. Evidence gaps and limitations
 
 - The original owner DOCX files are in the owner Library; the repository extracts are derivatives and not byte-identical source binaries.
-- The earlier 51 source-only token result is retained as a historical, non-reproducible metric because its tokenizer was not recorded. The controlled 2026-11-14 comparison against the correct repository mirror found 497 source tokens, 698 mirror tokens, and three known RTL/token-boundary artifacts; no substantive omission was identified in the source purpose, D-001–D-012 table, change rule, or version note. Exact DOCX binary, Word layout, and visual/RTL parity remain uncertified. Owner acceptance of this documented limitation remains pending; see parity audit v1.3.
+- The earlier 51 source-only token result is retained as a historical, non-reproducible metric because its tokenizer was not recorded. The controlled 2026-11-14 comparison against the correct repository mirror found 497 source tokens, 698 mirror tokens, and three known RTL/token-boundary artifacts; no substantive omission was identified in the source purpose, D-001–D-012 table, change rule, or version note. Exact DOCX binary, Word layout, and visual/RTL parity remain uncertified. The owner accepted this documented content-level standard and its limitations on 2026-11-14; see parity audit v1.3 and the dated owner-acceptance supplement.
 - The completed Master Execution Prompt v2.0 was not found; the inspected V2.0 artifact is an outline. Agent Execution Contract v1.1 is the current repository execution instrument under the accepted hierarchy, not a substitute claim that V2.0 exists.
 - Current System Baseline v0.1 is dated 2026-10-03 and historical. The 2026-11-05 production catalog snapshot is narrower and does not refresh every baseline assertion.
 - The OC-to-P0/P1 mappings in §6 are candidate cross-references, not separately owner-ratified coverage decisions. The 37 P0/P1 acceptance criteria themselves are owner-ratified; independent human review remains open. Neither mapping nor ratification proves implementation conformance or test execution.
@@ -200,6 +200,6 @@ The current authorization for this work is limited to adding/updating G1 documen
 
 **Reason:** The 37-row matrix is source-mapped and all criteria are owner-ratified, but independent human review remains open; DR/OPEN blocker/defer classifications are owner-approved but accountable-owner assignments and item-level evidence/decisions remain open; Decision Log v0.2 has a controlled content-level comparison with no substantive omission identified, while exact DOCX/layout/visual RTL parity remains uncertified pending owner acceptance; and owner closure approval has not been recorded.
 
-**Next G1 work:** Obtain independent human review of the 37 owner-ratified P0/P1 criteria, using the assistant-led second-pass review as supporting evidence but not as independent assurance; assign accountable owners and complete the required evidence/decisions for DR/OPEN items; provide an authoritative source for OPEN-08/OPEN-09 or obtain a separate explicit owner cancellation/redefinition decision; review parity audit v1.3 and explicitly accept the documented content-level comparison and remaining DOCX/layout/visual RTL limitations, or specify a different parity standard; then submit the evidence-backed closure report for owner approval.
+**Next G1 work:** Obtain independent human review of the 37 owner-ratified P0/P1 criteria, using the assistant-led second-pass review as supporting evidence but not as independent assurance; assign accountable owners and complete the required evidence/decisions for DR/OPEN items; provide an authoritative source for OPEN-08/OPEN-09 or obtain a separate explicit owner cancellation/redefinition decision; then submit the evidence-backed closure report for owner approval. G1-03 is closed within the limited owner-approved content-level parity scope recorded in `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`.
 
 **No G2 transition is requested or authorized by this document.**
