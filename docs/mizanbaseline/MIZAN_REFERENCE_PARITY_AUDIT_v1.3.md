@@ -3,7 +3,7 @@
 **Audit date:** 2026-11-14  
 **Supersedes:** v1.2 for the current Decision Log v0.2 source/mirror comparison; v1.2 remains historical.  
 **Scope:** Controlled source-to-mirror content comparison for the corrected Decision Log v0.2, retaining all earlier reference-set and Product Reference findings.  
-**Status:** Decision Log v0.2 content-level comparison repeated against the correct repository mirror. Exact DOCX binary, Word layout, and visual/RTL parity are not claimed. Owner acceptance of the remaining parity limitation is still required for G1.
+**Status:** Decision Log v0.2 content-level comparison repeated against the correct repository mirror. The owner accepted this content-level parity standard on 2026-11-14, expressly acknowledging that exact DOCX binary, Word layout, and visual/RTL parity are not claimed. G1-03 is closed within this limited scope.
 
 ## 1. Canonical source and correct repository mirror
 
@@ -42,7 +42,7 @@ The repository mirror was updated on this date to restore the source's Arabic st
 
 **Not established:** byte-identical DOCX/Markdown parity, Word pagination/layout, visual rendering, or full visual RTL parity. The owner DOCX remains authoritative.
 
-**G1 disposition:** G1-03 remains **OWNER ACCEPTANCE OPEN** until the owner explicitly accepts the documented text-mirror limitation or requests a different parity standard. No G1 closure or G2 authorization is implied.
+**G1 disposition:** On 2026-11-14, the owner explicitly accepted the documented content-level comparison and its residual limitations. G1-03 is therefore **CLOSED — OWNER ACCEPTANCE RECORDED**, strictly for this limited parity criterion. The owner decision is recorded in `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`. No byte/layout/visual RTL parity is certified, and no G1 closure or G2 authorization is implied.
 
 ## 4. Other reference-set results retained
 
@@ -54,3 +54,8 @@ The repository mirror was updated on this date to restore the source's Arabic st
 ## 5. Change boundary
 
 The Decision Log repository mirror was changed only to restore source wording and metadata. No owner Library DOCX, application code, database schema, production data, grants, RLS, migrations, CI configuration, hosting, or deployment configuration was changed. PR #123 remains documentation-only, open, and unmerged.
+
+
+## 6. Owner acceptance record — 2026-11-14
+
+The owner accepted the documented content-level comparison as the parity standard for the Decision Log v0.2 repository text mirror and expressly accepted the limitations listed in §3. The owner-maintained corrected DOCX remains authoritative. See `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`. This closes G1-03 only; all other G1 conditions remain independently applicable.
