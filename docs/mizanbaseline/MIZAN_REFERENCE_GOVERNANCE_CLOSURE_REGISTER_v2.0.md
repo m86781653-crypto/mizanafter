@@ -61,6 +61,6 @@ No G2 transition or implementation audit is authorized by this register.
 
 1. Obtain independent human review of the current v0.2 P0/P1 acceptance criteria, taking account of the assistant-led second-pass review v0.2 and both owner-approval supplements; do not treat that review as independent assurance.
 2. Record the approved blocker/defer classifications from the owner-approved supplement; assign an accountable owner to each DR/OPEN item and obtain the required evidence/decisions, including source discovery or separate owner disposition for OPEN-08/OPEN-09. Do not invent missing product rules.
-3. Resolve the Review parity audit v1.3 and obtain explicit owner acceptance of the documented content-level comparison and remaining DOCX/layout/visual RTL limitations, or a decision on a different parity standard.
+3. Review `MIZAN_REFERENCE_PARITY_AUDIT_v1.3.md` and obtain explicit owner acceptance of the documented content-level comparison and remaining DOCX/layout/visual RTL limitations, or a decision on a different parity standard.
 4. Submit the final G1 evidence pack for explicit owner approval.
 5. Only after G1 approval, request authorization for G2 current-system baseline verification.
