@@ -35,3 +35,9 @@ Platform Administrator is a technical platform role. Central Governance is a sep
 - Treat code, database, deployment, logs, and tests as evidence of implementation, not authority to redefine the product.
 - Record unresolved conflicts and do not implement an unauthorized product decision.
 - This documentation baseline does not authorize code, database, production-data, deployment, merge, or release changes.
+
+
+## Automation and end-user effort
+
+- [Owner direction: Automation and End-User Effort](decisions/2026-11-14-owner-direction-automation-and-end-user-effort.md)
+- [Automation and End-User Effort Crosswalk v1.0](MIZAN_AUTOMATION_AND_END_USER_EFFORT_CROSSWALK_v1.0.md)
