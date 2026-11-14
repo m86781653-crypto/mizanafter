@@ -47,7 +47,7 @@ The owner explicitly approved these treatments. Exact approved wording is retain
 1. The owner Product Reference DOCX remains authoritative; this review does not claim byte-identical, ordered-text, or visual parity.
 2. DR/OPEN evidence and accountable-owner assignments remain open as recorded in the current G1 closure pack and governance register.
 3. OPEN-08 and OPEN-09 remain Unverified pending source discovery or a separate explicit owner decision.
-4. Decision Log v0.2 source/mirror exact ordered/visual parity remains uncertified; owner acceptance of the documented residual limitation remains open.
+4. Decision Log v0.2 byte-identical, ordered-layout, and visual/RTL parity remain uncertified. The owner accepted the documented content-level comparison standard and its explicit residual limitations on 2026-11-14; G1-03 is CLOSED within that limited scope. See `MIZAN_REFERENCE_PARITY_AUDIT_v1.3.md` and `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`.
 5. Implementation conformance remains unassessed (0/37); acceptance tests remain unexecuted under G1 (0).
 
 ## 5. Gate status
