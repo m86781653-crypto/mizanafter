@@ -1,7 +1,8 @@
 -- Forward-only convergence for environments whose migration history does not
--- contain 20261017170000_require_active_project_tenant_for_access.
--- The projects SELECT policy already delegates to this private helper; replace
--- the stale helper body rather than dropping/recreating an already-canonical RLS policy.
+-- contain 20261017170000_require_active_project_tenant_for_access, and for
+-- clean installs where the legacy projects SELECT policy still calls public helpers.
+-- Replace both the helper body and its policy atomically; do not leave parallel
+-- permissive SELECT policies that could OR-bypass the lifecycle condition.
 BEGIN;
 
 DO $preflight$
@@ -15,12 +16,10 @@ BEGIN
     FROM pg_policies
     WHERE schemaname = 'public'
       AND tablename = 'projects'
-      AND policyname = 'sel_projects'
       AND cmd = 'SELECT'
       AND roles::text[] @> ARRAY['authenticated']
-      AND qual LIKE '%private.mizan_can_access_project%'
   ) THEN
-    RAISE EXCEPTION 'Expected canonical projects SELECT policy is missing or has diverged';
+    RAISE EXCEPTION 'No authenticated projects SELECT policy exists; refusing an unbounded policy replacement';
   END IF;
 END
 $preflight$;
@@ -60,6 +59,15 @@ SELECT coalesce(
 )
 $function$;
 
+-- PostgreSQL permissive policies combine with OR. Remove the legacy policy and
+-- install one canonical policy in the same transaction.
+DROP POLICY IF EXISTS sel_projects ON public.projects;
+CREATE POLICY sel_projects
+ON public.projects
+FOR SELECT
+TO authenticated
+USING (private.mizan_can_access_project(id));
+
 DO $verify$
 DECLARE
   function_definition text;
@@ -77,6 +85,29 @@ BEGIN
      OR position('t.status = ''active''' in function_definition) = 0
      OR position('parent.status = ''active''' in function_definition) = 0 THEN
     RAISE EXCEPTION 'Project authorization helper failed post-migration security/lifecycle verification';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'projects'
+      AND policyname = 'sel_projects'
+      AND cmd = 'SELECT'
+      AND roles::text[] @> ARRAY['authenticated']
+      AND qual LIKE '%private.mizan_can_access_project%'
+  ) THEN
+    RAISE EXCEPTION 'Canonical projects SELECT policy verification failed';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'projects'
+      AND cmd = 'SELECT'
+      AND roles::text[] @> ARRAY['authenticated']
+      AND policyname <> 'sel_projects'
+  ) THEN
+    RAISE EXCEPTION 'Additional authenticated projects SELECT policy remains and may OR-bypass canonical lifecycle enforcement';
   END IF;
 END
 $verify$;
