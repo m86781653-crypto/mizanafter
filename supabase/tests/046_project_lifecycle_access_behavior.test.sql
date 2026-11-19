@@ -1,5 +1,5 @@
 begin;
-select plan(7);
+select plan(11);
 
 -- Deterministic fixtures, fully rolled back at the end of the test.
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
@@ -53,6 +53,22 @@ select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000313
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000324',true);
 select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312'),true,
   'platform admin retains explicit governance access to archived project');
+
+-- Verify the actual projects RLS policy under the authenticated database role,
+-- not only the SECURITY DEFINER helper in the migration owner context.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000321',true);
+select is((select count(*)::int from public.projects where id='00000000-0000-4000-8000-000000000311'),1,
+  'authenticated user can read own active project through projects RLS');
+select is((select count(*)::int from public.projects where id='00000000-0000-4000-8000-000000000312'),0,
+  'authenticated user cannot read archived project through projects RLS');
+
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000323',true);
+select is((select count(*)::int from public.projects where id='00000000-0000-4000-8000-000000000313'),0,
+  'authenticated archived subtenant user cannot read active project through projects RLS');
+select is((select count(*)::int from public.projects where id='00000000-0000-4000-8000-000000000314'),0,
+  'authenticated archived subtenant user cannot read archived project through projects RLS');
+reset role;
 
 select * from finish();
 rollback;
