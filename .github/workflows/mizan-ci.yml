@@ -8,7 +8,9 @@ on:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    # Playwright 1.55 does not support the ubuntu-latest image (Ubuntu 26.04).
+    # Pin this browser job to the supported Ubuntu 24.04 runner for reproducible CI.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Set up Bun for existing lifecycle tests
