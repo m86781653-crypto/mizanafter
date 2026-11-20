@@ -2,7 +2,7 @@
 -- The first call must atomically record one reading and issue one invoice. The meter is then
 -- deactivated before retrying the same client capture ID, simulating a lost RPC acknowledgement.
 begin;
-select plan(8);
+select plan(9);
 
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
 values
@@ -87,6 +87,12 @@ select is(
   ).client_capture_id,
   '00000000-0000-4000-8000-000000000552'::uuid,
   'initial authenticated MRX capture records the stable client ID'
+);
+
+select is(
+  (select captured_by_user_id from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000552'),
+  '00000000-0000-4000-8000-000000000521'::uuid,
+  'server persists the authenticated creator on the meter reading'
 );
 
 select is(
