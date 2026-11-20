@@ -90,6 +90,13 @@ export function ReadingsPage() {
   }, [refreshQueue]);
 
   useEffect(() => {
+    if (!profile?.id || !online) return;
+    void syncPendingReadings().then(() => refreshQueue()).catch((error) => {
+      setQueueSyncError(error instanceof Error ? error.message : 'تعذر التحقق من هوية منشئ القراءات المحلية.');
+    });
+  }, [profile?.id, online, refreshQueue]);
+
+  useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
     window.addEventListener('online', onOnline);
@@ -298,6 +305,8 @@ export function ReadingsPage() {
             toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
           }
           void load();
+        } else if (latest?.status === 'identity_conflict') {
+          toast.warning('حُفظت القراءة والصورة محلياً، لكن المزامنة متوقفة حتى يعود حساب منشئ القراءة. لم يُرفع الدليل ولم تُنسب القراءة إلى مستخدم آخر.');
         } else {
           const detail = latest?.lastError ? ` التفاصيل: ${latest.lastError}` : '';
           toast.warning(`حُفظت القراءة والصورة محلياً، لكن لم يتأكد اكتمال المزامنة. ستبقى محفوظة لإعادة المحاولة.${detail}`);
