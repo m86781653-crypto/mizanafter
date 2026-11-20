@@ -6,9 +6,9 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS public.meter_reading_conflicts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   client_capture_id uuid NOT NULL UNIQUE,
-  meter_id uuid NOT NULL,
-  project_id uuid NOT NULL,
-  customer_id uuid,
+  meter_id uuid NOT NULL REFERENCES public.meters(id),
+  project_id uuid NOT NULL REFERENCES public.projects(id),
+  customer_id uuid REFERENCES public.customers(id),
   proposed_reading numeric NOT NULL CHECK (proposed_reading >= 0),
   previous_reading numeric NOT NULL CHECK (previous_reading >= 0),
   CONSTRAINT meter_reading_conflicts_must_decrease CHECK (proposed_reading < previous_reading),
@@ -28,10 +28,6 @@ CREATE TABLE IF NOT EXISTS public.meter_reading_conflicts (
   manager_review_note text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT fk_meter_reading_conflicts_project_meter
-    FOREIGN KEY (project_id,meter_id) REFERENCES public.meters(project_id,id),
-  CONSTRAINT fk_meter_reading_conflicts_project_customer
-    FOREIGN KEY (project_id,customer_id) REFERENCES public.customers(project_id,id),
   CONSTRAINT meter_reading_conflicts_workflow_state_check CHECK (
     (status='pending_operations_review' AND operations_reviewed_by IS NULL AND manager_decision IS NULL AND manager_reviewed_by IS NULL)
     OR (status='pending_project_manager_decision' AND operations_reviewed_by IS NOT NULL AND operations_recommendation IS NOT NULL AND manager_decision IS NULL AND manager_reviewed_by IS NULL)
