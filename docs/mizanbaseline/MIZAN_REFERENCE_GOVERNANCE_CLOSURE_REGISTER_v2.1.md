@@ -41,6 +41,19 @@ The owner explicitly approved the blocker/conditional-blocker/deferral classific
 
 The owner accepted the documented content-level source/mirror comparison as the applicable parity standard and expressly acknowledged that byte-identical DOCX equivalence, Word layout, visual rendering, and full visual RTL parity are not certified. The owner DOCX remains authoritative. G1-03 is closed only within this limited scope; see `decisions/2026-11-14-owner-acceptance-Decision-Log-v0.2-content-parity.md`.
 
+
+## 3.3 Current G1 evidence artifact identifiers
+
+The current repository artifact set for this G1 continuation is:
+
+- G1 closure pack: `MIZAN_G1_REFERENCE_REQUIREMENTS_CLOSURE_PACK_v0.13.md` (Draft v0.13; G1 remains OPEN / NOT PASSED).
+- Authority index: `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.8.md` (owner-approved hierarchy accepted 2026-11-08, with dated supplements).
+- Decision Log parity audit: `MIZAN_REFERENCE_PARITY_AUDIT_v1.3.md` (owner-accepted content-level parity standard; no binary/layout/visual RTL parity claim).
+- P0/P1 traceability matrix: `MIZAN_P0_P1_REQUIREMENT_TRACEABILITY_MATRIX_v0.2.md`.
+- P0/P1 second-pass source-alignment review: `MIZAN_P0_P1_SECOND_PASS_SOURCE_ALIGNMENT_REVIEW_v0.2.md` (assistant-led; not independent human assurance).
+
+Earlier revisions remain preserved under their historical versioned filenames. These identifiers correct repository filename/content-version alignment; they do not change owner decisions, gate status, or authority.
+
 ## 4. G1 status
 
 **G1 — References and Requirements: OPEN / NOT PASSED.**
