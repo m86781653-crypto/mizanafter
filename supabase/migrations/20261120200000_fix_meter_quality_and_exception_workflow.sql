@@ -453,6 +453,7 @@ DECLARE
   v_status text;
   v_uid uuid := (SELECT auth.uid());
   v_previous_review_status text;
+  v_previous_reading_status text;
   v_existing_invoice boolean := false;
   v_timezone text;
 BEGIN
@@ -492,6 +493,7 @@ BEGIN
   END IF;
 
   v_previous_review_status := v_reading.quality_review_status;
+  v_previous_reading_status := v_reading.status;
 
   IF v_status = 'rejected' THEN
     UPDATE public.meter_readings
@@ -569,7 +571,7 @@ BEGIN
     'meter_readings',v_reading.id,'MRX_QUALITY_REVIEW',v_uid,v_uid,v_reading.project_id,
     'meter_reading',v_reading.id,trim(p_note),v_status,
     jsonb_build_object(
-      'status',CASE WHEN v_status='rejected' THEN 'exception' ELSE 'exception' END,
+      'status',v_previous_reading_status,
       'quality_review_status',v_previous_review_status,
       'anomaly_flag',v_reading.anomaly_flag,
       'anomaly_reason',v_reading.anomaly_reason,
