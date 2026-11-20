@@ -76,6 +76,7 @@ select is(
     public.mrx_capture_meter_reading(
       '00000000-0000-4000-8000-000000000541',
       123,
+      '00000000-0000-4000-8000-000000000521',
       '2026-10-18T10:00:00Z',
       'photo',
       '00000000-0000-4000-8000-000000000511/00000000-0000-4000-8000-000000000541/00000000-0000-4000-8000-000000000552.jpg',
@@ -156,7 +157,7 @@ begin
       'SERIAL-MRX-541'
     );
   exception when others then
-    if sqlerrm = 'METER_CAPTURE_FORBIDDEN' then
+    if sqlerrm = 'CAPTURE_CREATOR_MISMATCH' then
       v_rejected := true;
     else
       raise;
