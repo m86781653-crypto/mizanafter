@@ -1,6 +1,6 @@
 begin;
 
-select plan(12);
+select plan(13);
 
 select has_column(
   'public',
@@ -91,6 +91,12 @@ select ok(
     'private.mizan_assess_meter_reading_quality()'::regprocedure
   ) like '%history_count%',
   'quality evidence contains versioned and historical context'
+);
+
+select ok(
+  pg_get_functiondef('private.mizan_assess_meter_reading_quality()'::regprocedure)
+    like '%MANUAL_EXCEPTION_REQUIRES_REVIEW%',
+  'manual exception readings are always routed to human quality review'
 );
 
 select * from finish();
