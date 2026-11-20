@@ -1,6 +1,6 @@
 begin;
 
-select plan(13);
+select plan(14);
 
 select has_column(
   'public',
@@ -122,6 +122,12 @@ select ok(
     'public.mrx_review_meter_reading(uuid,text,text)'::regprocedure
   ) like '%quality_review_status'', v_previous_review_status%',
   'quality review audit records the actual prior review status'
+);
+
+select ok(
+  exists (select 1 from public.mizan_role_permissions where role_code='project_manager' and permission_code='meter.quality.review')
+  and not exists (select 1 from public.mizan_role_permissions where permission_code='meter.quality.review' and role_code<>'project_manager'),
+  'only project_manager receives the dedicated meter quality review permission'
 );
 
 select * from finish();
