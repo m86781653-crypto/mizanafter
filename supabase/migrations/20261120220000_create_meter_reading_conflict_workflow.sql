@@ -336,14 +336,14 @@ $function$;
 REVOKE ALL ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.mrx_review_meter_reading_conflict(uuid,text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.mrx_decide_meter_reading_conflict(uuid,text,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mrx_review_meter_reading_conflict(uuid,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mrx_decide_meter_reading_conflict(uuid,text,text) TO authenticated;
 
 DO $verify$
 BEGIN
-  IF NOT has_function_privilege('authenticated','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid)','EXECUTE')
-     OR has_function_privilege('anon','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid)','EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid)','EXECUTE') THEN
     RAISE EXCEPTION 'Conflict registration RPC execution boundary is invalid';
   END IF;
   IF NOT has_function_privilege('authenticated','public.mrx_review_meter_reading_conflict(uuid,text)','EXECUTE')
@@ -559,17 +559,17 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.mrx_review_meter_reading_conflict(uuid,text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.mrx_decide_meter_reading_conflict(uuid,text,text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mrx_review_meter_reading_conflict(uuid,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mrx_decide_meter_reading_conflict(uuid,text,text) TO authenticated;
 
 DO $verify$
 BEGIN
-  IF NOT has_function_privilege('authenticated','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid)','EXECUTE')
-     OR has_function_privilege('anon','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,uuid,uuid)','EXECUTE') THEN
+  IF NOT has_function_privilege('authenticated','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.mrx_register_meter_reading_conflict(uuid,numeric,timestamptz,text,text,text,uuid,uuid)','EXECUTE') THEN
     RAISE EXCEPTION 'Conflict registration RPC execution boundary is invalid';
   END IF;
   IF NOT has_function_privilege('authenticated','public.mrx_review_meter_reading_conflict(uuid,text)','EXECUTE')
