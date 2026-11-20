@@ -34,6 +34,8 @@ export interface PendingReading {
   serverReadingId?: string;
   serverStatus?: string;
   serverQualityReviewStatus?: string;
+  serverConflictId?: string;
+  serverConflictStatus?: string;
 }
 
 const EVENT = "mizan-mrx-queue-updated";
@@ -139,11 +141,28 @@ async function syncOne(item: PendingReading) {
     p_client_capture_id: item.clientId,
     p_detected_meter_number: item.detectedMeterSerialNumber ?? null,
   });
-  if (error) throw error;
+  if (error) {
+    const message = error.message || String(error);
+    if (message.includes('READING_DECREASE_REQUIRES_EXCEPTION')) {
+      const { data: conflict, error: conflictError } = await supabase.rpc('mrx_register_meter_reading_conflict', {
+        p_meter_id: item.meterId,
+        p_reading_value: item.current,
+        p_reading_date: item.readingDate,
+        p_reading_method: item.readingSource === 'MANUAL' ? 'manual_exception' : 'photo',
+        p_image_url: imagePath,
+        p_notes: item.notes,
+        p_client_capture_id: item.clientId,
+        p_capture_user_id: item.createdByUserId,
+      });
+      if (conflictError) throw conflictError;
+      return { kind: 'conflict', conflictId: conflict.id, status: conflict.status } as const;
+    }
+    throw error;
+  }
 
   // A quality/exception capture can be durably accepted by the server while
   // remaining pending review; persist the server state before deleting local evidence.
-  return data as { id?: string; status?: string; quality_review_status?: string } | null;
+  return { kind: 'reading', reading: data as { id?: string; status?: string; quality_review_status?: string } | null } as const;
 }
 
 export async function syncPendingReadings(force = false) {
@@ -172,7 +191,21 @@ export async function syncPendingReadings(force = false) {
       }
       await idbPut(STORE_QUEUE, { ...item, status: "syncing" });
       try {
-        const serverReading = await syncOne(item);
+        const serverResult = await syncOne(item);
+        if (serverResult.kind === 'conflict') {
+          // The server has durably registered the conflict and retained its evidence path.
+          // Keep the local image until the operational case is reviewed.
+          await idbPut(STORE_QUEUE, {
+            ...item,
+            status: 'conflict',
+            lastError: undefined,
+            serverConflictId: serverResult.conflictId,
+            serverConflictStatus: serverResult.status,
+          });
+          synced++;
+          continue;
+        }
+        const serverReading = serverResult.reading;
         // Persist server acknowledgement and review state locally before deleting the only local photo copy.
         // If the queue write fails, the queued photo remains available for safe retry/recovery.
         await idbPut(STORE_QUEUE, {
