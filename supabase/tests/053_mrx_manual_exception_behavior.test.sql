@@ -1,191 +1,173 @@
--- Verify the OCR-unavailable manual exception path against the real MRX RPC.
--- The authorized exception role must preserve human reason/evidence, audit the decision,
--- and issue exactly one invoice; ordinary meter readers must not bypass exception authority.
-begin;
-select plan(15);
+-- Manual exceptions and anomalous readings are evidence-first workflows.
+-- Operations/maintenance submits; project_manager reviews. No invoice or meter baseline
+-- update occurs until the project_manager confirms or waives the review.
+BEGIN;
+SELECT plan(24);
 
-insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id,timezone)
-values
- ('00000000-0000-4000-8000-000000000601','MRX Manual Main','MRX Manual Main','main_tenant','active',null,'Asia/Aden'),
+INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id,timezone)
+VALUES
+ ('00000000-0000-4000-8000-000000000601','MRX Manual Main','MRX Manual Main','main_tenant','active',NULL,'Asia/Aden'),
  ('00000000-0000-4000-8000-000000000602','MRX Manual Sub','MRX Manual Sub','sub_tenant','active','00000000-0000-4000-8000-000000000601','America/Los_Angeles');
 
-insert into public.projects (id,name_ar,tenant_id,status)
-values ('00000000-0000-4000-8000-000000000611','MRX Manual Project','00000000-0000-4000-8000-000000000602','active');
+INSERT INTO public.projects (id,name_ar,tenant_id,status)
+VALUES ('00000000-0000-4000-8000-000000000611','MRX Manual Project','00000000-0000-4000-8000-000000000602','active');
 
-insert into auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
-values
- ('00000000-0000-4000-8000-000000000621','authenticated','authenticated','mrx-manual-authorized@test.invalid',now(),now(),now(),'{}'::jsonb),
- ('00000000-0000-4000-8000-000000000622','authenticated','authenticated','mrx-manual-reader@test.invalid',now(),now(),now(),'{}'::jsonb);
+INSERT INTO auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
+VALUES
+ ('00000000-0000-4000-8000-000000000621','authenticated','authenticated','mrx-manual-operations@test.invalid',now(),now(),now(),'{}'::jsonb),
+ ('00000000-0000-4000-8000-000000000622','authenticated','authenticated','mrx-manual-reader@test.invalid',now(),now(),now(),'{}'::jsonb),
+ ('00000000-0000-4000-8000-000000000623','authenticated','authenticated','mrx-manual-manager@test.invalid',now(),now(),now(),'{}'::jsonb);
 
-insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id)
-values
- ('00000000-0000-4000-8000-000000000621','mrx-manual-authorized@test.invalid','MRX Manual Exception Officer','operations_officer',false,'00000000-0000-4000-8000-000000000602'),
- ('00000000-0000-4000-8000-000000000622','mrx-manual-reader@test.invalid','MRX Manual Reader','meter_reader',false,'00000000-0000-4000-8000-000000000602');
+INSERT INTO public.profiles (id,email,full_name,role,must_change_password,tenant_id)
+VALUES
+ ('00000000-0000-4000-8000-000000000621','mrx-manual-operations@test.invalid','MRX Operations Maintenance','operations_maintenance',false,'00000000-0000-4000-8000-000000000602'),
+ ('00000000-0000-4000-8000-000000000622','mrx-manual-reader@test.invalid','MRX Meter Reader','meter_reader',false,'00000000-0000-4000-8000-000000000602'),
+ ('00000000-0000-4000-8000-000000000623','mrx-manual-manager@test.invalid','MRX Project Manager','project_manager',false,'00000000-0000-4000-8000-000000000602');
 
-insert into public.customers (
- id,project_id,customer_number,name_ar,customer_type,status,connection_date,household_members
-) values (
- '00000000-0000-4000-8000-000000000631',
- '00000000-0000-4000-8000-000000000611',
- 'MRX-MC-631','MRX Manual Customer','residential','active','2026-01-01',4
-);
+INSERT INTO public.customers (id,project_id,customer_number,name_ar,customer_type,status,connection_date,household_members)
+VALUES ('00000000-0000-4000-8000-000000000631','00000000-0000-4000-8000-000000000611','MRX-MC-631','MRX Manual Customer','residential','active','2026-01-01',4);
 
-insert into public.meters (
- id,project_id,customer_id,meter_number,serial_number,meter_type,status,installation_date,last_reading
-) values (
- '00000000-0000-4000-8000-000000000641',
- '00000000-0000-4000-8000-000000000611',
- '00000000-0000-4000-8000-000000000631',
- 'MRX-MM-641','SERIAL-MRX-MM-641','mechanical','active','2026-01-01',100
-);
+INSERT INTO public.meters (id,project_id,customer_id,meter_number,serial_number,meter_type,status,installation_date,last_reading)
+VALUES ('00000000-0000-4000-8000-000000000641','00000000-0000-4000-8000-000000000611','00000000-0000-4000-8000-000000000631','MRX-MM-641','SERIAL-MRX-MM-641','mechanical','active','2026-01-01',100);
 
-insert into public.tariffs (
- id,project_id,name_ar,customer_type,fixed_fee,effective_from,effective_to,is_active,version,
- reference_period_days,base_liters_per_person_per_day,base_price_per_m3
-) values (
- '00000000-0000-4000-8000-000000000651',
- '00000000-0000-4000-8000-000000000611',
- 'MRX Manual Test Tariff','residential',0,'2026-01-01',null,true,1,30,50,0
-);
+INSERT INTO public.tariffs (id,project_id,name_ar,customer_type,fixed_fee,effective_from,effective_to,is_active,version,reference_period_days,base_liters_per_person_per_day,base_price_per_m3)
+VALUES ('00000000-0000-4000-8000-000000000651','00000000-0000-4000-8000-000000000611','MRX Manual Test Tariff','residential',0,'2026-01-01',NULL,true,1,30,50,0);
 
-insert into public.tariff_tiers (id,tariff_id,from_m3,to_m3,price_per_m3)
-values ('00000000-0000-4000-8000-000000000652','00000000-0000-4000-8000-000000000651',0,null,1);
+INSERT INTO public.tariff_tiers (id,tariff_id,from_m3,to_m3,price_per_m3)
+VALUES ('00000000-0000-4000-8000-000000000652','00000000-0000-4000-8000-000000000651',0,NULL,1);
 
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
+SELECT is(private.mizan_user_role(),'operations_maintenance'::text,'manual exception author is the approved operations_maintenance role');
+SELECT is(private.mizan_has_permission('meter.capture'),false,'operations_maintenance does not receive routine meter.capture');
+SELECT is(private.mizan_has_permission('meter.exception'),true,'operations_maintenance has explicit meter.exception authority');
+SELECT is(private.mizan_has_permission('meter.quality.review'),false,'operations_maintenance cannot approve its own exception');
+SELECT is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000611'),true,'operations maintenance remains scoped to its active project');
 
-select is(private.mizan_user_role(),'operations_officer'::text,
- 'authorized manual exception uses the operations officer role');
-select is(private.mizan_has_permission('meter.capture'),true,
- 'manual exception operator also has meter capture authority');
-select is(private.mizan_has_permission('meter.exception'),true,
- 'manual exception operator has explicit exception authority');
-select is(private.mizan_can_write_project(
- '00000000-0000-4000-8000-000000000611','meter_readings','insert'
-),true,'manual exception operator can write to the authorized project');
+SELECT is((
+  public.mrx_capture_meter_reading(
+    '00000000-0000-4000-8000-000000000641',123,'2026-10-19T06:30:00Z',
+    'manual_exception',
+    '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/exceptions/00000000-0000-4000-8000-000000000661.jpg',
+    NULL,NULL,NULL,NULL,NULL,NULL,
+    'OCR unavailable; operator visually verified meter serial and display.',
+    '00000000-0000-4000-8000-000000000661',NULL
+  )
+).client_capture_id,'00000000-0000-4000-8000-000000000661'::uuid,'authorized exception capture persists its stable client ID');
 
-select is((
- public.mrx_capture_meter_reading(
-  '00000000-0000-4000-8000-000000000641',123,'2026-10-19T06:30:00Z',
-  'manual_exception',
-  '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/00000000-0000-4000-8000-000000000661.jpg',
-  null,null,null,null,null,null,
-  'OCR unavailable; operator visually verified meter serial and display.',
-  '00000000-0000-4000-8000-000000000661',
-  null
- )
-).client_capture_id,'00000000-0000-4000-8000-000000000661'::uuid,
- 'authorized manual exception records the stable capture ID');
+SELECT is((SELECT status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'exception'::text,'manual exception remains in exception state pending review');
+SELECT is((SELECT quality_review_status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'pending'::text,'manual exception is automatically marked pending review');
+SELECT is((SELECT business_date FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'2026-10-18'::date,'MRX uses configured tenant business date');
+SELECT is((SELECT count(*)::integer FROM public.invoices WHERE source_reading_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661')),0,'pending manual exception does not issue an invoice');
+SELECT is((SELECT last_reading FROM public.meters WHERE id='00000000-0000-4000-8000-000000000641'),100::numeric,'pending manual exception does not advance meter baseline');
+SELECT ok(EXISTS(
+  SELECT 1 FROM public.meter_readings
+  WHERE client_capture_id='00000000-0000-4000-8000-000000000661'
+    AND reading_method='manual_exception'
+    AND ai_extracted_value IS NULL AND ai_confidence IS NULL AND ai_model IS NULL
+    AND image_url='00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/exceptions/00000000-0000-4000-8000-000000000661.jpg'
+    AND notes='OCR unavailable; operator visually verified meter serial and display.'
+),'manual exception preserves evidence and reason without fabricated OCR metadata');
+SELECT ok(EXISTS(
+  SELECT 1 FROM public.audit_logs
+  WHERE record_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661')
+    AND action='MRX_CAPTURE' AND result='pending_quality_review'
+),'manual exception audit records its pending-review state');
 
-select is(
- (select business_date from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000661'),
- '2026-10-18'::date,
- 'MRX uses the configured America/Los_Angeles business date instead of the Asia/Aden date'
-);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000623',true);
+SELECT is(private.mizan_user_role(),'project_manager'::text,'reviewer is project_manager');
+SELECT is(private.mizan_has_permission('meter.quality.review'),true,'project_manager has the dedicated quality review permission');
+SELECT is(private.mizan_has_permission('meter.exception'),false,'project_manager does not receive exception-intake permission');
 
-select is(
- (select billing_period_end from public.invoices where source_reading_id=(select id from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000661')),
- '2026-10-18'::date,
- 'invoice period end follows the same configured tenant business date'
-);
+SELECT (public.mrx_review_meter_reading(
+  (SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),
+  'confirmed',
+  'Approved after evidence and meter identity review.'
+)).quality_review_status;
 
-select ok(exists(
- select 1 from public.meter_readings
- where client_capture_id='00000000-0000-4000-8000-000000000661'
-   and reading_method='manual_exception'
-   and ai_extracted_value is null and ai_confidence is null and ai_model is null
-   and image_url='00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/00000000-0000-4000-8000-000000000661.jpg'
-   and notes='OCR unavailable; operator visually verified meter serial and display.'
-),'manual capture retains photo and human reason without fabricated OCR metadata');
+SELECT is((SELECT status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'recorded'::text,'approved exception transitions to recorded');
+SELECT is((SELECT quality_review_status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'confirmed'::text,'review decision remains confirmed after status transition');
+SELECT is((SELECT quality_reviewed_by FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'00000000-0000-4000-8000-000000000623'::uuid,'review records the actual project manager identity');
+SELECT is((SELECT count(*)::integer FROM public.invoices WHERE source_reading_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661')),1,'approval creates exactly one invoice tied to the reading');
+SELECT is((SELECT last_reading FROM public.meters WHERE id='00000000-0000-4000-8000-000000000641'),123::numeric,'approval advances the meter baseline atomically');
+SELECT ok(EXISTS(
+  SELECT 1 FROM public.audit_logs
+  WHERE record_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661')
+    AND action='MRX_QUALITY_REVIEW' AND user_id='00000000-0000-4000-8000-000000000623'
+),'quality review audit records project manager identity');
 
-select is((select count(*)::integer from public.invoices
- where source_reading_id=(select id from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000661')),
- 1,'manual exception issues exactly one invoice tied to the recorded reading');
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
+DO $$
+DECLARE v_rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.mrx_capture_meter_reading(
+      '00000000-0000-4000-8000-000000000641',124,'2026-10-20T11:00:00Z',
+      'manual_exception',NULL,NULL,NULL,NULL,NULL,NULL,NULL,
+      'Evidence must not be omitted.','00000000-0000-4000-8000-000000000662',NULL
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM='EXCEPTION_EVIDENCE_REQUIRED' THEN v_rejected:=true; ELSE RAISE; END IF;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'MANUAL_EXCEPTION_WITHOUT_EVIDENCE_ACCEPTED'; END IF;
+END $$;
+SELECT ok(true,'server rejects manual exception captures without evidence');
 
-select ok(exists(
- select 1 from public.audit_logs
- where record_id=(select id from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000000661')
-   and action='MRX_CAPTURE'
-   and reason='OCR unavailable; operator visually verified meter serial and display.'
-),'manual exception audit record preserves the documented reason');
+DO $$
+DECLARE v_rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.mrx_capture_meter_reading(
+      '00000000-0000-4000-8000-000000000641',125,'2026-10-20T12:00:00Z',
+      'manual_exception',
+      '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/exceptions/00000000-0000-4000-8000-000000000664.jpg',
+      NULL,NULL,NULL,125,99,'unverified-model',
+      'Manual exception cannot carry fabricated OCR metadata.',
+      '00000000-0000-4000-8000-000000000664','SERIAL-MRX-MM-641'
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM='MANUAL_EXCEPTION_OCR_METADATA_FORBIDDEN' THEN v_rejected:=true; ELSE RAISE; END IF;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'MANUAL_EXCEPTION_ACCEPTED_UNVERIFIED_OCR_METADATA'; END IF;
+END $$;
+SELECT ok(true,'server rejects fabricated OCR metadata on manual exception captures');
 
-select is((select last_reading from public.meters where id='00000000-0000-4000-8000-000000000641'),
- 123::numeric,'successful manual exception advances the meter baseline');
+DO $$
+DECLARE v_rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.mrx_capture_meter_reading(
+      '00000000-0000-4000-8000-000000000641',90,'2026-10-21T11:00:00Z',
+      'manual_exception',
+      '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/exceptions/00000000-0000-4000-8000-000000000665.jpg',
+      NULL,NULL,NULL,NULL,NULL,NULL,
+      'A lower reading requires a separately approved meter conflict procedure.',
+      '00000000-0000-4000-8000-000000000665',NULL
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM='READING_DECREASE_REQUIRES_EXCEPTION' THEN v_rejected:=true; ELSE RAISE; END IF;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'LOWER_READING_BYPASSED_CONFLICT_GUARD'; END IF;
+END $$;
+SELECT ok(true,'manual exception cannot bypass the decreasing-reading conflict guard');
 
-do $$
-declare v_rejected boolean := false;
-begin
- begin
-  perform public.mrx_capture_meter_reading(
-   '00000000-0000-4000-8000-000000000641',124,'2026-10-20T11:00:00Z',
-   'manual_exception',null,null,null,null,null,null,null,
-   'Evidence must not be omitted.','00000000-0000-4000-8000-000000000662',null
-  );
- exception when others then
-  if sqlerrm='EXCEPTION_EVIDENCE_REQUIRED' then v_rejected:=true; else raise; end if;
- end;
- if not v_rejected then raise exception 'MANUAL_EXCEPTION_WITHOUT_EVIDENCE_ACCEPTED'; end if;
-end $$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000622',true);
+DO $$
+DECLARE v_rejected boolean := false;
+BEGIN
+  BEGIN
+    PERFORM public.mrx_capture_meter_reading(
+      '00000000-0000-4000-8000-000000000641',124,'2026-10-21T12:00:00Z',
+      'manual_exception',
+      '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/exceptions/00000000-0000-4000-8000-000000000666.jpg',
+      NULL,NULL,NULL,NULL,NULL,NULL,
+      'Meter reader cannot submit an exception.','00000000-0000-4000-8000-000000000666',NULL
+    );
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM='METER_EXCEPTION_FORBIDDEN' THEN v_rejected:=true; ELSE RAISE; END IF;
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'METER_READER_BYPASSED_EXCEPTION_AUTHORITY'; END IF;
+END $$;
+SELECT ok(true,'meter_reader cannot submit manual exceptions');
 
-select ok(true,'server rejects manual exception captures without a photo evidence path');
-
-do $$
-declare v_rejected boolean := false;
-begin
- begin
-  perform public.mrx_capture_meter_reading(
-   '00000000-0000-4000-8000-000000000641',125,'2026-10-20T12:00:00Z',
-   'manual_exception',
-   '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/00000000-0000-4000-8000-000000000664.jpg',
-   null,null,null,125,99,'unverified-model',
-   'Manual exception cannot carry invented OCR metadata.',
-   '00000000-0000-4000-8000-000000000664','SERIAL-MRX-MM-641'
-  );
- exception when others then
-  if sqlerrm='MANUAL_EXCEPTION_OCR_METADATA_FORBIDDEN' then v_rejected:=true; else raise; end if;
- end;
- if not v_rejected then raise exception 'MANUAL_EXCEPTION_ACCEPTED_UNVERIFIED_OCR_METADATA'; end if;
-end $$;
-
-select ok(true,'server rejects fabricated OCR metadata on manual exception captures');
-
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000622',true);
-
-do $$
-declare v_rejected boolean := false;
-begin
- begin
-  perform public.mrx_capture_meter_reading(
-   '00000000-0000-4000-8000-000000000641',124,'2026-10-20T10:00:00Z',
-   'manual_exception',null,null,null,null,null,null,null,
-   'Reader cannot approve exception','00000000-0000-4000-8000-000000000662',null
-  );
- exception when others then
-  if sqlerrm='METER_EXCEPTION_FORBIDDEN' then v_rejected:=true; else raise; end if;
- end;
- if not v_rejected then raise exception 'METER_READER_BYPASSED_EXCEPTION_AUTHORITY'; end if;
-end $$;
-
-select ok(true,'ordinary meter reader cannot submit a manual exception without meter.exception');
-
-select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
-
-do $$
-declare v_rejected boolean := false;
-begin
- begin
-  perform public.mrx_capture_meter_reading(
-   '00000000-0000-4000-8000-000000000641',90,'2026-10-21T11:00:00Z',
-   'manual_exception',null,null,null,null,null,null,null,
-   'Lower reading requires an approved reset or rollover procedure.',
-   '00000000-0000-4000-8000-000000000663',null
-  );
- exception when others then
-  if sqlerrm='READING_DECREASE_REQUIRES_EXCEPTION' then v_rejected:=true; else raise; end if;
- end;
- if not v_rejected then raise exception 'LOWER_READING_BYPASSED_UNGOVERNED_CONFLICT_POLICY'; end if;
-end $$;
-
-select ok(true,'manual exception does not bypass the unresolved decreasing-reading business rule');
-
-select * from finish();
-rollback;
+SELECT * FROM finish();
+ROLLBACK;
