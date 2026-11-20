@@ -2,7 +2,7 @@
 -- Operations/maintenance submits; project_manager reviews. No invoice or meter baseline
 -- update occurs until the project_manager confirms or waives the review.
 BEGIN;
-SELECT plan(37);
+SELECT plan(38);
 
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id,timezone)
 VALUES
