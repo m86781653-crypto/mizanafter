@@ -201,6 +201,7 @@ export async function syncPendingReadings(force = false) {
             lastError: undefined,
             serverConflictId: serverResult.conflictId,
             serverConflictStatus: serverResult.status,
+            conflictReason: 'READING_DECREASE_REQUIRES_EXCEPTION',
           });
           synced++;
           continue;
