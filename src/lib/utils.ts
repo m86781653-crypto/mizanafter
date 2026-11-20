@@ -88,6 +88,7 @@ export const syncStatusLabels: Record<string, string> = {
   pending: 'بانتظار المزامنة',
   failed: 'فشل',
   conflict: 'تعارض',
+  identity_conflict: 'تعارض هوية المنشئ',
 };
 
 export const invoiceStatusLabels: Record<string, string> = {
@@ -146,6 +147,7 @@ export function statusColor(status: string): string {
     rejected: 'bg-error-100 text-error-700',
     failed: 'bg-error-100 text-error-700',
     conflict: 'bg-error-100 text-error-700',
+    identity_conflict: 'bg-error-100 text-error-700',
     critical: 'bg-error-100 text-error-700',
     high: 'bg-error-100 text-error-700',
     medium: 'bg-warning-100 text-warning-700',
