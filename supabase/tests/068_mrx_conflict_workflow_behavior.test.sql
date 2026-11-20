@@ -64,6 +64,7 @@ SELECT lives_ok($$SELECT public.mrx_register_meter_reading_conflict(
  '00000000-0000-4000-8000-000000000721'
 )$$,'meter_reader can register an evidenced decreasing-reading conflict');
 
+SELECT is((SELECT count(*)::integer FROM public.meter_reading_conflicts WHERE client_capture_id='00000000-0000-4000-8000-000000000761'),1,'client capture idempotency key creates exactly one conflict case');
 SELECT is((SELECT status FROM public.meter_reading_conflicts WHERE client_capture_id='00000000-0000-4000-8000-000000000761'),'pending_operations_review'::text,'conflict starts pending operations review');
 SELECT is((SELECT submitted_by_user_id FROM public.meter_reading_conflicts WHERE client_capture_id='00000000-0000-4000-8000-000000000761'),'00000000-0000-4000-8000-000000000721'::uuid,'conflict preserves submitting reader identity');
 SELECT is((SELECT count(*)::integer FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000761'),0,'conflict intake does not create a meter reading');
