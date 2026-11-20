@@ -24,17 +24,17 @@ begin
   )), E'\\s+', ' ', 'g') into v_def;
   if v_def is null then raise exception 'MRX_CAPTURE_RPC_MISSING'; end if;
 
-  v_auth := position('AUTH_REQUIRED' in v_def);
-  v_identity := position('CAPTURE_CREATOR_MISMATCH' in v_def);
-  v_permission := position('METER_CAPTURE_FORBIDDEN' in v_def);
-  v_existing_capture := position('where client_capture_id=p_client_capture_id and meter_id=p_meter_id' in v_def);
-  v_inactive_guard := position('METER_NOT_ACTIVE' in v_def);
+  v_auth := position('auth_required' in v_def);
+  v_identity := position('capture_creator_mismatch' in v_def);
+  v_permission := position('meter_capture_forbidden' in v_def);
+  v_existing_capture := position('where client_capture_id = p_client_capture_id and meter_id = p_meter_id' in v_def);
+  v_inactive_guard := position('meter_not_active' in v_def);
   v_insert := position('insert into public.meter_readings(' in v_def);
   v_invoice_call := position('private.mizan_issue_invoice_for_reading(' in v_def);
-  v_customer_guard := position('METER_CUSTOMER_REQUIRED' in v_def);
-  v_serial_guard := position('METER_SERIAL_REQUIRED' in v_def);
-  v_business_date_guard := position('READING_ALREADY_EXISTS_FOR_DATE' in v_def);
-  v_serial_identity_guard := position('METER_IDENTITY_MISMATCH' in v_def);
+  v_customer_guard := position('meter_customer_required' in v_def);
+  v_serial_guard := position('meter_serial_required' in v_def);
+  v_business_date_guard := position('reading_already_exists_for_date' in v_def);
+  v_serial_identity_guard := position('meter_identity_mismatch' in v_def);
 
   if v_auth = 0 or v_identity = 0 or v_permission = 0 or v_existing_capture = 0 or v_inactive_guard = 0 or v_insert = 0 then
     raise exception 'MRX_IDEMPOTENT_RETRY_GUARDS_MISSING';
