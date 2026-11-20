@@ -2,7 +2,7 @@
 -- Operations/maintenance submits; project_manager reviews. No invoice or meter baseline
 -- update occurs until the project_manager confirms or waives the review.
 BEGIN;
-SELECT plan(24);
+SELECT plan(37);
 
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id,timezone)
 VALUES
@@ -78,11 +78,11 @@ SELECT is(private.mizan_user_role(),'project_manager'::text,'reviewer is project
 SELECT is(private.mizan_has_permission('meter.quality.review'),true,'project_manager has the dedicated quality review permission');
 SELECT is(private.mizan_has_permission('meter.exception'),false,'project_manager does not receive exception-intake permission');
 
-SELECT (public.mrx_review_meter_reading(
+SELECT lives_ok($SELECT public.mrx_review_meter_reading(
   (SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),
   'confirmed',
   'Approved after evidence and meter identity review.'
-)).quality_review_status;
+)$,'project_manager confirms an exception after reviewing evidence');
 
 SELECT is((SELECT status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'recorded'::text,'approved exception transitions to recorded');
 SELECT is((SELECT quality_review_status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661'),'confirmed'::text,'review decision remains confirmed after status transition');
@@ -94,6 +94,43 @@ SELECT ok(EXISTS(
   WHERE record_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000661')
     AND action='MRX_QUALITY_REVIEW' AND user_id='00000000-0000-4000-8000-000000000623'
 ),'quality review audit records project manager identity');
+
+SELECT ok(EXISTS(
+  SELECT 1 FROM pg_policies
+  WHERE schemaname='storage' AND tablename='objects'
+    AND policyname='mizan_meter_readings_evidence_insert'
+    AND with_check LIKE '%meter.exception%'
+    AND with_check LIKE '%exceptions%'
+),'Storage exception evidence upload is separately authorized by meter.exception and its dedicated path');
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
+SELECT lives_ok($SELECT public.mrx_capture_meter_reading(
+  '00000000-0000-4000-8000-000000000641',124,'2026-10-20T06:30:00Z',
+  'manual_exception',
+  '00000000-0000-4000-8000-000000000602/00000000-0000-4000-8000-000000000641/exceptions/00000000-0000-4000-8000-000000000667.jpg',
+  NULL,NULL,NULL,NULL,NULL,NULL,
+  'Second exception submitted for manager rejection test.',
+  '00000000-0000-4000-8000-000000000667',NULL
+)$,'operations_maintenance can submit a second evidenced exception');
+SELECT is((SELECT quality_review_status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667'),'pending'::text,'second exception awaits review');
+SELECT is((SELECT count(*)::integer FROM public.invoices WHERE source_reading_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667')),0,'second pending exception has no invoice');
+SELECT is((SELECT last_reading FROM public.meters WHERE id='00000000-0000-4000-8000-000000000641'),123::numeric,'second pending exception does not alter approved meter baseline');
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000623',true);
+SELECT lives_ok($SELECT public.mrx_review_meter_reading(
+  (SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667'),
+  'rejected',
+  'Rejected: evidence does not establish a valid meter exception.'
+)$,'project_manager rejects an exception with a documented reason');
+SELECT is((SELECT status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667'),'void'::text,'rejected exception is excluded from future consumption calculations');
+SELECT is((SELECT quality_review_status FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667'),'rejected'::text,'rejection decision remains recorded');
+SELECT is((SELECT count(*)::integer FROM public.invoices WHERE source_reading_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667')),0,'rejected exception never generates an invoice');
+SELECT is((SELECT last_reading FROM public.meters WHERE id='00000000-0000-4000-8000-000000000641'),123::numeric,'rejection preserves the last approved meter baseline');
+SELECT ok(EXISTS(
+  SELECT 1 FROM public.audit_logs
+  WHERE record_id=(SELECT id FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000000667')
+    AND action='MRX_QUALITY_REVIEW' AND result='rejected'
+),'rejection is written to the audit trail');
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000621',true);
 DO $$
