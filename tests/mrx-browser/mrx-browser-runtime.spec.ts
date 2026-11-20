@@ -2,12 +2,14 @@ import { expect, test, type Page } from '@playwright/test';
 
 type Backend = {
   serverRows: Map<string, { id: string; client_capture_id: string }>;
+  conflictRows: Map<string, { id: string; client_capture_id: string; status: string }>;
   uploadedObjects: Set<string>;
   uploadCalls: string[];
   loseFirstUploadResponse: boolean;
   lostUploadResponse: boolean;
   misleadingUploadError: boolean;
   rpcCalls: string[];
+  conflictRpcCalls: string[];
   rpcMethods: string[];
   loseFirstRpcResponse: boolean;
   lostRpcResponse: boolean;
@@ -18,12 +20,14 @@ type Backend = {
 async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean; rejectAsConflict?: boolean } = {}) {
   const backend: Backend = {
     serverRows: new Map(),
+    conflictRows: new Map(),
     uploadedObjects: new Set(),
     uploadCalls: [],
     loseFirstUploadResponse: options.loseFirstUploadResponse ?? false,
     lostUploadResponse: false,
     misleadingUploadError: options.misleadingUploadError ?? false,
     rpcCalls: [],
+    conflictRpcCalls: [],
     rpcMethods: [],
     loseFirstRpcResponse: options.loseFirstRpcResponse ?? false,
     lostRpcResponse: false,
@@ -65,6 +69,19 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         contentType: 'application/json',
         body: JSON.stringify({ Key: objectPath }),
       });
+      return;
+    }
+
+    if (pathname === '/rest/v1/rpc/mrx_register_meter_reading_conflict') {
+      const body = request.postDataJSON() as { p_client_capture_id?: string };
+      const captureId = String(body.p_client_capture_id);
+      backend.conflictRpcCalls.push(captureId);
+      let conflict = backend.conflictRows.get(captureId);
+      if (!conflict) {
+        conflict = { id: `server-conflict-${backend.conflictRows.size + 1}`, client_capture_id: captureId, status: 'pending_operations_review' };
+        backend.conflictRows.set(captureId, conflict);
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(conflict) });
       return;
     }
 
@@ -230,23 +247,28 @@ test('decreasing meter reading enters a durable conflict state and is not automa
   const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
 
   const first = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
-  expect(first).toEqual({ synced: 0, failed: 1 });
+  expect(first).toEqual({ synced: 1, failed: 0 });
   expect(backend.rpcCalls).toEqual([captureId]);
+  expect(backend.conflictRpcCalls).toEqual([captureId]);
   expect(backend.serverRows.size).toBe(0);
+  expect(backend.conflictRows.size).toBe(1);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 
   const conflict = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string; conflictReason?: string }>> } }).mrxTest.list());
   expect(conflict[0]).toMatchObject({
     clientId: captureId,
     status: 'conflict',
-    lastError: 'READING_DECREASE_REQUIRES_EXCEPTION',
     conflictReason: 'READING_DECREASE_REQUIRES_EXCEPTION',
+    serverConflictId: 'server-conflict-1',
+    serverConflictStatus: 'pending_operations_review',
   });
 
   const second = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
   expect(second).toEqual({ synced: 0, failed: 0 });
   expect(backend.rpcCalls).toEqual([captureId]);
+  expect(backend.conflictRpcCalls).toEqual([captureId]);
   expect(backend.serverRows.size).toBe(0);
+  expect(backend.conflictRows.size).toBe(1);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
