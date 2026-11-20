@@ -30,6 +30,9 @@ export interface PendingReading {
   conflictReason?: "READING_DECREASE_REQUIRES_EXCEPTION";
   lastAttemptAt?: string;
   syncedAt?: string;
+  serverReadingId?: string;
+  serverStatus?: string;
+  serverQualityReviewStatus?: string;
 }
 
 const EVENT = "mizan-mrx-queue-updated";
@@ -84,7 +87,9 @@ export async function getPendingReadings() {
 
 async function uploadEvidence(item: PendingReading, blob: Blob) {
   const ext = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
-  const path = `${item.projectId}/${item.meterId}/${item.clientId}.${ext}`;
+  const path = item.readingSource === "MANUAL"
+    ? `${item.projectId}/${item.meterId}/exceptions/${item.clientId}.${ext}`
+    : `${item.projectId}/${item.meterId}/${item.clientId}.${ext}`;
   const { error } = await supabase.storage.from("meter-readings").upload(path, blob, {
     contentType: blob.type || "image/jpeg",
     upsert: false,
@@ -115,7 +120,7 @@ async function syncOne(item: PendingReading) {
     throw new Error("MANUAL_EXCEPTION_REASON_REQUIRED");
   }
 
-  const { error } = await supabase.rpc("mrx_capture_meter_reading", {
+  const { data, error } = await supabase.rpc("mrx_capture_meter_reading", {
     p_meter_id: item.meterId,
     p_reading_value: item.current,
     p_reading_date: item.readingDate,
@@ -133,8 +138,9 @@ async function syncOne(item: PendingReading) {
   });
   if (error) throw error;
 
-  // Invoice issuance is atomic with the meter capture inside mrx_capture_meter_reading.
-  // Keep the local photo until the caller durably marks this queue item as synced.
+  // A quality/exception capture can be durably accepted by the server while
+  // remaining pending review; persist the server state before deleting local evidence.
+  return data as { id?: string; status?: string; quality_review_status?: string } | null;
 }
 
 export async function syncPendingReadings(force = false) {
@@ -152,10 +158,18 @@ export async function syncPendingReadings(force = false) {
       }
       await idbPut(STORE_QUEUE, { ...item, status: "syncing" });
       try {
-        await syncOne(item);
-        // Persist server acknowledgement locally before deleting the only local photo copy.
+        const serverReading = await syncOne(item);
+        // Persist server acknowledgement and review state locally before deleting the only local photo copy.
         // If the queue write fails, the queued photo remains available for safe retry/recovery.
-        await idbPut(STORE_QUEUE, { ...item, status: "synced", syncedAt: new Date().toISOString(), lastError: undefined });
+        await idbPut(STORE_QUEUE, {
+          ...item,
+          status: "synced",
+          syncedAt: new Date().toISOString(),
+          lastError: undefined,
+          serverReadingId: serverReading?.id,
+          serverStatus: serverReading?.status,
+          serverQualityReviewStatus: serverReading?.quality_review_status,
+        });
         if (item.hasPhoto) await idbDelete(STORE_BLOBS, item.clientId);
         synced++;
       } catch (error) {
