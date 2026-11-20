@@ -8,6 +8,7 @@ do $$
 declare
   v_def text;
   v_auth integer;
+  v_identity integer;
   v_permission integer;
   v_existing_capture integer;
   v_inactive_guard integer;
@@ -19,11 +20,12 @@ declare
   v_serial_identity_guard integer;
 begin
   select regexp_replace(pg_get_functiondef(to_regprocedure(
-    'public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)'
+    'public.mrx_capture_meter_reading(uuid,numeric,uuid,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)'
   )), E'\\s+', ' ', 'g') into v_def;
   if v_def is null then raise exception 'MRX_CAPTURE_RPC_MISSING'; end if;
 
   v_auth := position('AUTH_REQUIRED' in v_def);
+  v_identity := position('CAPTURE_CREATOR_MISMATCH' in v_def);
   v_permission := position('METER_CAPTURE_FORBIDDEN' in v_def);
   v_existing_capture := position('where client_capture_id=p_client_capture_id and meter_id=p_meter_id' in v_def);
   v_inactive_guard := position('METER_NOT_ACTIVE' in v_def);
@@ -34,18 +36,23 @@ begin
   v_business_date_guard := position('READING_ALREADY_EXISTS_FOR_DATE' in v_def);
   v_serial_identity_guard := position('METER_IDENTITY_MISMATCH' in v_def);
 
-  if v_auth = 0 or v_permission = 0 or v_existing_capture = 0 or v_inactive_guard = 0 or v_insert = 0 then
+  if v_auth = 0 or v_identity = 0 or v_permission = 0 or v_existing_capture = 0 or v_inactive_guard = 0 or v_insert = 0 then
     raise exception 'MRX_IDEMPOTENT_RETRY_GUARDS_MISSING';
   end if;
   if v_invoice_call = 0 or v_customer_guard = 0 or v_serial_guard = 0
      or v_business_date_guard = 0 or v_serial_identity_guard = 0 then
     raise exception 'MRX_AUTHORITATIVE_BILLING_OR_METER_INVARIANTS_MISSING';
   end if;
-  if not (v_auth < v_permission and v_permission < v_existing_capture
+  if not (v_auth < v_identity and v_identity < v_permission and v_permission < v_existing_capture
       and v_existing_capture < v_inactive_guard and v_inactive_guard < v_insert) then
     raise exception 'MRX_IDEMPOTENT_RETRY_AUTHORIZATION_OR_STATE_ORDER_INVALID';
   end if;
 end $$;
+
+select has_column(
+  'public','meter_readings','captured_by_user_id',
+  'meter_readings stores the authenticated creator identity'
+);
 
 select has_column(
   'public','meter_readings','client_capture_id',
