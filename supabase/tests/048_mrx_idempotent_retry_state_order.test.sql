@@ -19,7 +19,7 @@ declare
   v_business_date_guard integer;
   v_serial_identity_guard integer;
 begin
-  select regexp_replace(pg_get_functiondef(to_regprocedure(
+  select lower(regexp_replace(pg_get_functiondef(to_regprocedure(
     'public.mrx_capture_meter_reading(uuid,numeric,uuid,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)'
   )), E'\\s+', ' ', 'g') into v_def;
   if v_def is null then raise exception 'MRX_CAPTURE_RPC_MISSING'; end if;
