@@ -21,6 +21,22 @@ type RosterCache = {
   readings: MeterReading[];
   tenantName: string;
 };
+type MeterReadingConflict = {
+  id: string;
+  meter_id: string;
+  project_id: string;
+  proposed_reading: number;
+  previous_reading: number;
+  meter_baseline_at_submission: number;
+  reading_date: string;
+  evidence_path: string;
+  submitted_by_user_id: string;
+  status: string;
+  operations_recommendation: string | null;
+  manager_decision: string | null;
+  manager_review_note: string | null;
+  created_at: string;
+};
 
 const cacheKey = (projectId: string) => `field-roster:${projectId}`;
 
@@ -49,6 +65,9 @@ export function ReadingsPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [reviewSaving, setReviewSaving] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<MeterReadingConflict[]>([]);
+  const [conflictNotes, setConflictNotes] = useState<Record<string, string>>({});
+  const [conflictSaving, setConflictSaving] = useState<string | null>(null);
   const [queuedReadings, setQueuedReadings] = useState<PendingReading[]>([]);
   const [queueReadError, setQueueReadError] = useState<string | null>(null);
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
@@ -126,13 +145,15 @@ export function ReadingsPage() {
     }
 
     try {
-      const [meterResult, readingResult, tenantResult] = await Promise.all([
+      const [meterResult, readingResult, tenantResult, conflictResult] = await Promise.all([
         supabase.from('meters').select('*, customers!fk_meters_project_customer!inner(*)').eq('project_id', pid).eq('status', 'active').order('meter_number'),
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(100),
         supabase.from('tenants').select('name_ar').eq('id', currentProject.tenant_id).maybeSingle(),
+        supabase.from('meter_reading_conflicts').select('*').eq('project_id', pid).order('created_at', { ascending: false }).limit(50),
       ]);
       if (meterResult.error) throw meterResult.error;
       if (readingResult.error) throw readingResult.error;
+      if (conflictResult.error) throw conflictResult.error;
       const roster = {
         meters: (meterResult.data || []) as MeterWithCustomer[],
         readings: (readingResult.data || []) as MeterReading[],
@@ -140,6 +161,7 @@ export function ReadingsPage() {
       };
       setMeters(roster.meters);
       setReadings(roster.readings);
+      setConflicts((conflictResult.data || []) as MeterReadingConflict[]);
       setTenantName(roster.tenantName);
       await saveFieldCache(cacheKey(pid), roster);
     } catch (err) {
@@ -298,7 +320,10 @@ export function ReadingsPage() {
       try {
         await syncPendingReadings(true);
         const latest = (await getPendingReadings()).find((item) => item.clientId === queued.clientId);
-        if (latest?.status === 'synced') {
+        if (latest?.status === 'conflict' && latest.serverConflictId) {
+          toast.warning('تم تسجيل تعارض القراءة على الخادم. بانتظار تحقيق مسؤول التشغيل والصيانة ثم قرار مدير المشروع؛ لم تتغير القراءة المرجعية أو الفاتورة.');
+          void load();
+        } else if (latest?.status === 'synced') {
           if (latest.serverQualityReviewStatus === 'pending') {
             toast.success('تم رفع القراءة والأدلة إلى الخادم. القراءة بانتظار مراجعة مدير المشروع، ولم تصدر فاتورة بعد.');
           } else {
@@ -348,6 +373,47 @@ export function ReadingsPage() {
     }
   };
 
+  const reviewMeterConflict = async (conflictId: string) => {
+    const recommendation = (conflictNotes[conflictId] || '').trim();
+    if (!recommendation) { toast.error('وثّق نتيجة التحقيق والتوصية قبل الإرسال.'); return; }
+    setConflictSaving(conflictId);
+    try {
+      const { data, error } = await supabase.rpc('mrx_review_meter_reading_conflict', {
+        p_conflict_id: conflictId,
+        p_operations_recommendation: recommendation,
+      });
+      if (error) throw error;
+      const reviewed = data as MeterReadingConflict;
+      setConflicts((rows) => rows.map((row) => row.id === reviewed.id ? reviewed : row));
+      setConflictNotes((notes) => ({ ...notes, [conflictId]: '' }));
+      toast.success('تم توثيق تحقيق التشغيل والصيانة. أُحيلت التوصية إلى مدير المشروع؛ لم تتغير القراءة أو الفاتورة.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر توثيق التحقيق التشغيلي');
+    } finally { setConflictSaving(null); }
+  };
+
+  const decideMeterConflict = async (conflictId: string, decision: 'approved' | 'rejected') => {
+    const note = (conflictNotes[conflictId] || '').trim();
+    if (!note) { toast.error('أدخل مبرر قرار مدير المشروع.'); return; }
+    setConflictSaving(conflictId);
+    try {
+      const { data, error } = await supabase.rpc('mrx_decide_meter_reading_conflict', {
+        p_conflict_id: conflictId,
+        p_decision: decision,
+        p_note: note,
+      });
+      if (error) throw error;
+      const decided = data as MeterReadingConflict;
+      setConflicts((rows) => rows.map((row) => row.id === decided.id ? decided : row));
+      setConflictNotes((notes) => ({ ...notes, [conflictId]: '' }));
+      toast.success(decision === 'approved'
+        ? 'تم اعتماد توصية التشغيل والصيانة. لم يُعدّل النظام القراءة المرجعية أو الفاتورة؛ يلزم تنفيذ معالجة فنية/مالية معتمدة مستقلة.'
+        : 'تم رفض توصية التشغيل والصيانة وتوثيق القرار. لم تتغير القراءة المرجعية أو الفاتورة.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'تعذر حفظ قرار مدير المشروع');
+    } finally { setConflictSaving(null); }
+  };
+
   const consumption = selectedMeter && form.reading_value ? Math.max(Number(form.reading_value) - Number(selectedMeter.last_reading), 0) : 0;
   const unresolvedQueue = queuedReadings.filter((item) => item.status !== 'synced');
   const failedQueueCount = unresolvedQueue.filter((item) => item.status === 'failed').length;
@@ -385,9 +451,23 @@ export function ReadingsPage() {
         {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}
         {queueSyncError && <div role="alert" className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueSyncError}</div>}
         {!queueReadError && unresolvedQueue.length === 0 && <p className="text-sm text-success-700">لا توجد قراءات محلية بانتظار المزامنة لهذا المشروع.</p>}
-        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'conflict' ? 'text-warning-800 font-semibold' : item.status === 'identity_conflict' || item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'conflict' ? 'تتطلب مراجعة تشغيلية' : item.status === 'identity_conflict' ? 'مقيدة بهوية المنشئ' : item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.status === 'conflict' && <p className="mt-1 text-xs text-warning-800">لم تُعتمد القراءة ولم تُحذف الصورة. لا تعاود إدخالها ولا تُعد إرسالها تلقائياً؛ يلزم التحقق من القراءة السابقة واتباع إجراء التعارض المعتمد.</p>}{item.status === 'identity_conflict' && <p className="mt-1 text-xs text-error-700">{item.createdByUserId ? 'هذه القراءة مرتبطة بحساب منشئها. سجّل الدخول بالحساب الأصلي قبل إعادة المزامنة.' : 'هذه قراءة من طابور قديم لا يحتوي على هوية منشئ موثوقة. أوقف النظام مزامنتها ولم يغيّر نسبتها؛ احتفظ بالدليل ولا تعاود إدخالها قبل مراجعة موثقة.'}</p>}{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
+        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'conflict' ? 'text-warning-800 font-semibold' : item.status === 'identity_conflict' || item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'conflict' ? 'تتطلب مراجعة تشغيلية' : item.status === 'identity_conflict' ? 'مقيدة بهوية المنشئ' : item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.status === 'conflict' && <p className="mt-1 text-xs text-warning-800">{item.serverConflictId ? `سُجلت الحالة لدى الخادم برقم ${item.serverConflictId}. لم تُعتمد القراءة ولم تتغير القراءة المرجعية أو الفاتورة؛ يتولى مسؤول التشغيل والصيانة التحقيق ثم يقرر مدير المشروع.` : 'لم يثبت تسجيل الحالة على الخادم بعد. احتفظ بالصورة ولا تعاود إدخال القراءة؛ ستعاد محاولة التسجيل الآمن عند معالجة سبب الفشل.'}</p>}{item.status === 'identity_conflict' && <p className="mt-1 text-xs text-error-700">{item.createdByUserId ? 'هذه القراءة مرتبطة بحساب منشئها. سجّل الدخول بالحساب الأصلي قبل إعادة المزامنة.' : 'هذه قراءة من طابور قديم لا يحتوي على هوية منشئ موثوقة. أوقف النظام مزامنتها ولم يغيّر نسبتها؛ احتفظ بالدليل ولا تعاود إدخالها قبل مراجعة موثقة.'}</p>}{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
         {unresolvedQueue.length > 5 && <p className="text-xs text-neutral-500">تُعرض أول 5 قراءات من أصل {formatNumber(unresolvedQueue.length)} قراءة غير متزامنة.</p>}
       </section>
+
+      {(conflicts.length > 0 || canManualException || canReviewQuality) && <section className="card p-5 space-y-3" aria-label="تعارضات قراءات العدادات">
+        <div><h2 className="font-bold text-neutral-900">تعارضات قراءات العدادات</h2><p className="text-xs text-neutral-500 mt-1">مسار التحقيق والتوصية والقرار موثق على الخادم. اعتماد التوصية لا يغير القراءة المرجعية أو الفاتورة تلقائياً.</p></div>
+        {conflicts.length === 0 ? <p className="text-sm text-neutral-500">لا توجد حالات تعارض مسجلة لهذا المشروع.</p> : <ul className="space-y-3">{conflicts.map((conflict) => <li key={conflict.id} className="rounded-lg border p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold">العداد {conflict.meter_id}</span><Badge status={conflict.status === 'decision_rejected' ? 'error' : conflict.status === 'decision_approved' ? 'success' : 'warning'} label={conflict.status === 'pending_operations_review' ? 'بانتظار تحقيق التشغيل والصيانة' : conflict.status === 'pending_project_manager_decision' ? 'بانتظار قرار مدير المشروع' : conflict.status === 'decision_approved' ? 'التوصية معتمدة — المعالجة لم تطبق' : 'التوصية مرفوضة'}/></div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs"><div>القراءة السابقة: <strong>{formatNumber(conflict.previous_reading)}</strong></div><div>القراءة المقترحة: <strong>{formatNumber(conflict.proposed_reading)}</strong></div><div>القراءة المرجعية عند الإرسال: <strong>{formatNumber(conflict.meter_baseline_at_submission)}</strong></div><div>تاريخ القراءة: <strong>{formatRelativeTime(conflict.reading_date)}</strong></div></div>
+          <p className="text-xs text-neutral-500 break-all">الدليل: {conflict.evidence_path}</p>
+          {conflict.operations_recommendation && <p className="text-sm bg-neutral-50 rounded p-2">توصية التشغيل والصيانة: {conflict.operations_recommendation}</p>}
+          {conflict.manager_review_note && <p className="text-sm bg-neutral-50 rounded p-2">قرار مدير المشروع: {conflict.manager_review_note}</p>}
+          {conflict.status === 'pending_operations_review' && canManualException && <div className="space-y-2"><textarea className="input-field min-h-20" placeholder="وثّق نتيجة التحقيق والتوصية الفنية المقترحة." value={conflictNotes[conflict.id] || ''} onChange={(event) => setConflictNotes((notes) => ({ ...notes, [conflict.id]: event.target.value }))} disabled={conflictSaving === conflict.id}/><button className="btn-secondary text-sm" disabled={conflictSaving === conflict.id} onClick={() => void reviewMeterConflict(conflict.id)}>إحالة التوصية إلى مدير المشروع</button></div>}
+          {conflict.status === 'pending_project_manager_decision' && canReviewQuality && <div className="space-y-2"><textarea className="input-field min-h-20" placeholder="مبرر اعتماد أو رفض توصية التشغيل والصيانة." value={conflictNotes[conflict.id] || ''} onChange={(event) => setConflictNotes((notes) => ({ ...notes, [conflict.id]: event.target.value }))} disabled={conflictSaving === conflict.id}/><div className="flex flex-wrap gap-2"><button className="btn-secondary text-sm" disabled={conflictSaving === conflict.id} onClick={() => void decideMeterConflict(conflict.id,'approved')}>اعتماد التوصية</button><button className="btn-secondary text-sm" disabled={conflictSaving === conflict.id} onClick={() => void decideMeterConflict(conflict.id,'rejected')}>رفض التوصية</button></div></div>}
+          {conflict.status === 'decision_approved' && <p className="text-xs text-warning-800">اعتماد التوصية لا يطبق إعادة ضبط العداد أو تصحيح القراءة أو أي أثر مالي. يلزم تحديد إجراء المعالجة المعتمد قبل تغيير البيانات.</p>}
+        </li>)}</ul>}
+      </section>}
 
       <section className="card p-5">
         <div className="flex items-center gap-2 mb-4"><Search size={19} className="text-primary-700"/><h2 className="font-bold text-neutral-900">اختر المشترك</h2></div>
