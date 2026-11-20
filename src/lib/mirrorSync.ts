@@ -1,10 +1,11 @@
 import { supabase } from "@/lib/supabase";
 import { idbDelete, idbGetAll, idbGetStrict, idbPut, idbPutQueueWithPhoto, requestPersistentStorage, STORE_BLOBS, STORE_QUEUE } from "./mirrorOfflineDb";
 
-export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "conflict";
+export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "conflict" | "identity_conflict";
 
 export interface PendingReading {
   clientId: string;
+  createdByUserId: string;
   customerId: string;
   meterId: string;
   meterNumber: string;
@@ -61,6 +62,7 @@ export async function addPendingReading(
   photo: Blob | null
 ) {
   if (!input.projectId || !input.meterId || !input.customerId) throw new Error("بيانات العداد أو المشروع غير مكتملة");
+  if (!input.createdByUserId) throw new Error("CAPTURE_CREATOR_REQUIRED");
   if (photo) validImage(photo);
   await requestPersistentStorage();
   const businessDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden' }).format(new Date(input.readingDate));
@@ -123,6 +125,7 @@ async function syncOne(item: PendingReading) {
   const { data, error } = await supabase.rpc("mrx_capture_meter_reading", {
     p_meter_id: item.meterId,
     p_reading_value: item.current,
+    p_capture_user_id: item.createdByUserId,
     p_reading_date: item.readingDate,
     p_reading_method: item.readingSource === "OCR" ? "photo" : "manual_exception",
     p_image_url: imagePath,
@@ -148,10 +151,21 @@ export async function syncPendingReadings(force = false) {
   syncing = true;
   let synced = 0, failed = 0;
   try {
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+    if (authError) throw authError;
+    const currentUserId = authData.user?.id;
+    if (!currentUserId) return { synced: 0, failed: 0 };
+
     for (const item of await getPendingReadings()) {
       // A business conflict is not a transient transport failure. Never resubmit it
       // automatically; preserve the capture and require an explicit review workflow.
       if (item.status === "synced" || item.status === "conflict") continue;
+      if (!item.createdByUserId || item.createdByUserId !== currentUserId) {
+        const lastError = !item.createdByUserId ? "CAPTURE_CREATOR_UNVERIFIED_LEGACY_QUEUE" : "CAPTURE_OWNER_MISMATCH";
+        await idbPut(STORE_QUEUE, { ...item, status: "identity_conflict", lastError });
+        failed++;
+        continue;
+      }
       if (!force && item.status === "failed" && item.lastAttemptAt) {
         const wait = Math.min(15 * 60_000, 30_000 * 2 ** Math.min(item.attempts, 5));
         if (Date.now() - Date.parse(item.lastAttemptAt) < wait) continue;
