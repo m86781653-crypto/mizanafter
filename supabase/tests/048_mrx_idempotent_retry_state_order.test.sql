@@ -2,7 +2,7 @@
 -- before mutable meter status checks. This prevents an accepted capture from becoming unrecoverable
 -- solely because the meter was deactivated before the client received its acknowledgement.
 begin;
-select plan(3);
+select plan(5);
 
 do $$
 declare
@@ -52,6 +52,12 @@ end $$;
 select has_column(
   'public','meter_readings','captured_by_user_id',
   'meter_readings stores the authenticated creator identity'
+);
+
+select ok(
+  pg_get_functiondef('public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)'::regprocedure)
+    like '%CAPTURE_CREATOR_REQUIRED%',
+  'legacy capture RPC rejects requests that cannot prove the original creator'
 );
 
 select has_column(
