@@ -53,6 +53,8 @@ export function ReadingsPage() {
   const [queueReadError, setQueueReadError] = useState<string | null>(null);
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
   const [queueRefreshing, setQueueRefreshing] = useState(false);
+  const canReviewQuality = profile?.role === 'project_manager' || profile?.role === 'platform_admin' || profile?.role === 'super_admin';
+  const canManualException = profile?.role === 'operations_maintenance' || profile?.role === 'platform_admin' || profile?.role === 'super_admin';
 
   const refreshQueue = useCallback(async () => {
     try {
@@ -242,6 +244,7 @@ export function ReadingsPage() {
     const confidence = Number(form.ai_confidence);
     if (!Number.isFinite(value) || value < 0) { setFormError('القراءة الحالية غير صحيحة.'); return; }
     if (manualEntry) {
+      if (!canManualException) { setFormError('هذا الإجراء مخصص لمسؤول التشغيل والصيانة.'); return; }
       if (!form.notes.trim()) { setFormError('الإدخال اليدوي الاستثنائي يتطلب توثيق سبب الإدخال ونتيجة التحقق البشري من هوية العداد.'); return; }
     } else {
       if (!Number.isFinite(confidence) || confidence < 70) { setFormError('الثقة في استخراج القراءة أقل من الحد المسموح. أعد التصوير.'); return; }
@@ -288,7 +291,11 @@ export function ReadingsPage() {
         await syncPendingReadings(true);
         const latest = (await getPendingReadings()).find((item) => item.clientId === queued.clientId);
         if (latest?.status === 'synced') {
-          toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
+          if (latest.serverQualityReviewStatus === 'pending') {
+            toast.success('تم رفع القراءة والأدلة إلى الخادم. القراءة بانتظار مراجعة مدير المشروع، ولم تصدر فاتورة بعد.');
+          } else {
+            toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
+          }
           void load();
         } else {
           const detail = latest?.lastError ? ` التفاصيل: ${latest.lastError}` : '';
@@ -424,7 +431,7 @@ export function ReadingsPage() {
           <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر OCR وكيف تحققت من هوية العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
-          {ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
+          {ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. الإدخال اليدوي الاستثنائي مخصص لمسؤول التشغيل والصيانة، ويخضع لمراجعة مدير المشروع قبل تحديث القراءة المرجعية أو إصدار الفاتورة.</p>{canManualException ? <button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button> : <p className="text-xs text-warning-900">أحِل القراءة والأدلة إلى مسؤول التشغيل والصيانة؛ لا تستخدم إدخالاً يدوياً بحساب قارئ العدادات.</p>}</div>}
           {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">يتطلب هذا المسار صلاحية meter.exception وتوثيق السبب. لا يسمح بتسجيل قراءة أقل من القراءة السابقة؛ تعارض انخفاض القراءة ينتظر إجراءً معتمداً منفصلاً.</div>}
 
           <div className="flex gap-3">
@@ -435,7 +442,7 @@ export function ReadingsPage() {
           </div>
 
           <div className="text-xs text-neutral-500">
-            عند الحفظ: القراءة تُعتمد، وتُصدر الفاتورة آلياً، وتُرحّل المتأخرات، وتُحدّث بيانات المشترك والمؤشرات ضمن نفس المعاملة.
+            القراءة العادية غير المتطلبة للمراجعة تُسجل وتصدر فاتورتها ضمن المعاملة. أي قراءة عليها إشارة جودة أو إدخال استثنائي تبقى معلقة حتى اعتماد مدير المشروع، ولا تُحدّث القراءة المرجعية أو تصدر فاتورة قبل الاعتماد.
           </div>
         </section>
       )}
@@ -454,7 +461,7 @@ export function ReadingsPage() {
     {r.anomaly_flag && <Badge status="warning" label={r.quality_review_status === 'pending' ? 'مراجعة مطلوبة' : `مراجعة: ${r.quality_review_status}`}/>}
   </div>
   {r.anomaly_flag && r.anomaly_reason && <div className="text-[11px] text-warning-700 mt-1">{r.anomaly_reason}</div>}
-  {r.anomaly_flag && r.quality_review_status === 'pending' && (
+  {r.anomaly_flag && r.quality_review_status === 'pending' && canReviewQuality && (
     <div className="mt-2 space-y-2 min-w-[260px]">
       <input
         className="input-field text-xs"
