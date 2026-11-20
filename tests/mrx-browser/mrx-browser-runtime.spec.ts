@@ -250,6 +250,42 @@ test('decreasing meter reading enters a durable conflict state and is not automa
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
+test('shared-device user switch blocks another user from syncing the original creator queue', async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
+
+  await page.evaluate(() => (window as Window & { mrxTest: { setCurrentUser: (id: string) => void } }).mrxTest.setCurrentUser('different-user'));
+  const blocked = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(blocked).toEqual({ synced: 0, failed: 1 });
+  expect(backend.uploadCalls).toHaveLength(0);
+  expect(backend.rpcCalls).toHaveLength(0);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+  const held = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string }>> } }).mrxTest.list());
+  expect(held[0]).toMatchObject({ clientId: captureId, status: 'identity_conflict', lastError: 'CAPTURE_OWNER_MISMATCH' });
+
+  await page.evaluate(() => (window as Window & { mrxTest: { setCurrentUser: (id: string) => void } }).mrxTest.setCurrentUser('browser-test-user'));
+  const resumed = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(resumed).toEqual({ synced: 1, failed: 0 });
+  expect(backend.uploadCalls).toHaveLength(1);
+  expect(backend.rpcCalls).toEqual([captureId]);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(false);
+});
+
+test('legacy offline queue without creator identity is quarantined without uploading or discarding evidence', async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueLegacyCapture: () => Promise<string> } }).mrxTest.queueLegacyCapture());
+
+  const result = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
+  expect(result).toEqual({ synced: 0, failed: 1 });
+  expect(backend.uploadCalls).toHaveLength(0);
+  expect(backend.rpcCalls).toHaveLength(0);
+  expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
+  const held = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string }>> } }).mrxTest.list());
+  expect(held[0]).toMatchObject({ clientId: captureId, status: 'identity_conflict', lastError: 'CAPTURE_CREATOR_UNVERIFIED_LEGACY_QUEUE' });
+});
+
 test('manual fallback capture syncs through the governed exception method with required human reason and retained photo', async ({ page }) => {
   const backend = await installBackend(page);
   await openHarness(page);
@@ -260,6 +296,7 @@ test('manual fallback capture syncs through the governed exception method with r
 
   expect(result).toEqual({ synced: 1, failed: 0 });
   expect(backend.rpcMethods).toEqual(['manual_exception']);
+  expect(backend.uploadCalls[0]).toContain('/exceptions/');
   expect(backend.rpcCalls).toEqual([captureId]);
   expect(backend.serverRows.size).toBe(1);
   expect(backend.uploadedObjects.size).toBe(1);
