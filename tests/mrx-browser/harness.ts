@@ -1,4 +1,11 @@
 import { addPendingReading, getPendingReadings, startMeterReadingSync, syncPendingReadings } from '../../src/lib/mirrorSync';
+import { supabase } from '../../src/lib/supabase';
+
+let currentUserId = 'browser-test-user';
+const authMock = supabase.auth as unknown as { getUser: () => Promise<{ data: { user: { id: string } | null }; error: null }> };
+authMock.getUser = async () => ({ data: { user: { id: currentUserId } }, error: null });
+
+function setCurrentUser(userId: string) { currentUserId = userId; }
 
 const DB_NAME = 'mizan-offline';
 const STORE_BLOBS = 'blobs';
@@ -31,6 +38,7 @@ async function hasPhoto(clientId: string): Promise<boolean> {
 
 function captureInput() {
   return {
+    createdByUserId: currentUserId,
     customerId: 'browser-test-customer',
     meterId: 'browser-test-meter',
     meterNumber: 'M-TEST-1',
@@ -54,6 +62,28 @@ async function queueCapture() {
   );
   return item.clientId;
 }
+async function queueLegacyCapture() {
+  const item = await queueCapture();
+  const db = await openOfflineDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('queue', 'readwrite');
+      const store = transaction.objectStore('queue');
+      const request = store.get(item);
+      request.onsuccess = () => {
+        const legacy = request.result as Record<string, unknown>;
+        delete legacy.createdByUserId;
+        store.put(legacy);
+      };
+      request.onerror = () => reject(request.error);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error ?? new Error('Legacy queue transaction aborted'));
+    });
+  } finally { db.close(); }
+  return item;
+}
+
 async function queueManualCapture() {
   const item = await addPendingReading(
     {
@@ -116,6 +146,8 @@ declare global {
     mrxTest: {
       queueCapture: typeof queueCapture;
       queueManualCapture: typeof queueManualCapture;
+      queueLegacyCapture: typeof queueLegacyCapture;
+      setCurrentUser: typeof setCurrentUser;
       queueWithInjectedTransactionAbort: typeof queueWithInjectedTransactionAbort;
       list: typeof getPendingReadings;
       sync: typeof syncPendingReadings;
@@ -128,6 +160,8 @@ declare global {
 window.mrxTest = {
   queueCapture,
   queueManualCapture,
+  queueLegacyCapture,
+  setCurrentUser,
   queueWithInjectedTransactionAbort,
   list: getPendingReadings,
   sync: syncPendingReadings,
