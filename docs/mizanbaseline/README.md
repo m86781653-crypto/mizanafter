@@ -9,7 +9,7 @@
 3. **Dated owner clarifications:** `decisions/2026-11-13-owner-approved-product-clarifications.md` (supplemental record; not a numbered D-013 and not a replacement for the owner Decision Log DOCX).
 4. **Owner-approved decisions:** `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md` (D-001–D-012). The source is the owner-maintained `MIZAN_Decision_Log_v0.2_CORRECTED.docx` in the owner's Library. The v0.1 DOCX and extract remain preserved as historical records.
 5. **Foundational product reference:** `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md`. The owner-maintained DOCX remains the source.
-6. **Detailed product specification:** `MIZAN_Master_Product_Reference_v1.0.docx` (source) and `MIZAN_Master_Product_Reference_v1.0.md` (repository mirror). See `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.1.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.2.md` for the content comparison and its limits.
+6. **Detailed product specification:** `MIZAN_Master_Product_Reference_v1.0.docx` (source) and `MIZAN_Master_Product_Reference_v1.0.md` (repository mirror). See `MIZAN_PRODUCT_REFERENCE_CROSSWALK_v1.1.md` and `MIZAN_REFERENCE_PARITY_AUDIT_v1.3.md` for the content comparison and its limits.
 7. **Observed system state:** `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md`, dated 2026-10-03 and historical. For a later but narrower production catalog snapshot, consult `../audits/production-baseline-2026-11-05.md`; it is not a full replacement baseline.
 8. **Execution rules:** `MIZAN_Agent_Execution_Contract_v1.1.md`.
 9. **Scoped technical documents:** architecture, security, governance, integration, and delivery documents apply only within their declared scope and the authority hierarchy.
