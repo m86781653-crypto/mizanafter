@@ -1,4 +1,6 @@
 import { addPendingReading, getPendingReadings, startMeterReadingSync, syncPendingReadings } from '../../src/lib/mirrorSync';
+import { supabase } from '../../src/lib/supabase';
+import { queueMRXCapture, listPendingMRXCaptures, syncMRXCapture, type MRXCapture } from '../../src/lib/mrxOfflineQueue';
 
 const DB_NAME = 'mizan-offline';
 const STORE_BLOBS = 'blobs';
@@ -111,6 +113,89 @@ async function queueWithInjectedTransactionAbort() {
   }
 }
 
+
+function createMRXCapture(id: string): Omit<MRXCapture, 'owner_user_id'> {
+  return {
+    client_capture_id: id,
+    meter_id: 'mrx-meter-' + id,
+    project_id: 'mrx-project-' + id,
+    reading_value: 100,
+    reading_date: '2026-11-26T08:00:00.000Z',
+    reading_method: 'photo',
+    status: 'pending',
+  };
+}
+
+function encodeJwtPart(value: Record<string, unknown>): string {
+  return btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+}
+
+async function setTestUser(userId: string): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
+  const accessToken = [
+    encodeJwtPart({ alg: 'HS256', typ: 'JWT' }),
+    encodeJwtPart({ sub: userId, aud: 'authenticated', role: 'authenticated', iat: now, exp: now + 86_400, email: userId + '@mrx.invalid' }),
+    'browser-test-signature',
+  ].join('.');
+  const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: 'refresh-' + userId });
+  if (error) throw error;
+}
+
+async function seedLegacyUnownedCapture(): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('mizan-mrx', 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains('captures')) {
+        const store = database.createObjectStore('captures', { keyPath: 'client_capture_id' });
+        store.createIndex('status', 'status', { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('captures', 'readwrite');
+      transaction.objectStore('captures').put({
+        client_capture_id: 'legacy-unowned-capture',
+        meter_id: 'legacy-meter',
+        project_id: 'legacy-project',
+        reading_value: 50,
+        reading_date: '2026-11-25T08:00:00.000Z',
+        reading_method: 'photo',
+        status: 'pending',
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error ?? new Error('Legacy seed transaction aborted'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function readAllMRXCaptures(): Promise<MRXCapture[]> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open('mizan-mrx', 2);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise<MRXCapture[]>((resolve, reject) => {
+      const request = db.transaction('captures', 'readonly').objectStore('captures').getAll();
+      request.onsuccess = () => resolve(request.result as MRXCapture[]);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function queueOwnedMRXCapture(id: string): Promise<void> {
+  await queueMRXCapture(createMRXCapture(id));
+}
+
 declare global {
   interface Window {
     mrxTest: {
@@ -121,6 +206,12 @@ declare global {
       sync: typeof syncPendingReadings;
       startSync: typeof startMeterReadingSync;
       hasPhoto: typeof hasPhoto;
+      setTestUser: typeof setTestUser;
+      seedLegacyUnownedCapture: typeof seedLegacyUnownedCapture;
+      queueOwnedMRXCapture: typeof queueOwnedMRXCapture;
+      listOwnedMRX: typeof listPendingMRXCaptures;
+      readAllMRXCaptures: typeof readAllMRXCaptures;
+      syncMRXOne: typeof syncMRXCapture;
     };
   }
 }
@@ -133,4 +224,10 @@ window.mrxTest = {
   sync: syncPendingReadings,
   startSync: startMeterReadingSync,
   hasPhoto,
+  setTestUser,
+  seedLegacyUnownedCapture,
+  queueOwnedMRXCapture,
+  listOwnedMRX: listPendingMRXCaptures,
+  readAllMRXCaptures,
+  syncMRXOne: syncMRXCapture,
 };
