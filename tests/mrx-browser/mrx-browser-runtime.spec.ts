@@ -403,7 +403,7 @@ test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates ne
       userBIds: userBItems.map((item) => item.client_capture_id),
       userBForeignVisible,
       foreignSyncError,
-      allRows: allRows.map((item) => ({ id: item.client_capture_id, owner: item.owner_user_id ?? null })),
+      allRows: allRows.map((item) => ({ id: item.client_capture_id, owner: item.owner_user_id ?? null })).sort((a, b) => a.id.localeCompare(b.id)),
     };
   });
 
