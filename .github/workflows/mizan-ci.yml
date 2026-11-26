@@ -52,7 +52,17 @@ jobs:
           if (!db.includes('idbAddQueueWithPhoto') || !db.includes('transaction.objectStore(STORE_BLOBS).put(photo,value.clientId)') || !db.includes('idbGetAllOwnedQueue') || !db.includes('idbPutQueueIfOwned')) {
             throw new Error('Offline queue ownership and atomic queue/photo persistence contracts are missing');
           }
-          console.log('Offline photo acknowledgement ordering: PASS');
+          const readingsPage = fs.readFileSync('src/pages/ReadingsPage.tsx', 'utf8');
+          if (!readingsPage.includes('session?.user.id !== requestedUserId') || !readingsPage.includes('queueRefreshGeneration.current += 1')) {
+            throw new Error('Field queue UI must reject stale asynchronous results after an identity change');
+          }
+          if (!readingsPage.includes('generation !== rosterLoadGeneration.current') || !readingsPage.includes('[currentProject, user?.id]')) {
+            throw new Error('Field roster loads must be scoped to the authenticated user and ignore stale responses');
+          }
+          if (!readingsPage.includes('}, capturedPhoto.file, user.id);')) {
+            throw new Error('Field capture must remain bound to the initiating authenticated user');
+          }
+          console.log('Offline photo acknowledgement and field identity lifecycle: PASS');
           NODE
       - name: Verify Copilot single authority contract
         run: |
