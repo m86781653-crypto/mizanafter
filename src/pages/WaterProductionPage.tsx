@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Clock3, Droplets, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -57,29 +57,38 @@ export function WaterProductionPage() {
   const selectedPump = selectedMeter ? pumps.find((p) => p.id === selectedMeter.pump_id) : null;
   const selectedWell = selectedMeter ? wells.find((w) => w.id === selectedMeter.well_id) : null;
 
+  const loadGeneration = useRef(0);
   const load = async () => {
-    if (!currentProject) return;
+    const pid=currentProject?.id;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current;
+    if(!pid){
+      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');setError(null);return;
+    }
     setError(null);
-    const pid = currentProject.id;
-    const [m, p, w, c] = await Promise.all([
-      supabase.from('water_production_meters').select('*').eq('project_id', pid).eq('status', 'active').order('meter_number'),
-      supabase.from('pumps').select('*').eq('project_id', pid).order('code'),
-      supabase.from('wells').select('*').eq('project_id', pid).order('code'),
-      supabase.from('pump_operation_cycles').select('*').eq('project_id', pid).order('started_at', { ascending: false }).limit(30),
-    ]);
-    const firstError = m.error || p.error || w.error || c.error;
-    if (firstError) throw firstError;
-    setMeters((m.data ?? []) as ProductionMeter[]);
-    setPumps((p.data ?? []) as Pump[]);
-    setWells((w.data ?? []) as Well[]);
-    const rows = (c.data ?? []) as ProductionCycle[];
-    setCycles(rows);
-    const running = rows.find((row) => row.status === 'running') ?? null;
-    setActiveCycle(running);
-    if (!selectedMeterId && m.data?.[0]) setSelectedMeterId(m.data[0].id);
+    try {
+      const [m,p,w,c]=await Promise.all([
+        supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
+        supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
+        supabase.from('wells').select('*').eq('project_id',pid).order('code'),
+        supabase.from('pump_operation_cycles').select('*').eq('project_id',pid).order('started_at',{ascending:false}).limit(30),
+      ]);
+      if(!isCurrent())return;
+      const firstError=m.error||p.error||w.error||c.error;
+      if(firstError)throw firstError;
+      const meterRows=(m.data??[]) as ProductionMeter[];
+      const rows=(c.data??[]) as ProductionCycle[];
+      setMeters(meterRows);setPumps((p.data??[]) as Pump[]);setWells((w.data??[]) as Well[]);setCycles(rows);
+      const running=rows.find(row=>row.status==='running')??null;
+      setActiveCycle(running);
+      setSelectedMeterId(current=>running?.production_meter_id||(meterRows.some(meter=>meter.id===current)?current:meterRows[0]?.id||''));
+    } catch(e) { if(isCurrent())setError(e instanceof Error?e.message:'تعذر تحميل إنتاج المياه.'); }
   };
 
-  useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : 'تعذر تحميل إنتاج المياه.')); }, [currentProject]);
+  useEffect(()=>{
+    void load();
+    return ()=>{loadGeneration.current+=1;};
+  },[currentProject?.id]);
 
   useEffect(() => {
     if (activeCycle) {
