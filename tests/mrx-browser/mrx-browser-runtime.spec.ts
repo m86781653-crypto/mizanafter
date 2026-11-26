@@ -40,7 +40,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     if (request.method() === "OPTIONS") {
-      await route.fulfill({ headers: corsHeaders, status: 204, headers: corsHeaders });
+      await route.fulfill({ status: 204, headers: corsHeaders });
       return;
     }
 
@@ -148,6 +148,10 @@ async function openHarness(page: Page) {
   await page.goto('/tests/mrx-browser/harness.html');
   await expect(page.locator('#ready')).toHaveText('ready');
   await page.waitForFunction(() => Boolean((window as Window & { mrxTest?: unknown }).mrxTest));
+  await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: { setTestUser: (id: string) => Promise<void> } }).mrxTest;
+    await api.setTestUser('browser-test-user');
+  });
 }
 
 async function getDatabaseCounts(page: Page) {
