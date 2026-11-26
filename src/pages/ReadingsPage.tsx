@@ -269,7 +269,7 @@ export function ReadingsPage() {
   };
 
   const save = async () => {
-    if (!selectedMeter || !currentProject || !profile) return;
+    if (!selectedMeter || !currentProject || !profile || !user?.id) return;
     setFormError(null);
     if (alreadyReadToday) { setFormError('لا يمكن تسجيل أكثر من قراءة لنفس العداد في نفس التاريخ.'); return; }
     if (!capturedPhoto) { setFormError('تصوير العداد مطلوب قبل الحفظ.'); return; }
@@ -304,7 +304,7 @@ export function ReadingsPage() {
         aiModel: manualEntry ? null : 'local-ocr',
         detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial,
         notes: form.notes || null,
-      }, capturedPhoto.file);
+      }, capturedPhoto.file, user.id);
 
       // Persist the capture and its evidence before any network request. The queue's
       // clientId is the idempotency key used by both Storage and the governed RPC.
