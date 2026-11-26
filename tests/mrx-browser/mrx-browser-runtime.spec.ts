@@ -412,8 +412,8 @@ test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates ne
   expect(result.userBForeignVisible).toBe(false);
   expect(result.foreignSyncError).toBe('MRX_CAPTURE_OWNER_MISMATCH');
   expect(result.allRows).toEqual([
-    { id: 'legacy-unowned-capture', owner: null },
     { id: 'capture-user-a', owner: 'user-a' },
     { id: 'capture-user-b', owner: 'user-b' },
+    { id: 'legacy-unowned-capture', owner: null },
   ]);
 });
