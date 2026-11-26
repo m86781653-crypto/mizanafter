@@ -49,6 +49,19 @@ function captureInput() {
   };
 }
 
+async function queueCaptureForExpectedOwner(expectedOwnerUserId: string) {
+  try {
+    await addPendingReading(
+      captureInput(),
+      new Blob(['browser test meter evidence'], { type: 'image/jpeg' }),
+      expectedOwnerUserId,
+    );
+    return { rejected: false, message: '' };
+  } catch (error) {
+    return { rejected: true, message: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 async function queueCapture() {
   const item = await addPendingReading(
     captureInput(),
@@ -257,6 +270,7 @@ declare global {
   interface Window {
     mrxTest: {
       queueCapture: typeof queueCapture;
+      queueCaptureForExpectedOwner: typeof queueCaptureForExpectedOwner;
       queueManualCapture: typeof queueManualCapture;
       queueWithInjectedTransactionAbort: typeof queueWithInjectedTransactionAbort;
       list: typeof getPendingReadings;
@@ -277,6 +291,7 @@ declare global {
 
 window.mrxTest = {
   queueCapture,
+  queueCaptureForExpectedOwner,
   queueManualCapture,
   queueWithInjectedTransactionAbort,
   list: getPendingReadings,
