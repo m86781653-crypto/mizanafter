@@ -187,13 +187,42 @@ async function assertCaptureOwner(capture: MRXCapture): Promise<string> {
   return userId;
 }
 
-async function persistOwnedCapture(capture: MRXCapture): Promise<void> {
+async function assertStoredCaptureOwner(capture: MRXCapture): Promise<void> {
   await assertCaptureOwner(capture);
+  const db = await openDb();
+  try {
+    const stored = await new Promise<MRXCapture | undefined>((resolve, reject) => {
+      const request = db.transaction(STORE, 'readonly')
+        .objectStore(STORE).get(capture.client_capture_id);
+      request.onsuccess = () => resolve(request.result as MRXCapture | undefined);
+      request.onerror = () => reject(request.error ?? new Error('MRX_CAPTURE_QUEUE_READ_FAILED'));
+    });
+    if (!stored || stored.owner_user_id !== capture.owner_user_id) {
+      throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
+    }
+  } finally {
+    db.close();
+  }
+}
+
+async function persistOwnedCapture(capture: MRXCapture): Promise<void> {
+  const ownerUserId = await assertCaptureOwner(capture);
   const db = await openDb();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(capture);
+      const store = tx.objectStore(STORE);
+      const request = store.get(capture.client_capture_id);
+      request.onsuccess = () => {
+        const stored = request.result as MRXCapture | undefined;
+        if (!stored || stored.owner_user_id !== ownerUserId) {
+          tx.abort();
+          reject(new Error('MRX_CAPTURE_OWNER_MISMATCH'));
+          return;
+        }
+        store.put(capture);
+      };
+      request.onerror = () => reject(request.error);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('MRX_CAPTURE_PERSIST_FAILED'));
       tx.onabort = () => reject(tx.error ?? new Error('MRX_CAPTURE_PERSIST_ABORTED'));
@@ -298,7 +327,7 @@ async function replaceQueuedMRXCapture(capture: MRXCapture): Promise<void> {
 }
 
 export async function syncMRXCapture(capture: MRXCapture): Promise<MRXSyncResult> {
-  await assertCaptureOwner(capture);
+  await assertStoredCaptureOwner(capture);
   if (capture.ocr_pending) throw new Error('OCR_PENDING');
   const { data, error } = await supabase.rpc('mrx_capture_meter_reading', {
     p_meter_id: capture.meter_id,
