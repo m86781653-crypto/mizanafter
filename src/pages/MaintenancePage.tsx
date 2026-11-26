@@ -58,11 +58,14 @@ export function MaintenancePage() {
   const [executionForm,setExecutionForm] = useState<Record<string,string>>({});
 
   const loadGeneration = useRef(0);
+  const activeProjectId = useRef(currentProject?.id);
+  activeProjectId.current = currentProject?.id;
 
   const load = useCallback(async()=>{
     const pid=currentProject?.id;
+    if(activeProjectId.current!==pid)return;
     const requestId=++loadGeneration.current;
-    const isCurrent=()=>requestId===loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current&&activeProjectId.current===pid;
     if(!pid){
       setFaults([]);setInterruptions([]);setWorkOrders([]);setAssets([]);setWells([]);setPumps([]);setProductionMeters([]);
       setLoading(false);setError(null);return;
