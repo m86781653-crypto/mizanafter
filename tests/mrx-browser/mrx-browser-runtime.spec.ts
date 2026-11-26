@@ -35,6 +35,21 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
 
+
+    if (pathname === "/auth/v1/user") {
+      const authorization = request.headers()["authorization"] || "";
+      const token = authorization.replace(/^Bearer\s+/i, "");
+      const payloadPart = token.split(".")[1] || "";
+      const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+      const payload = JSON.parse(Buffer.from(normalized, "base64").toString("utf8")) as { sub?: string };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: payload.sub, aud: "authenticated", role: "authenticated", email: String(payload.sub) + "@mrx.invalid" }),
+      });
+      return;
+    }
+
     if (pathname.startsWith('/storage/v1/object/meter-readings/')) {
       const objectPath = pathname.slice('/storage/v1/object/meter-readings/'.length);
       backend.uploadCalls.push(objectPath);
@@ -129,7 +144,7 @@ async function openHarness(page: Page) {
 async function getDatabaseCounts(page: Page) {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('mizan-offline', 1);
+      const request = indexedDB.open('mizan-offline', 2);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -416,4 +431,60 @@ test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates ne
     { id: 'capture-user-b', owner: 'user-b' },
     { id: 'legacy-unowned-capture', owner: null },
   ]);
+});
+
+
+test("PendingReading queue isolates users and preserves legacy rows without assigning an owner", async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const result = await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: {
+      setTestUser: (id: string) => Promise<void>;
+      seedLegacyUnownedReading: () => Promise<void>;
+      queueCapture: () => Promise<string>;
+      list: () => Promise<Array<{ clientId: string; ownerUserId?: string; status: string }>>;
+      readAllPendingReadings: () => Promise<Array<{ clientId: string; ownerUserId?: string; status: string }>>;
+      sync: (force: boolean) => Promise<{ synced: number; failed: number }>;
+    } }).mrxTest;
+
+    await api.seedLegacyUnownedReading();
+    await api.setTestUser("user-a");
+    const userAId = await api.queueCapture();
+    const userAItems = await api.list();
+
+    await api.setTestUser("user-b");
+    const userBId = await api.queueCapture();
+    const userBItems = await api.list();
+    const userBSync = await api.sync(true);
+    const userBAfterSync = await api.list();
+    const allRows = await api.readAllPendingReadings();
+
+    return {
+      userAId,
+      userBId,
+      userAIds: userAItems.map((item) => item.clientId),
+      userBIds: userBItems.map((item) => item.clientId),
+      userBAfterSync: userBAfterSync.map((item) => ({ id: item.clientId, status: item.status })),
+      userBSync,
+      allRows: allRows.map((item) => ({ id: item.clientId, owner: item.ownerUserId ?? null, status: item.status })).sort((a, b) => a.id.localeCompare(b.id)),
+    };
+  });
+
+  expect(result.userAIds).toEqual([result.userAId]);
+  expect(result.userBIds).toEqual([result.userBId]);
+  expect(result.userBSync).toEqual({ synced: 1, failed: 0 });
+  expect(result.userBAfterSync).toEqual([{ id: result.userBId, status: "synced" }]);
+  expect(backend.rpcCalls).toEqual([result.userBId]);
+  expect(result.allRows).toEqual([
+    { id: "legacy-unowned-reading", owner: null, status: "pending" },
+    { id: result.userAId, owner: "user-a", status: "pending" },
+    { id: result.userBId, owner: "user-b", status: "synced" },
+  ]);
+
+  await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: { setTestUser: (id: string) => Promise<void>; sync: (force: boolean) => Promise<unknown> } }).mrxTest;
+    await api.setTestUser("user-a");
+    await api.sync(true);
+  });
+  expect(backend.rpcCalls).toEqual([result.userBId, result.userAId]);
 });

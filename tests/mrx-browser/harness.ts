@@ -7,7 +7,7 @@ const STORE_BLOBS = 'blobs';
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -114,6 +114,63 @@ async function queueWithInjectedTransactionAbort() {
 }
 
 
+
+async function seedLegacyUnownedReading(): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("mizan-offline", 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains("queue")) database.createObjectStore("queue", { keyPath: "clientId" });
+      if (!database.objectStoreNames.contains("blobs")) database.createObjectStore("blobs");
+      if (!database.objectStoreNames.contains("cache")) database.createObjectStore("cache");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("queue", "readwrite");
+      transaction.objectStore("queue").put({
+        clientId: "legacy-unowned-reading",
+        customerId: "legacy-customer",
+        meterId: "legacy-meter",
+        meterNumber: "LEGACY-1",
+        meterSerialNumber: "LEGACY-SERIAL",
+        projectId: "legacy-project",
+        current: 77,
+        readingDate: "2026-11-25T08:00:00.000Z",
+        readingSource: "MANUAL",
+        hasPhoto: false,
+        status: "pending",
+        attempts: 0,
+        createdAt: "2026-11-25T08:00:00.000Z",
+      });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Legacy reading seed aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function readAllPendingReadings(): Promise<Array<{clientId:string;ownerUserId?:string;status:string}>> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("mizan-offline", 2);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = db.transaction("queue", "readonly").objectStore("queue").getAll();
+      request.onsuccess = () => resolve(request.result as Array<{clientId:string;ownerUserId?:string;status:string}>);
+      request.onerror = () => reject(request.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 function createMRXCapture(id: string): Omit<MRXCapture, 'owner_user_id'> {
   return {
     client_capture_id: id,
@@ -207,6 +264,8 @@ declare global {
       startSync: typeof startMeterReadingSync;
       hasPhoto: typeof hasPhoto;
       setTestUser: typeof setTestUser;
+      seedLegacyUnownedReading: typeof seedLegacyUnownedReading;
+      readAllPendingReadings: typeof readAllPendingReadings;
       seedLegacyUnownedCapture: typeof seedLegacyUnownedCapture;
       queueOwnedMRXCapture: typeof queueOwnedMRXCapture;
       listOwnedMRX: typeof listPendingMRXCaptures;
@@ -225,6 +284,8 @@ window.mrxTest = {
   startSync: startMeterReadingSync,
   hasPhoto,
   setTestUser,
+  seedLegacyUnownedReading,
+  readAllPendingReadings,
   seedLegacyUnownedCapture,
   queueOwnedMRXCapture,
   listOwnedMRX: listPendingMRXCaptures,
