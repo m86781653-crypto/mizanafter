@@ -1,269 +1,225 @@
-name: database-contract
+name: PACK-01 Isolated Catalog Audit
 
-# Full migration-chain contract gate: local Supabase must boot before SQL authorization contracts run.
-# The gate intentionally executes against a clean local database.
-# Migration-chain repair is verified on every push.
-# Governance lifecycle contract is kept aligned with retired legacy RPC paths.
-# Governed object reconstruction is part of the clean-room gate.
-# Tenant prerequisites are validated before role enforcement.
-# Authorization policies are applied only after the private kernel exists.
-# Permission catalog is bootstrapped before the kernel.
-# RPC ACL hardening runs only after governed function definitions.
-# Policy contracts normalize PostgreSQL's expression serialization.
-# SQL assertions use dollar-quoted patterns to avoid parser ambiguity.
-# Final policy convergence is checked after the complete migration chain.
+# Manual dispatch only. The filename intentionally reuses the existing default-branch
+# workflow path so GitHub can expose workflow_dispatch without changing the default branch.
+# This branch-specific version replaces the CI workflow only on this temporary test branch.
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - main
-  push:
-    branches:
-      - main
-      - integration/reference-mirror-sync-complete-v2
-
-concurrency:
-  group: database-contract-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
-  packages: read
+
+concurrency:
+  group: pack01-catalog-audit-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  postgres-contract:
+  local-catalog-audit:
+    if: github.ref == 'refs/heads/test/pack-01-catalog-audit'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
+    env:
+      SUPABASE_TELEMETRY_DISABLED: '1'
+      AUDIT_DIR: .local-audit-logs
+
     steps:
-      - name: Checkout
+      - name: Checkout temporary test branch
         uses: actions/checkout@v4
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-      - name: Setup Supabase CLI
+      - name: Setup Supabase CLI 2.54.1
         uses: supabase/setup-cli@v2
         with:
           version: 2.54.1
 
-      - name: Validate migration ordering
+      - name: Install local SQL and search clients
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t migrations < <(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)
-          if [ "${#migrations[@]}" -eq 0 ]; then
-            echo "No SQL migrations found" >&2
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client ripgrep
+          mkdir -p "$AUDIT_DIR"
+
+      - name: Verify branch, commit and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "test/pack-01-catalog-audit"
+          test "$(supabase --version)" = "2.54.1"
+          docker info >/dev/null
+          {
+            echo "branch=$(git branch --show-current)"
+            echo "head=$(git rev-parse HEAD)"
+            echo "base_expected=6b6bda57463e4d4d1bb3c2fa2514ca9858355b24"
+            echo "supabase_cli=$(supabase --version)"
+            echo "docker=$(docker --version)"
+            echo "psql=$(psql --version)"
+            echo "rg=$(rg --version | head -n 1)"
+          } > "$AUDIT_DIR/pack01-environment.txt"
+
+      - name: Start isolated local Supabase
+        id: local_start
+        shell: bash
+        run: |
+          set -euo pipefail
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig' \
+              -e 's/((anon|service_role)[[:space:]_-]*key[[:space:]]*:[[:space:]]*).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          supabase start 2>&1 | redact | tee "$AUDIT_DIR/pack01-supabase-start.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "supabase_start_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
+
+      - name: Reset local database and apply migration chain
+        id: local_reset
+        if: steps.local_start.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          supabase db reset --local 2>&1 | redact | tee "$AUDIT_DIR/pack01-db-reset.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "db_reset_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
+
+      - name: Run read-only local catalog ACL and trigger audit
+        id: catalog_audit
+        if: steps.local_reset.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Capture status output in memory only; never print or artifact connection URLs/keys.
+          status_env="$(supabase status -o env)"
+          DB_URL="$(printf '%s\n' "$status_env" | sed -nE 's/^DB_URL="?([^"]+)"?$/\1/p' | head -n 1)"
+          unset status_env
+          if [[ -z "$DB_URL" ]]; then
+            echo "Local DB_URL missing from supabase status." > "$AUDIT_DIR/pack01-catalog-audit.log"
             exit 1
           fi
-          declare -A seen=()
-          previous=""
-          for file in "${migrations[@]}"; do
-            stamp="${file:0:14}"
-            if [[ ! "$stamp" =~ ^[0-9]{14}$ ]]; then
-              echo "Invalid migration timestamp prefix: $file" >&2
-              exit 1
-            fi
-            if [[ -n "${seen[$stamp]:-}" ]]; then
-              echo "Duplicate migration timestamp: $stamp ($file and ${seen[$stamp]})" >&2
-              exit 1
-            fi
-            seen[$stamp]="$file"
-            if [[ -n "$previous" && "$file" < "$previous" ]]; then
-              echo "Migration filenames are not lexicographically ordered: $previous -> $file" >&2
-              exit 1
-            fi
-            previous="$file"
-          done
+          case "$DB_URL" in
+            *127.0.0.1*|*localhost*) ;;
+            *)
+              echo "Refusing non-loopback database URL." > "$AUDIT_DIR/pack01-catalog-audit.log"
+              exit 2
+              ;;
+          esac
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+            -f docs/engineering/pack-01-drafts/tests/pack01-local-catalog-audit.sql \
+            2>&1 | redact | tee "$AUDIT_DIR/pack01-catalog-audit.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          unset DB_URL
+          echo "catalog_audit_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
 
-      - name: Start local Supabase
-        id: local_supabase
+      - name: Run repository consumer search
+        id: consumer_scan
+        if: steps.local_reset.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
-          # GHCR can transiently rate-limit image pulls. Retry the isolated local
-          # database startup; never fall back to a remote or production database.
-          for attempt in 1 2 3 4; do
-            if supabase db start; then
-              exit 0
-            fi
-            supabase stop --no-backup || true
-            if [ "$attempt" -lt 4 ]; then
-              sleep "$((attempt * 15))"
-            fi
-          done
-          echo "::error::Local Supabase failed to start after 4 attempts." >&2
-          exit 1
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY)=).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          rg -n --hidden \
+            --glob '!node_modules/**' \
+            --glob '!.git/**' \
+            --glob '!**/.env*' \
+            --glob '!supabase/.temp/**' \
+            'mizan_issue_invoice_for_reading|mrx_capture_meter_reading|mrx_review_meter_reading|resolveConflictMRXCapture|last_reading(_date)?|source_reading_id' \
+            src supabase docs 2>&1 | redact > "$AUDIT_DIR/pack01-consumer-rg.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "consumer_scan_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
 
-      - name: Run authorization security contract
-        run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
-
-      - name: Run update write-boundary contract
-        run: supabase test db supabase/tests/014_update_write_boundary_contract.test.sql
-
-      - name: Run privilege minimization contract
-        run: supabase test db supabase/tests/015_privilege_minimization_contract.test.sql
-
-      - name: Run billing and tariff contract
-        run: supabase test db supabase/tests/016_billing_tariff_contract.test.sql
-
-      - name: Run tariff engine contract
-        run: supabase test db supabase/tests/017_tariff_engine_contract.test.sql
-
-      - name: Run governed tariff creation contract
-        run: supabase test db supabase/tests/029_governed_tariff_creation_contract.test.sql
-
-      - name: Run payment approval contract
-        run: supabase test db supabase/tests/018_payment_approval_contract.test.sql
-
-      - name: Run central governance contract
-        run: supabase test db supabase/tests/019_central_governance_user_administration_contract.test.sql
-
-      - name: Run subtenant role invariant contract
-        run: supabase test db supabase/tests/020_subtenant_production_role_invariant.test.sql
-
-      - name: Run fair variable-period billing contract
-        run: supabase test db supabase/tests/021_fair_variable_period_billing.test.sql
-
-      - name: Run field collection billing integrity contract
-        run: supabase test db supabase/tests/021_field_collection_billing_integrity.test.sql
-
-      - name: Run subtenant production contract
-        run: supabase test db supabase/tests/021_subtenant_production_contract.test.sql
-
-      - name: Run authenticated helper privilege contract
-        run: supabase test db supabase/tests/022_authenticated_rls_helper_privilege_contract.test.sql
-
-      - name: Run root security write-boundary contract
-        run: supabase test db supabase/tests/023_root_security_write_boundaries.test.sql
-
-      - name: Run production integrity contract
-        run: supabase test db supabase/tests/024_production_integrity_contract.test.sql
-
-      - name: Run automatic customer meter link date contract
-        run: supabase test db supabase/tests/025_customer_meter_link_date_contract.test.sql
-
-      - name: Run meter identity contract
-        run: supabase test db supabase/tests/026_meter_identity_contract.test.sql
-
-      - name: Run meter reading quality engine contract
-        run: supabase test db supabase/tests/027_meter_reading_quality_engine_contract.test.sql
-
-      - name: Run meter reading quality review contract
-        run: supabase test db supabase/tests/028_meter_reading_quality_review_contract.test.sql
-
-      - name: Run water production measurement contract
-        run: supabase test db supabase/tests/029_water_production_measurement_contract.test.sql
-
-      - name: Run production reading OCR metadata contract
-        run: supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
-
-      - name: Run no service-role application contract
-        run: supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
-
-      - name: Run maintenance workflow contract
-        run: supabase test db supabase/tests/031_maintenance_workflow_contract.test.sql
-
-      - name: Run final maintenance lifecycle contract
-        run: supabase test db supabase/tests/032_maintenance_lifecycle_final_contract.test.sql
-
-      - name: Run extension schema security contract
-        run: supabase test db supabase/tests/033_extension_schema_security_contract.test.sql
-
-      - name: Run governed operational reporting contract
-        run: supabase test db supabase/tests/034_governed_operational_reporting_contract.test.sql
-
-      - name: Run MIZAN security definer contract
-        run: supabase test db supabase/tests/035_mizan_security_definer_contract.test.sql
-
-      - name: Run production operational governance contract
-        run: supabase test db supabase/tests/036_production_operational_governance_contract.test.sql
-
-      - name: Run AI audit write path contract
-        run: supabase test db supabase/tests/037_ai_audit_write_path_contract.test.sql
-
-      - name: Run project-scoped relationship contract
-        run: supabase test db supabase/tests/038_project_scoped_relationship_contract.test.sql
-      - name: Run password state authority contract
-        run: supabase test db supabase/tests/039_password_state_authority_contract.test.sql
-      - name: Run governed existing-customer meter contract
-        run: supabase test db supabase/tests/040_existing_customer_meter_contract.test.sql
-      - name: Run invoker report schema usage contract
-        run: supabase test db supabase/tests/041_invoker_report_schema_usage_contract.test.sql
-      - name: Run permission resolution contract
-        run: supabase test db supabase/tests/042_permission_resolution_contract.test.sql
-
-      - name: Run profile update policy recursion contract
-        run: supabase test db supabase/tests/043_profile_update_policy_recursion.test.sql
-      - name: Run governed payment recording lock contract
-        run: supabase test db supabase/tests/044_payment_recording_lock_contract.test.sql
-
-      - name: Run payment idempotency payload scope contract
-        run: supabase test db supabase/tests/059_payment_idempotency_payload_scope.test.sql
-
-      - name: Run payment idempotency independent-session race contract
+      - name: Run explicitly allowlisted non-FTR pgTAP contracts
+        id: pgtap
+        if: steps.local_reset.outcome == 'success'
         shell: bash
-        env:
-          MIZAN_ALLOW_LOCAL_TEST_DB: "1"
         run: |
-          set -euo pipefail
-          eval "$(supabase status -o env)"
-          if [[ -z "${DB_URL:-}" ]]; then
-            echo "Supabase local DB_URL was not provided by supabase status." >&2
-            exit 1
-          fi
-          bash supabase/tests/payment_idempotency_concurrency.sh "$DB_URL"
-
-      - name: Run customer history deletion contract
-        run: supabase test db supabase/tests/047_customer_history_delete_contract.test.sql
-
-      - name: Run project lifecycle access contract
-        run: supabase test db supabase/tests/045_project_lifecycle_access_contract.test.sql
-
-      - name: Run project lifecycle access behavior
-        run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
-      - name: Run idempotent MRX retry state-order contract
-        run: supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
-      - name: Run MRX retry-after-deactivation behavior test
-        run: supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
-      - name: Run meter business-date contract
-        run: supabase test db supabase/tests/051_meter_business_date_contract.test.sql
-      - name: Run audit event identifier contract
-        run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
-      - name: Run governed manual meter exception behavior test
-        run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
-      - name: Run tenant timezone consistency contract
-        run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
-      - name: Run PostGIS API surface contract
-        run: supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
-      - name: Run profile role provisioning alignment contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
-
-      - name: Run operations maintenance profile role contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
-
-      - name: Run four operational role invariant contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/060_four_operational_role_invariant.test.sql
-
-      - name: Run private trigger routine ACL contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
-
-      - name: Run API role MAINTAIN privilege contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/065_api_role_maintain_acl_contract.test.sql
-
-
-      - name: Run reference admin RLS helper contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
+          set -uo pipefail
+          tests=(
+            supabase/tests/013_authorization_surface_contract.test.sql
+            supabase/tests/014_update_write_boundary_contract.test.sql
+            supabase/tests/015_privilege_minimization_contract.test.sql
+            supabase/tests/022_authenticated_rls_helper_privilege_contract.test.sql
+            supabase/tests/023_root_security_write_boundaries.test.sql
+            supabase/tests/030_no_service_role_application_contract.test.sql
+            supabase/tests/035_mizan_security_definer_contract.test.sql
+            supabase/tests/041_invoker_report_schema_usage_contract.test.sql
+            supabase/tests/042_permission_resolution_contract.test.sql
+            supabase/tests/043_profile_update_policy_recursion.test.sql
+            supabase/tests/061_private_trigger_routine_acl_contract.test.sql
+            supabase/tests/065_api_role_maintain_acl_contract.test.sql
+            supabase/tests/065_reference_admin_rls_helper_contract.test.sql
+          )
+          failed=0
+          : > "$AUDIT_DIR/pgTAP-summary.txt"
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+          }
+          for test_file in "${tests[@]}"; do
+            test_name="$(basename "$test_file" .test.sql)"
+            log_file="$AUDIT_DIR/pgTAP-$test_name.log"
+            if [[ ! -f "$test_file" ]]; then
+              echo "$test_file | NOT FOUND" | tee -a "$AUDIT_DIR/pgTAP-summary.txt"
+              failed=1
+              continue
+            fi
+            set +e
+            supabase test db --local "$test_file" 2>&1 | redact | tee "$log_file"
+            rc=${PIPESTATUS[0]}
+            set -e
+            echo "$test_file | exit_code=$rc" | tee -a "$AUDIT_DIR/pgTAP-summary.txt"
+            if [[ "$rc" -ne 0 ]]; then failed=1; fi
+          done
+          echo "pgtap_failed=$failed" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$failed"
 
       - name: Stop local Supabase
         if: always()
-        run: supabase stop --no-backup
+        shell: bash
+        run: |
+          set +e
+          supabase stop --no-backup 2>&1 | sed -E \
+            -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+            -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig' \
+            > "$AUDIT_DIR/pack01-supabase-stop.log"
+          exit 0
+
+      - name: Upload sanitized audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack01-catalog-audit-${{ github.run_id }}
+          path: .local-audit-logs/
+          if-no-files-found: warn
+          retention-days: 14
