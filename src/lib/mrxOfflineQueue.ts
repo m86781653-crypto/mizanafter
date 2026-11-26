@@ -173,21 +173,14 @@ export function isPermanentMRXError(message: string): boolean {
 }
 
 async function markCaptureRetry(capture: MRXCapture, errorMessage: string): Promise<void> {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put({
-      ...capture,
-      status: isMRXConflictError(errorMessage) ? 'conflict' : (isPermanentMRXError(errorMessage) ? 'failed' : 'pending'),
-      conflict_reason: isMRXConflictError(errorMessage) ? 'STALE_READING' : null,
-      last_error: errorMessage,
-      retry_at: new Date(Date.now() + 30_000).toISOString(),
-      retry_count: Number((capture as MRXCapture & { retry_count?: number }).retry_count ?? 0) + 1,
-    });
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+  await persistOwnedCapture({
+    ...capture,
+    status: isMRXConflictError(errorMessage) ? 'conflict' : (isPermanentMRXError(errorMessage) ? 'failed' : 'pending'),
+    conflict_reason: isMRXConflictError(errorMessage) ? 'STALE_READING' : null,
+    last_error: errorMessage,
+    retry_at: new Date(Date.now() + 30_000).toISOString(),
+    retry_count: Number(capture.retry_count ?? 0) + 1,
   });
-  db.close();
 }
 
 export async function queueMRXCapture(capture: MRXCapture): Promise<void> {
