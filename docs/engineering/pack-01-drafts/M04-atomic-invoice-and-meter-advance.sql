@@ -1,46 +1,46 @@
 -- PACK-01 / M04 — Atomic Invoice Issuance and Meter Baseline Advance
--- DRAFT — NOT APPLIED. Design SQL only; not a migration.
+-- DRAFT — NOT APPLIED. Design contract only.
 
--- Reuse existing billing engine:
+-- Existing source objects:
 -- private.mizan_issue_invoice_for_reading(uuid,date,date)
--- Existing invoice source binding:
---   BEFORE INSERT public.invoices -> private.mizan_bind_invoice_source_reading()
--- Existing baseline synchronization:
---   AFTER INSERT public.invoices -> private.mizan_sync_meter_after_invoice()
--- Existing uniqueness:
---   invoices_source_reading_uidx on invoices(source_reading_id) WHERE source_reading_id IS NOT NULL.
+-- private.mizan_bind_invoice_source_reading() via invoice BEFORE INSERT
+-- private.mizan_sync_meter_after_invoice() via invoice AFTER INSERT
+-- invoices_source_reading_uidx on non-null invoices.source_reading_id
+
+-- Required transaction in the future final-acceptance RPC:
+-- 1. Require authenticated canonical project_manager and explicit scoped acceptance permission.
+-- 2. Lock reading, meter and applicable epoch; derive project/customer/tenant from rows.
+-- 3. Verify quality review and final acceptance eligibility.
+-- 4. Derive billing-period dates server-side from trusted reading history/timezone. Do not accept
+--    arbitrary client-supplied period dates or trust a caller-supplied project/customer.
+-- 5. Persist acceptance event and invoke private.mizan_issue_invoice_for_reading(reading_id,
+--    derived_period_start, derived_period_end) in the same PostgreSQL transaction.
+-- 6. Existing invoice BEFORE INSERT binding trigger binds source reading; existing AFTER INSERT
+--    sync trigger advances meter.last_reading and last_reading_date.
+-- 7. Write acceptance-to-invoice linkage/audit atomically.
 --
--- Required final transaction:
---   BEGIN (RPC transaction)
---     lock and validate the recorded reading, meter and customer
---     verify final acceptance actor/state/epoch and tenant timezone
---     create immutable acceptance record
---     call private.mizan_issue_invoice_for_reading(reading_id, period_start, period_end)
---       -> invoice BEFORE INSERT binds exact source reading
---       -> invoice AFTER INSERT advances meters.last_reading + last_reading_date
---       -> invoice helper writes invoice calculation snapshot and audit
---     write acceptance audit/link invoice id
---   COMMIT
+-- No direct meter baseline UPDATE in capture or acceptance RPC. The invoice trigger is intended
+-- to be the sole baseline writer only after a complete scan proves no other writer exists.
 --
--- Do not:
--- - call invoice helper from capture RPC;
--- - directly update meters.last_reading in capture or acceptance RPC;
--- - add a second invoice path or duplicate tariff/household calculation;
--- - remove source_reading_id binding or unique index;
--- - downgrade recorded status to approved without a defined owner-approved transition.
+-- SECURITY BOUNDARY:
+-- - The helper body has SECURITY DEFINER and fixed empty search_path but no auth/role check.
+-- - Verify effective EXECUTE ACL, schema USAGE, ownership and all callers using
+--   00-source-dependency-audit.md before relying on it.
+-- - Keep EXECUTE unavailable to PUBLIC, anon and authenticated clients; only a trusted server-side
+--   caller/owner context should reach it. Do not grant the helper to clients to resolve a failure.
+-- - Review all SECURITY DEFINER callers for auth.uid(), tenant/project ownership, row locks,
+--   role/action authorization and search_path.
 --
--- Important source concern:
--- The helper currently has no explicit auth/permission check in its own body. Before calling it
--- from a new public acceptance RPC, verify EXECUTE ACL and all call paths. If its private ACL
--- is not restricted to trusted routines, harden it with a narrowly scoped internal contract;
--- do not expose it to authenticated clients.
+-- ATOMICITY:
+-- Any tariff, household-history, FK, unique-index, trigger, audit or invoice error aborts the
+-- entire RPC transaction. No acceptance without invoice, invoice without acceptance, or meter
+-- advancement without invoice insertion.
 --
--- Failure/rollback contract:
--- Any invoice calculation, FK, trigger, unique-index, audit, or acceptance failure aborts the
--- entire RPC transaction. There must be no committed acceptance without invoice, no invoice
--- without acceptance, and no meter advancement without invoice insertion.
+-- IDEMPOTENCY:
+-- Replay for the same accepted reading returns the same invoice only after validating the same
+-- immutable acceptance identity/payload. A conflicting identity/payload raises a stable conflict.
+-- Preserve source_reading_id idempotency and unique index; do not create a second billing engine.
 --
--- Idempotency:
--- Replay of the same acceptance identity for the same reading returns the same committed invoice.
--- A conflicting payload or a different acceptance identity for an already accepted reading fails
--- with an explicit conflict. Keep source_reading_id unique as the final database invariant.
+-- OPEN MATCHING ITEMS:
+-- Verify invoice helper period semantics, status assumptions, source-reading trigger behavior,
+-- trigger ordering, all meter baseline writers, and invoice/payment adjustment consumers locally.

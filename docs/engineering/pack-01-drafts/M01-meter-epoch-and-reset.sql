@@ -1,50 +1,47 @@
 -- PACK-01 / M01 — Meter Epoch, Reset and Rollover
--- DRAFT — NOT APPLIED. Design SQL only; not a migration.
--- Proposed object names below are placeholders until checked against the complete schema.
+-- DRAFT — NOT APPLIED. Design contract only; no executable DDL is approved.
 
--- Owner rule:
--- * Unexplained lower reading is rejected.
--- * A reset/rollover is a separately authorized, reasoned, audited event.
--- * Historical readings remain immutable and retain their original meter epoch.
--- * The new epoch's opening reading/baseline is explicit; do not rewrite old readings.
+-- Owner decision DEC-03:
+-- * Reject unexplained decreases.
+-- * Permit controlled reset/rollover/Meter Epoch with approved reason.
+-- * Preserve complete historical readings and traceability.
 
--- Proposed relational shape (names/columns require catalog and product-model matching):
+-- Audit corrections to prior draft:
+-- 1. Do not assume a new table named meter_epochs or a meter_epoch_id column is needed.
+--    First inspect existing meter replacement, serial-number, installation, status and history models.
+-- 2. Do not use 'correction' as an epoch reason by default. A post-acceptance correction is a
+--    separate M05 event and must not silently create a new physical meter epoch.
+-- 3. Do not assign reset request/approval roles until owner workflow is confirmed. In particular,
+--    operations_maintenance may register an operational exception but is not thereby authorized
+--    to approve its own reset or final reading.
+-- 4. A rollover requires an explicit meter register modulus/maximum and rollover evidence;
+--    absent those values, reject and route to controlled review. Never infer a modulus.
+
+-- Required domain invariants:
+-- - Epoch identity is scoped to one physical meter and project/tenant.
+-- - Each reading is linked to exactly one applicable epoch (or an equivalent existing version key).
+-- - Epoch intervals cannot overlap; at most one active epoch per meter.
+-- - Meter/project/tenant identity is derived from locked database rows, not trusted caller fields.
+-- - Reset/rollover transition is serialized by locking the meter and current epoch.
+-- - Opening reading, effective timestamp, reason, evidence and approval actor/time are immutable.
+-- - A decrease is valid only when a new approved epoch or explicitly approved rollover rule explains it.
+-- - Historical reading values and invoice source readings are never rewritten.
+
+-- Candidate design shape (placeholders, not approved schema):
+--   epoch entity: meter_id, project_id, epoch/version, effective_from, effective_to,
+--                 opening_reading, reason_code, evidence_ref, requested_by/at,
+--                 approved_by/at, status
+--   reading link: meter_reading_id -> epoch_id (or equivalent)
+--   uniqueness/exclusion constraints: one active epoch; no overlapping effective intervals;
+--                 unique epoch sequence per meter; project/meter composite integrity.
 --
--- CREATE TABLE <meter_epoch_relation> (
---   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
---   project_id uuid NOT NULL REFERENCES public.projects(id),
---   meter_id uuid NOT NULL REFERENCES public.meters(id),
---   epoch_no bigint NOT NULL,
---   reason_code text NOT NULL CHECK (reason_code IN ('reset','rollover','replacement','correction')),
---   approved_by uuid NOT NULL REFERENCES auth.users(id),
---   approved_at timestamptz NOT NULL DEFAULT now(),
---   effective_at timestamptz NOT NULL,
---   opening_reading numeric NOT NULL CHECK (opening_reading >= 0),
---   prior_epoch_id uuid NULL REFERENCES <meter_epoch_relation>(id),
---   evidence jsonb NOT NULL DEFAULT '{}'::jsonb,
---   UNIQUE (meter_id, epoch_no)
--- );
+-- Security contract for any future SECURITY DEFINER RPC:
+-- - SET search_path = ''; schema-qualify every relation/function/type.
+-- - Require auth.uid(); resolve canonical actor and effective permission from trusted DB state.
+-- - Lock meter and epoch; derive project/tenant from meter and verify the actor's project scope.
+-- - Request and approve are distinct actions; self-approval is denied where required by owner policy.
+-- - No direct client DML or broad UPDATE grant.
 --
--- ALTER TABLE public.meter_readings
---   ADD COLUMN <meter_epoch_fk> uuid REFERENCES <meter_epoch_relation>(id);
---
--- Required constraints to design/test:
--- 1. Exactly one active epoch per meter (partial unique index after defining lifecycle).
--- 2. Epoch project_id/meter_id must match the reading's project_id/meter_id.
--- 3. Reading timestamp must be within the epoch effective interval.
--- 4. Epoch transition must be serialized by locking the meter row.
--- 5. Rollover maximum and modulus must be explicit and validated; do not infer them.
--- 6. Epoch creation and first reading must be atomic, audited and idempotent.
---
--- RPC design (signature intentionally not fixed):
--- SECURITY DEFINER, SET search_path = ''; qualify every object.
--- Require auth.uid(), canonical role = operations_maintenance for raising a reset request
--- and project_manager for approval/finalization as authorized by owner policy.
--- Validate meter/project/tenant ownership from the meter row, never caller-supplied project alone.
--- Do not allow requester == approver if owner policy requires separation.
--- Preserve old readings; assign new readings to the new epoch.
---
--- Do not add an epoch FK to production-shaped tables until:
--- - the exact existing meter replacement/reset model is inspected;
--- - existing meter_readings foreign keys and historical data are checked;
--- - all read paths, reports, offline payloads, invoice calculations and exports are reconciled.
+-- Acceptance gate before DDL:
+-- inspect current meter replacement/reset structures, meter_readings FKs, serial identity,
+-- reports/exports, offline payloads, billing-period calculation, all baseline writers and history.

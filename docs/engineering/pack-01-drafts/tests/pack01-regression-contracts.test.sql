@@ -1,28 +1,30 @@
--- PACK-01 regression pgTAP draft — DRAFT / NOT RUN / NOT APPLIED.
--- Not in supabase/tests/; not included in database-contract.yml.
-
--- BEGIN;
--- SELECT plan(10);
+-- PACK-01 regression pgTAP authoring checklist — DRAFT / NOT RUN / NOT APPLIED.
+-- Not under supabase/tests/ and not included in database-contract.yml.
+-- Not executable until local schema and owner decisions are reconciled.
 --
--- Preserve the existing quality engine:
---   trg_meter_reading_quality still recalculates anomaly_flag / anomaly_reason / reading_quality.
--- Preserve quality review resynchronization:
---   evidence mutation returns quality_review_status to pending/not_required as appropriate.
--- Preserve review audit fields and immutable source reading values.
--- Preserve client_capture_id unique partial index and same-payload replay.
--- Preserve business_date tenant-timezone derivation and unique meter/business-day constraint.
--- Preserve OCR confidence, OCR value, serial identity, image path and manual evidence validation.
--- Preserve private meter-readings evidence bucket and project-scoped Storage policies.
--- Preserve invoice source binding trigger and invoices_source_reading_uidx.
--- Preserve invoice calculation snapshot, tariff-version segmentation, household-history segmentation,
---   arrears and audit event.
--- Preserve retry-after-meter-deactivation behavior: authorization first, existing capture replay next.
--- Replace old test 053 expectations: no legacy operations_officer, no invoice/baseline update at capture.
--- Split test 049 into capture-persist and final-acceptance atomicity behavior.
--- Retain four canonical role invariant from test 060.
+-- Preserve:
+-- [ ] quality engine anomaly flag/reason/reading_quality behavior.
+-- [ ] quality review fields and evidence-change invalidation semantics.
+-- [ ] tenant-timezone business_date derivation and meter/business-day uniqueness.
+-- [ ] OCR value/confidence/model, detected serial, image/evidence and GPS validation.
+-- [ ] private evidence storage and project-scoped Storage policies.
+-- [ ] invoice source-reading binding and invoices_source_reading_uidx.
+-- [ ] tariff/version segmentation, household-history segmentation, arrears, calculation_snapshot,
+--     and invoice audit behavior.
+-- [ ] authorization -> idempotent replay -> inactive-meter guard ordering, subject to payload match.
+-- [ ] four canonical role invariant.
 --
--- SELECT * FROM finish();
--- ROLLBACK;
+-- Required changes to legacy expectations:
+-- [ ] Replace test 053 assumptions: no operations_officer and no invoice/baseline update at capture.
+-- [ ] Split test 049 into retry-safe capture persistence and separately authorized acceptance.
+-- [ ] Update test 048 to require immutable payload match on idempotent replay.
+-- [ ] Keep test 028 quality-review contract separate from final acceptance.
+-- [ ] Add test for exact helper EXECUTE ACL and all nested SECURITY DEFINER call paths.
+-- [ ] Add all-writer test/scan for meters.last_reading and last_reading_date.
+-- [ ] Add offline source-conflict preservation/new-resolution identity contract.
 --
--- Before test promotion: compare against all existing tests 027, 028, 048, 049, 051, 053, 054, 060
--- and update database-contract.yml only in a separately approved implementation phase.
+-- Test inventory to compare locally: 027, 028, 048, 049, 051, 053, 054, 060 and
+-- .github/workflows/database-contract.yml. Do not edit those files or CI in this review.
+-- Generate pgTAP plan count from actual assertions at implementation time; no speculative plan().
+-- Run only in isolated local Supabase CLI 2.54.1. FTR-01..05 remain Safe Hold unless explicitly
+-- released for the precise behavior tests.

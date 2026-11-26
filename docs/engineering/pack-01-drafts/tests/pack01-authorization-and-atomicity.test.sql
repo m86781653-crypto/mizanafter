@@ -1,36 +1,48 @@
--- PACK-01 pgTAP draft — DRAFT / NOT RUN / NOT APPLIED.
--- This file is intentionally not under supabase/tests/ and is not wired into CI.
--- Replace every TODO only after matching actual role/permission/schema names locally.
-
--- BEGIN;
--- SELECT plan(14);
+-- PACK-01 pgTAP authoring checklist — DRAFT / NOT RUN / NOT APPLIED.
+-- Not under supabase/tests/ and not wired into CI.
+-- This file is intentionally NOT executable: do not uncomment until schema/owner decisions are settled.
 --
--- TODO: fixture tenant/project/users for the four canonical roles only.
--- Assert operations_maintenance has meter.exception in its authorized project.
--- Assert operations_maintenance does NOT have meter.capture, meter.review or meter.accept.
--- Assert meter_reader has meter.capture but not meter.exception / meter.accept.
--- Assert project_manager has meter.accept only within its authorized project.
--- Assert anon and unauthenticated calls fail.
--- Assert cross-tenant and cross-project meter IDs fail even if a caller supplies a project ID.
--- Assert manual_exception is rejected for meter_reader and normal photo capture is rejected
---       for operations_maintenance.
--- Assert no operations_officer profile or permission is used to satisfy the test.
--- Assert same client_capture_id + same immutable payload returns the same reading.
--- Assert same client_capture_id + changed reading/evidence payload raises a conflict.
--- Assert capture creates a recorded/pending reading but does not create an invoice.
--- Assert capture does not change meters.last_reading or last_reading_date.
--- Assert pending quality review blocks final acceptance.
--- Assert rejected quality review blocks final acceptance.
--- Assert final acceptance by project_manager creates exactly one invoice tied to source_reading_id.
--- Assert invoice AFTER INSERT trigger advances the meter baseline exactly once.
--- Assert failed tariff/household calculation or forced invoice trigger failure leaves:
---       no acceptance event, no invoice and no meter-baseline advancement.
--- Assert same acceptance idempotency key replays same invoice; changed payload is rejected.
--- Assert requester cannot self-accept a manual exception.
--- Assert all SECURITY DEFINER functions have search_path='' and schema-qualified refs.
--- Assert no direct authenticated UPDATE/DELETE grant is introduced on meter_readings/invoices.
+-- FIXED TEST FIXTURE POLICY:
+-- Use only the four canonical operational roles; do not create operations_officer or a fifth role.
+-- Do not assume multiple profiles can hold project_manager in one tenant.
 --
--- SELECT * FROM finish();
--- ROLLBACK;
+-- Authorization:
+-- [ ] operations_maintenance + meter.exception may register manual exception in its project.
+-- [ ] operations_maintenance lacks meter.capture, independent review and final acceptance.
+-- [ ] meter_reader + meter.capture may perform ordinary capture only.
+-- [ ] project_manager may final-accept only within the persisted reading's project/tenant.
+-- [ ] anon/unauthenticated calls fail; cross-tenant/project object IDs fail.
+-- [ ] manual_exception by meter_reader and ordinary photo capture by operations_maintenance fail.
+-- [ ] no role escalation via caller-supplied project/customer/meter IDs.
+-- [ ] helper EXECUTE ACL denies PUBLIC/anon/authenticated; trusted caller path is proven.
 --
--- NOTE: this is a checklist-form pgTAP authoring draft, not executable SQL.
+-- Immutable capture identity / offline:
+-- [ ] same client_capture_id + identical canonical payload returns the same reading.
+-- [ ] same client_capture_id + changed payload raises conflict; it never returns stale row as success.
+-- [ ] resolution creates a new idempotency identity and immutable link to original conflict.
+-- [ ] original conflict remains stored and auditable; new resolution cannot overwrite it.
+-- [ ] resolution actor must be operations_maintenance with meter.exception; no implicit role switch.
+--
+-- Workflow and transaction:
+-- [ ] capture persists evidence but creates no invoice and does not advance meter baseline.
+-- [ ] pending/rejected quality review blocks final acceptance.
+-- [ ] reviewer cannot review their own manual exception.
+-- [ ] final acceptance requires owner-decided reviewer/acceptor policy (test blocked until decided).
+-- [ ] successful acceptance creates one invoice tied to source_reading_id and advances baseline once.
+-- [ ] forced invoice/tariff/trigger/audit failure leaves no acceptance, invoice or baseline change.
+-- [ ] acceptance replay returns the same invoice; changed identity/payload conflicts.
+-- [ ] no direct authenticated UPDATE/DELETE privilege on historical readings/approved invoices.
+--
+-- M01/M05:
+-- [ ] unexplained decrease is rejected.
+-- [ ] reset/rollover requires approved epoch/reason/evidence and preserves old readings.
+-- [ ] post-acceptance correction is append-only, linked and settled once; original invoice/payment
+--     records remain unchanged.
+--
+-- SECURITY DEFINER:
+-- [ ] every new definer routine has search_path='' and qualified object references.
+-- [ ] effective EXECUTE ACL, ownership and nested call paths are checked, not only raw proacl.
+--
+-- Test count/plan must be generated from actual pgTAP assertions when this checklist is converted;
+-- do not retain a guessed SELECT plan(n). FTR-sensitive stateful tests remain blocked while
+-- FTR-01..05 are Safe Hold unless the owner separately releases the exact test gate.
