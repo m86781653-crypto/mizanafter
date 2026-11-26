@@ -187,6 +187,14 @@ async function assertCaptureOwner(capture: MRXCapture): Promise<string> {
   return userId;
 }
 
+async function assertServerCaptureOwner(capture: MRXCapture): Promise<void> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!data.user?.id || data.user.id !== capture.owner_user_id) {
+    throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
+  }
+}
+
 async function assertStoredCaptureOwner(capture: MRXCapture): Promise<void> {
   await assertCaptureOwner(capture);
   const db = await openDb();
@@ -328,6 +336,7 @@ async function replaceQueuedMRXCapture(capture: MRXCapture): Promise<void> {
 
 export async function syncMRXCapture(capture: MRXCapture): Promise<MRXSyncResult> {
   await assertStoredCaptureOwner(capture);
+  await assertServerCaptureOwner(capture);
   if (capture.ocr_pending) throw new Error('OCR_PENDING');
   const { data, error } = await supabase.rpc('mrx_capture_meter_reading', {
     p_meter_id: capture.meter_id,
