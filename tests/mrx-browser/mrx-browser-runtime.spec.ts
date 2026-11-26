@@ -144,7 +144,7 @@ async function openHarness(page: Page) {
 async function getDatabaseCounts(page: Page) {
   return page.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open('mizan-offline', 2);
+      const request = indexedDB.open('mizan-offline', 1);
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
