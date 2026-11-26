@@ -79,7 +79,7 @@ psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
   2>&1 | tee .local-audit-logs/pack01-catalog-audit.log
 ```
 
-Before executing, create the SQL file from the read-only SQL blocks in section 4 below at the indicated path. It is deliberately outside `supabase/tests/` and is not run by CI. Alternatively paste the blocks into a local SQL client connected only to the loopback DB.
+The ready-to-run SQL file is already present at `docs/engineering/pack-01-drafts/tests/pack01-local-catalog-audit.sql`. It is deliberately outside `supabase/tests/` and is not run by CI. Section 4 documents each query's purpose; run the file directly as shown above.
 
 ### 4. Catalog SQL — copy into `tests/pack01-local-catalog-audit.sql`
 
