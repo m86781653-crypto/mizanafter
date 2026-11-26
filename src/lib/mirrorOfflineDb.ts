@@ -15,11 +15,10 @@ function openDb(): Promise<IDBDatabase> {
   if (!idbAvailable()) return Promise.reject(new Error("IndexedDB غير متاح"));
   if (!dbPromise) dbPromise = new Promise((resolve,reject)=>{
     const req=indexedDB.open(DB_NAME,DB_VERSION);
-    req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(STORE_QUEUE))db.createObjectStore(STORE_QUEUE,{keyPath:"clientId"});if(!db.objectStoreNames.contains(STORE_BLOBS))db.createObjectStore(STORE_BLOBS);if(!db.objectStoreNames.contains(STORE_CACHE))db.createObjectStore(STORE_CACHE);};
     req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(STORE_QUEUE))db.createObjectStore(STORE_QUEUE,{keyPath:"clientId"});if(!db.objectStoreNames.contains(STORE_BLOBS))db.createObjectStore(STORE_BLOBS);if(!db.objectStoreNames.contains(STORE_CACHE))db.createObjectStore(STORE_CACHE);const queue=req.transaction?.objectStore(STORE_QUEUE);if(queue&&!queue.indexNames.contains(OWNER_INDEX))queue.createIndex(OWNER_INDEX,OWNER_INDEX,{unique:false});};
     req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();dbPromise=null;};resolve(db);};
-    req.onblocked=()=>reject(new Error("MIZAN_OFFLINE_DB_UPGRADE_BLOCKED"));
-    req.onerror=()=>reject(req.error??new Error("تعذّر فتح قاعدة البيانات المحلية"));
+    req.onblocked=()=>{dbPromise=null;reject(new Error("MIZAN_OFFLINE_DB_UPGRADE_BLOCKED"));};
+    req.onerror=()=>{dbPromise=null;reject(req.error??new Error("تعذّر فتح قاعدة البيانات المحلية"));};
   });
   return dbPromise;
 }
@@ -68,8 +67,11 @@ export async function idbGetAllOwnedQueue<T>(ownerUserId:string):Promise<T[]>{
   return openDb().then(db=>new Promise<T[]>((resolve,reject)=>{
     const transaction=db.transaction(STORE_QUEUE,"readonly");
     const request=transaction.objectStore(STORE_QUEUE).index(OWNER_INDEX).getAll(IDBKeyRange.only(ownerUserId));
-    request.onsuccess=()=>resolve((request.result??[]) as T[]);
+    let result:T[]=[];
+    let requestSucceeded=false;
+    request.onsuccess=()=>{result=(request.result??[]) as T[];requestSucceeded=true;};
     request.onerror=()=>reject(request.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
+    transaction.oncomplete=()=>requestSucceeded?resolve(result):reject(new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
     transaction.onerror=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
     transaction.onabort=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_READ_ABORTED"));
   }));
