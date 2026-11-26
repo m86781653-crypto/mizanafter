@@ -392,7 +392,7 @@ test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates ne
     const userBForeignVisible = userBItems.some((item) => item.client_capture_id === 'capture-user-a');
     let foreignSyncError = '';
     try {
-      await api.syncMRXOne(userACapture as never);
+      await api.syncMRXOne({ ...userACapture, owner_user_id: 'user-b' } as never);
     } catch (error) {
       foreignSyncError = error instanceof Error ? error.message : String(error);
     }
