@@ -31,9 +31,18 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     rejectAsConflict: options.rejectAsConflict ?? false,
   };
 
+  const corsHeaders = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+  };
   await page.route('https://test.supabase.co/**', async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ headers: corsHeaders, status: 204, headers: corsHeaders });
+      return;
+    }
 
 
     if (pathname === "/auth/v1/user") {
@@ -42,7 +51,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       const payloadPart = token.split(".")[1] || "";
       const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
       const payload = JSON.parse(Buffer.from(normalized, "base64").toString("utf8")) as { sub?: string };
-      await route.fulfill({
+      await route.fulfill({ headers: corsHeaders,
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({ id: payload.sub, aud: "authenticated", role: "authenticated", email: String(payload.sub) + "@mrx.invalid" }),
@@ -54,7 +63,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       const objectPath = pathname.slice('/storage/v1/object/meter-readings/'.length);
       backend.uploadCalls.push(objectPath);
       if (backend.misleadingUploadError) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 500,
           contentType: 'application/json',
           body: JSON.stringify({ statusCode: '500', error: 'InternalError', message: 'Storage service already exists in transient backend state' }),
@@ -62,7 +71,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
       if (backend.uploadedObjects.has(objectPath)) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }),
@@ -75,7 +84,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         await route.abort('failed');
         return;
       }
-      await route.fulfill({
+      await route.fulfill({ headers: corsHeaders,
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ Key: objectPath }),
@@ -89,18 +98,18 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       backend.rpcCalls.push(captureId);
       backend.rpcMethods.push(String(body.p_reading_method));
       if (body.p_reading_method === 'manual_exception' && (!body.p_notes?.trim() || body.p_ai_confidence != null)) {
-        await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'EXCEPTION_REASON_REQUIRED' }) });
+        await route.fulfill({ headers: corsHeaders, status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'EXCEPTION_REASON_REQUIRED' }) });
         return;
       }
 
       let row = backend.serverRows.get(captureId);
       if (row) {
         // The authorized idempotency lookup must precede mutable meter-status checks.
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+        await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(row) });
         return;
       }
       if (!backend.meterActive) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ code: 'P0001', message: 'METER_NOT_ACTIVE', details: null, hint: null }),
@@ -108,7 +117,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
       if (backend.rejectAsConflict) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ code: 'P0001', message: 'READING_DECREASE_REQUIRES_EXCEPTION', details: null, hint: null }),
@@ -125,11 +134,11 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
 
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+      await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(row) });
       return;
     }
 
-    await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Unmocked test endpoint' }) });
+    await route.fulfill({ headers: corsHeaders, status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Unmocked test endpoint' }) });
   });
 
   return backend;
