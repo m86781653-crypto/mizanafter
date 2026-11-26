@@ -311,6 +311,25 @@ supabase test db --local "$TEST_FILE" 2>&1 | tee ".local-audit-logs/$(basename "
 
 Do not convert the draft checklists into executable tests or add them to `supabase/tests/` under this runbook.
 
+## 6A. GitHub-hosted isolated runner (temporary test branch)
+
+A branch-only audit workflow is provided at `.github/workflows/database-contract.yml` on `test/pack-01-catalog-audit`. It is a temporary branch-specific replacement of the existing workflow file at the same path; the default branch file is unchanged. The existing default-branch workflow path already declares `workflow_dispatch`, which is required by GitHub before a manual dispatch can be exposed. GitHub's manual-dispatch rules require the workflow file path to exist on the default branch; select `test/pack-01-catalog-audit` in the Run workflow branch selector so the branch-specific isolated definition is used.
+
+The branch-specific definition:
+- has `workflow_dispatch` as its only trigger;
+- refuses to run its job unless the selected ref is exactly `test/pack-01-catalog-audit`;
+- checks out the branch without persisting checkout credentials;
+- uses GitHub-hosted `ubuntu-latest`, Docker and Supabase CLI 2.54.1;
+- runs the local reset, read-only catalog SQL, repository consumer scan and the explicit non-FTR pgTAP allowlist;
+- never calls `supabase link`, `db push`, remote APIs, production endpoints or secrets;
+- redacts JWTs, DB URLs and named key fields before writing logs, then uploads the audit directory as a 14-day artifact.
+
+Open the repository Actions page, choose `database-contract.yml`, click **Run workflow**, select `test/pack-01-catalog-audit`, and dispatch. The workflow file name is reused only on this temporary branch to satisfy GitHub's default-branch workflow-dispatch discovery rule. Do not merge this branch or copy this workflow to the default branch as part of PACK-01.
+
+The workflow's pgTAP allowlist is deliberately limited to:
+`013`, `014`, `015`, `022`, `023`, `030`, `035`, `041`, `042`, `043`, `061`, `065_api_role_maintain`, and `065_reference_admin`.
+It excludes the held `028`, `048`, `049`, `053` tests and the PostGIS extension-schema contract `033` (FIX-01 boundary). Any further test requires separate classification before inclusion.
+
 ## 7. Evidence package to return
 
 Provide:
