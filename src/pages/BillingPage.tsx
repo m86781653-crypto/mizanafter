@@ -95,6 +95,13 @@ export function BillingPage() {
   },[fetchData]);
 
   useEffect(() => {
+    setPaymentForm({});
+    setShowPaymentForm(false);
+    setPaymentRetryLocked(false);
+    setFormError(null);
+  }, [currentProject?.id, profile?.id]);
+
+  useEffect(() => {
     if (!currentProject?.id || !profile?.id) return;
     const storageKey = pendingPaymentStorageKey(currentProject.id, profile.id);
     let raw: string | null;
