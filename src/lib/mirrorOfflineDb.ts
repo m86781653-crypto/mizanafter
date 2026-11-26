@@ -49,18 +49,6 @@ export async function idbDelete(store:string,key:IDBValidKey):Promise<void>{try{
  * يحفظ القراءة والصورة الأصلية في معاملة واحدة حتى لا يبقى طابور بلا صورة
  * أو صورة بلا قراءة إذا انقطعت الكتابة في منتصف العملية.
  */
-export async function idbPutQueueWithPhoto<T extends {clientId:string}>(queueValue:T,photo:Blob):Promise<void>{
-  await openDb().then(db=>new Promise<void>((resolve,reject)=>{
-    const t=db.transaction([STORE_QUEUE,STORE_BLOBS],"readwrite");
-    t.objectStore(STORE_QUEUE).put(queueValue as never);
-    t.objectStore(STORE_BLOBS).put(photo,queueValue.clientId);
-    t.oncomplete=()=>resolve();
-    t.onerror=()=>reject(t.error??new Error("فشلت معاملة حفظ القراءة والصورة"));
-    t.onabort=()=>reject(t.error??new Error("أُلغيت معاملة حفظ القراءة والصورة"));
-  }));
-}
-
-
 /** Read only rows explicitly owned by the authenticated user. Legacy rows without ownerUserId remain untouched and invisible here. */
 /** Return only rows explicitly owned by this authenticated user. Legacy and foreign rows remain stored but are not returned. */
 export async function idbGetAllOwnedQueue<T extends {ownerUserId?:string}>(ownerUserId:string):Promise<T[]>{
