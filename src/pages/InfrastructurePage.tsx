@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
@@ -24,33 +24,35 @@ export function InfrastructurePage() {
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchData = async () => {
-    if (!currentProject) return;
-    const pid = currentProject.id;
-    setLoading(true);
-    setError(null);
-    try {
-      const [w, p, t] = await Promise.all([
-        supabase.from('wells').select('*').eq('project_id', pid).order('code'),
-        supabase.from('pumps').select('*').eq('project_id', pid).order('code'),
-        supabase.from('tanks').select('*').eq('project_id', pid).order('code'),
-      ]);
-      const wErr = w.error || p.error || t.error;
-      if (wErr) throw wErr;
-      setWells((w.data as Well[]) || []);
-      setPumps((p.data as Pump[]) || []);
-      setTanks((t.data as Tank[]) || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل البيانات');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loadGeneration = useRef(0);
 
-  useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProject]);
+  const fetchData = useCallback(async () => {
+    const pid=currentProject?.id;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current;
+    if(!pid){setWells([]);setPumps([]);setTanks([]);setLoading(false);setError(null);return;}
+    setLoading(true);setError(null);
+    try {
+      const [w,p,t]=await Promise.all([
+        supabase.from('wells').select('*').eq('project_id',pid).order('code'),
+        supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
+        supabase.from('tanks').select('*').eq('project_id',pid).order('code'),
+      ]);
+      if(!isCurrent())return;
+      const wErr=w.error||p.error||t.error;
+      if(wErr)throw wErr;
+      setWells((w.data as Well[])||[]);
+      setPumps((p.data as Pump[])||[]);
+      setTanks((t.data as Tank[])||[]);
+    } catch(err) {
+      if(isCurrent())setError(err instanceof Error?err.message:'تعذر تحميل البيانات');
+    } finally { if(isCurrent())setLoading(false); }
+  },[currentProject?.id]);
+
+  useEffect(()=>{
+    void fetchData();
+    return ()=>{loadGeneration.current+=1;};
+  },[fetchData]);
 
   const openForm = () => { setForm({}); setFormError(null); setShowForm(true); };
 
