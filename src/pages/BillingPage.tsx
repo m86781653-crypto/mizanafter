@@ -46,15 +46,16 @@ export function BillingPage() {
   const [error,setError]=useState<string|null>(null);
   const [formError,setFormError]=useState<string|null>(null);
   const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
   activeProjectId.current = currentProject?.id;
 
   const fetchData=useCallback(async()=>{
     const project = currentProject;
     const projectId = project?.id;
-    if (activeProjectId.current !== projectId) return;
+    if (!mountedRef.current || activeProjectId.current !== projectId) return;
     const requestId = ++loadGeneration.current;
-    const isCurrent = () => requestId === loadGeneration.current && activeProjectId.current === projectId;
+    const isCurrent = () => mountedRef.current && requestId === loadGeneration.current && activeProjectId.current === projectId;
     if(!project){
       setInvoices([]);setPayments([]);setTariffs([]);setTiers({});setTenantName('');
       setLoading(false);setError(null);return;
@@ -88,8 +89,9 @@ export function BillingPage() {
   },[currentProject?.id,currentProject?.tenant_id,currentProject?.name_ar]);
 
   useEffect(()=>{
+    mountedRef.current = true;
     void fetchData();
-    return () => { loadGeneration.current += 1; };
+    return () => { mountedRef.current = false; loadGeneration.current += 1; };
   },[fetchData]);
 
   useEffect(() => {
