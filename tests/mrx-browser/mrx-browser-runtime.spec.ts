@@ -365,3 +365,55 @@ test('real browser IndexedDB abort rolls back queue and photo as one transaction
   const counts = await getDatabaseCounts(page);
   expect(counts).toEqual({ queue: 0, blobs: 0 });
 });
+
+
+test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates new captures by authenticated user', async ({ page }) => {
+  await openHarness(page);
+  const result = await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: {
+      setTestUser: (id: string) => Promise<void>;
+      seedLegacyUnownedCapture: () => Promise<void>;
+      queueOwnedMRXCapture: (id: string) => Promise<void>;
+      listOwnedMRX: () => Promise<Array<{ client_capture_id: string; owner_user_id?: string }>>;
+      readAllMRXCaptures: () => Promise<Array<{ client_capture_id: string; owner_user_id?: string }>>;
+      syncMRXOne: (capture: { client_capture_id: string; owner_user_id?: string; meter_id: string; project_id: string; reading_value: number; reading_date: string; reading_method: string }) => Promise<unknown>;
+    } }).mrxTest;
+
+    await api.seedLegacyUnownedCapture();
+    await api.setTestUser('user-a');
+    await api.queueOwnedMRXCapture('capture-user-a');
+    const userAItems = await api.listOwnedMRX();
+    const userACapture = userAItems.find((item) => item.client_capture_id === 'capture-user-a');
+    if (!userACapture) throw new Error('USER_A_CAPTURE_NOT_VISIBLE_TO_OWNER');
+
+    await api.setTestUser('user-b');
+    await api.queueOwnedMRXCapture('capture-user-b');
+    const userBItems = await api.listOwnedMRX();
+    const userBForeignVisible = userBItems.some((item) => item.client_capture_id === 'capture-user-a');
+    let foreignSyncError = '';
+    try {
+      await api.syncMRXOne(userACapture as never);
+    } catch (error) {
+      foreignSyncError = error instanceof Error ? error.message : String(error);
+    }
+
+    const allRows = await api.readAllMRXCaptures();
+    return {
+      userAIds: userAItems.map((item) => item.client_capture_id),
+      userBIds: userBItems.map((item) => item.client_capture_id),
+      userBForeignVisible,
+      foreignSyncError,
+      allRows: allRows.map((item) => ({ id: item.client_capture_id, owner: item.owner_user_id ?? null })),
+    };
+  });
+
+  expect(result.userAIds).toEqual(['capture-user-a']);
+  expect(result.userBIds).toEqual(['capture-user-b']);
+  expect(result.userBForeignVisible).toBe(false);
+  expect(result.foreignSyncError).toBe('MRX_CAPTURE_OWNER_MISMATCH');
+  expect(result.allRows).toEqual([
+    { id: 'legacy-unowned-capture', owner: null },
+    { id: 'capture-user-a', owner: 'user-a' },
+    { id: 'capture-user-b', owner: 'user-b' },
+  ]);
+});
