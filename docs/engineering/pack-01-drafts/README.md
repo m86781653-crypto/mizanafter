@@ -67,3 +67,8 @@
 ## Current promotion status
 
 **Not ready for migration promotion.** Local evidence confirms a key mismatch in M02/M04: capture still performs meter baseline advancement and invoice issuance before an independently proven Final Acceptance path. M03 reviewer delegation, M01 epoch model, M05 correction/settlement model, and complete caller/writer inventories remain open.
+
+
+## Owner stop decision — 2026-11-26
+
+<escape>**Stopped by Owner Decision.**</escape> Further work on PACK-01 is stopped by explicit owner decision. Preserve this branch, all existing drafts M01–M05, source audits, reconciliation notes, and prior evidence exactly as the recorded state; do not promote, revise, execute, or otherwise advance this workstream. The workstream remains frozen at its current state until a subsequent explicit decision from the owner authorizes a defined next scope. This stop notice does not revoke or rewrite prior evidence and does not imply that PACK-01 is complete or accepted.
