@@ -143,3 +143,8 @@ The owner has now resolved the previous open policy question:
 - **Requires Further Evidence:** production equivalence/current production ACLs; complete source and Edge caller inventory; wrapper mizan_create_invoice ACL/authorization; all meter-baseline writers; triggers beyond the targeted local query; delegated reviewer mechanism; M01 epoch/reset model; M05 correction/settlement/ledger consumers.
 
 **Safety boundary:** No production database was queried or changed by this local workflow. No FTR-sensitive tests 028, 048, 049, 053, or PostGIS test 033 were run. FIX-01/SU-567458 and FTR-01..05 Safe Hold remain unchanged. No M01–M05 draft is promoted to a migration.
+
+
+## Workstream disposition — owner decision (2026-11-26)
+
+<escape>**Stopped by Owner Decision.**</escape> PACK-01 follow-on work is stopped at the owner's direction. No further audit expansion, draft refinement, migration promotion, implementation, test execution, PR creation, merge, or deployment is authorized by this stop notice. Retain all prior source findings, local Workflow #1159 evidence, limitations, and unresolved items as historical records without deletion or retroactive reinterpretation. The branch and its M01–M05 drafts remain at their present state until the owner issues a subsequent explicit decision defining whether and how work may resume. This disposition is a stop state, not a completion, acceptance, or readiness finding.
