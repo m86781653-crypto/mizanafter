@@ -29,3 +29,26 @@
 --
 -- Do not implement or test against production. Local behavior tests require synthetic data and
 -- explicit release of any applicable Safe Hold; no such release is implied by this draft.
+
+-- LOCAL REPLAY EVIDENCE — Workflow #1159 (2026-11-26)
+-- Verified — local catalog: source_reading_id is protected by unique partial
+-- index invoices_source_reading_uidx; client_capture_id has unique partial
+-- index ux_meter_readings_client_capture_id. These constraints provide
+-- idempotency/lineage support but do not implement correction/settlement.
+-- Catalog audit was scoped to columns/indexes on meter_readings, meters and
+-- invoices; it did not inventory complete payment, refund, credit, adjustment,
+-- ledger, arrears, period-close or reporting models.
+-- Requires Further Evidence: current correction/settlement entities, financial
+-- event immutability, payment allocation/reconciliation, RLS/grants, audit
+-- linkage, period-close consumers and all billing RPC call sites.
+-- Verified — local pgTAP: 13 allowlisted tests / 92 assertions passed, but none
+-- proves append-only correction/settlement lifecycle. FTR-sensitive tests and
+-- PostGIS test 033 were excluded/not run.
+-- Observed — workflow log: run #1159 succeeded; hidden local log directory
+-- was not uploaded, so detailed rg output is unavailable.
+--
+-- Engineering disposition:
+-- M05 remains a domain contract only. Preserve accepted readings/invoices and
+-- original payment/audit history; determine correction/settlement design only
+-- after the wider financial schema and consumer graph are inventoried.
+-- No relation names or executable DDL are approved by this evidence.

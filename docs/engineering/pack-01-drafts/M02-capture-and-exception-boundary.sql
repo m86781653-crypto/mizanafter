@@ -49,3 +49,31 @@
 -- Internal invoice helper must not be called by capture.
 --
 -- Do not alter Frontend, IndexedDB, RPC signature or migrations in this draft-only review.
+
+-- LOCAL REPLAY EVIDENCE — Workflow #1159 (2026-11-26)
+-- Observed — workflow log: run #1159 on test/pack-01-catalog-audit at
+-- 5fba3c6f98a9e1e9b3c34e5fa8a5e760b4ddc9a6 completed successfully.
+-- Verified — local migration replay: local db reset completed using
+-- Supabase CLI 2.54.1; this does not establish production behavior.
+-- Verified — local catalog: mrx_capture_meter_reading checks meter.capture
+-- for the capture path and additionally checks meter.exception for
+-- manual_exception. It inserts meter_readings, updates meters.last_reading
+-- and last_reading_date directly, and invokes private.mizan_issue_invoice_for_reading.
+-- Verified — local catalog: ux_meter_readings_client_capture_id is unique
+-- for non-null client_capture_id. Inspected retry lookup uses the key and
+-- meter, but this evidence does not prove payload equality checking.
+-- Requires Further Evidence: complete offline consumer match inventory because
+-- rg output artifact was not uploaded; end-to-end IndexedDB/RPC behavior remains
+-- source-derived, not behaviorally tested in this run.
+-- Verified — local pgTAP: 13 allowlisted tests / 92 assertions passed locally.
+-- They do not validate the held MRX capture/exception stateful workflow.
+-- Tests 028, 048, 049, 053 and 033 were not run.
+--
+-- Engineering disposition:
+-- The local replay confirms the current capture path still violates the owner
+-- target that capture must not advance the meter baseline or issue an invoice.
+-- The manual_exception branch still additionally requires meter.capture, so
+-- the approved operations_maintenance-only exception boundary is not realized.
+-- Preserve immutable client_capture_id semantics and new-command resolution
+-- linkage from the existing design. No Frontend/RPC/schema implementation is
+-- authorized by this evidence update; this file remains DRAFT — NOT APPLIED.

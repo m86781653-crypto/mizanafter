@@ -45,3 +45,30 @@
 -- Acceptance gate before DDL:
 -- inspect current meter replacement/reset structures, meter_readings FKs, serial identity,
 -- reports/exports, offline payloads, billing-period calculation, all baseline writers and history.
+
+-- LOCAL REPLAY EVIDENCE — Workflow #1159 (2026-11-26)
+-- Observed — workflow log: run #1159, branch test/pack-01-catalog-audit,
+-- HEAD 5fba3c6f98a9e1e9b3c34e5fa8a5e760b4ddc9a6.
+-- Verified — local migration replay: Supabase CLI 2.54.1; local supabase start
+-- and supabase db reset --local completed through migration
+-- 20261027130000_align_reference_admin_rls_helper.sql. Not production evidence.
+-- Verified — local catalog: 30 indexes were returned for meter_readings,
+-- meters and invoices. Relevant constraints include ux_meter_readings_client_capture_id,
+-- ux_meter_readings_meter_business_day, invoices_source_reading_uidx, and
+-- ux_meters_project_serial_number. Serial uniqueness is project-scoped; no
+-- Meter Epoch or non-overlapping epoch history was established by this query.
+-- Requires Further Evidence: complete meter replacement/reset/history schema,
+-- every reading-to-meter version link, reports/exports, offline payloads,
+-- billing consumers and every baseline writer. The catalog query was scoped
+-- to three tables and cannot establish absence of an epoch model elsewhere.
+-- Verified — local pgTAP: 13 allowlisted tests / 92 assertions passed; none
+-- establishes M01 reset/rollover semantics. Tests 028, 048, 049, 053 and 033
+-- were not run and remain held/excluded.
+-- Observed — workflow log: no artifact was uploaded because .local-audit-logs/
+-- is hidden and upload-artifact did not include hidden files.
+--
+-- Engineering disposition:
+-- M01 remains a conceptual design draft. Do not add epoch tables/columns or
+-- constraints until the wider schema and consumers are reconciled. Preserve
+-- DEC-03: reject unexplained decreases; permit reset/rollover only with approved
+-- reason/evidence and history preservation. No migration is authorized here.

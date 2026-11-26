@@ -44,3 +44,37 @@
 -- OPEN MATCHING ITEMS:
 -- Verify invoice helper period semantics, status assumptions, source-reading trigger behavior,
 -- trigger ordering, all meter baseline writers, and invoice/payment adjustment consumers locally.
+
+-- LOCAL REPLAY EVIDENCE — Workflow #1159 (2026-11-26)
+-- Verified — local catalog: private.mizan_issue_invoice_for_reading(uuid,date,date)
+-- is owned by postgres, SECURITY DEFINER, SET search_path = '', and effective
+-- EXECUTE was false for anon/authenticated/service_role and true for postgres.
+-- Expanded ACL showed postgres=X/postgres only. private schema USAGE was false
+-- for anon and true for authenticated/service_role/postgres; USAGE does not imply
+-- EXECUTE.
+-- Verified — local catalog: public.mizan_create_invoice(uuid,uuid,uuid,date,date)
+-- is SECURITY DEFINER and its body calls the private helper. Targeted ACL query
+-- did not calculate wrapper effective EXECUTE or prove caller authorization;
+-- that path remains Requires Further Evidence.
+-- Verified — local catalog: invoice BEFORE INSERT source-reading binder and
+-- AFTER INSERT meter-sync trigger were enabled. invoices_source_reading_uidx
+-- uniquely indexes non-null source_reading_id.
+-- Verified — local catalog: mrx_capture_meter_reading directly advances
+-- meters.last_reading/last_reading_date and calls the invoice helper. Targeted
+-- baseline-writer scan also returned private.mizan_sync_meter_after_invoice.
+-- This proves at least two current local paths touch baseline state; complete
+-- writer inventory remains Requires Further Evidence.
+-- Verified — local catalog: seven enabled non-internal triggers were returned
+-- across meter_readings, invoices and meters; scope does not prove no other
+-- trigger or external writer exists.
+-- Verified — local pgTAP: 13 allowlisted tests / 92 assertions passed locally.
+-- Observed — workflow log: run #1159 completed success, but no artifact was
+-- uploaded because the hidden audit directory was not included.
+--
+-- Engineering disposition:
+-- Keep the helper private and client-inaccessible. Before relying on the
+-- invoice wrapper, inspect its effective ACL, schema/caller permissions,
+-- authorization checks and every SECURITY DEFINER hop. Target design remains
+-- one baseline writer through invoice insertion only after final acceptance;
+-- do not implement until all writers and transaction effects are proven.
+-- No production conclusion or migration promotion follows from this local run.

@@ -56,3 +56,28 @@
 -- illustrative signatures/table names without schema match. Every SECURITY DEFINER function
 -- must use SET search_path = '', qualified refs and least-privilege EXECUTE ACL.
 -- The private invoice helper remains non-client-callable.
+
+-- LOCAL REPLAY EVIDENCE — Workflow #1159 (2026-11-26)
+-- Verified — local catalog: quality fields and local trigger inventory include
+-- quality assessment/review status synchronization on meter_readings.
+-- Index inventory includes idx_meter_readings_quality_review and
+-- idx_meter_readings_quality_reviewed_by. These establish local schema/index
+-- presence only, not an independently authorized final-acceptance workflow.
+-- Verified — local catalog: targeted stored-function text scan returned
+-- capture, invoice wrapper and private invoice helper definitions; it did not
+-- establish a separate final-acceptance routine or event model.
+-- Requires Further Evidence: actual delegated-reviewer governance source,
+-- scope/revocation/identity binding, complete event/audit model and all call sites.
+-- One-role-per-tenant remains; no duplicate project_manager identity or fifth
+-- role is inferred.
+-- Verified — local pgTAP: 13 allowlisted tests / 92 assertions passed.
+-- Stateful tests 028, 048, 049 and 053 were not run under Safe Hold; therefore
+-- no behavioral conclusion about Review or Acceptance is drawn from pgTAP.
+-- Observed — workflow log: hidden audit logs were not uploaded as an artifact.
+--
+-- Engineering disposition:
+-- Owner policy is resolved: Review and Final Acceptance are separate recorded
+-- stages; final acceptance is by project_manager in project scope; unauthorized
+-- self-acceptance is prohibited. Technical reviewer delegation remains blocked
+-- until proven under existing approved governance. Keep M03 conceptual and
+-- non-executable; no migration is authorized.

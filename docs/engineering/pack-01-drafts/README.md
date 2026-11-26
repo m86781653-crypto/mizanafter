@@ -51,3 +51,19 @@
 - Verify the delegated reviewer policy and prove actor identity separation where required.
 - Complete clean local Supabase boot with CLI 2.54.1, full migration chain, targeted pgTAP, regression, negative authorization, retry, offline and API compatibility tests.
 - Only then prepare ordered migrations under a separately approved scope. No non-local DB application without separate explicit authorization.
+
+## Local verification evidence — Workflow #1159 (2026-11-26)
+
+- **Observed — workflow log:** Run #1159 (45857166248) completed successfully on test/pack-01-catalog-audit, HEAD 5fba3c6f98a9e1e9b3c34e5fa8a5e760b4ddc9a6.
+- **Verified — local migration replay:** Supabase CLI 2.54.1 local stack start and supabase db reset --local completed through 20261027130000_align_reference_admin_rls_helper.sql. This is isolated local evidence, not production parity.
+- **Verified — local catalog:** private invoice helper is postgres-owned SECURITY DEFINER with empty search_path; effective EXECUTE false for anon/authenticated/service_role and true for postgres. private schema USAGE is broader than function EXECUTE and must not be confused with it.
+- **Verified — local catalog:** capture still updates meter baseline and invokes invoice issuance; invoice triggers bind source reading and synchronize meter after invoice insertion. Unique indexes exist for non-null client capture ID, meter/business day, source reading invoice, and project/serial number.
+- **Verified — local pgTAP:** 13 allowlisted tests passed, 92 assertions total (013, 014, 015, 022, 023, 030, 035, 041, 042, 043, 061, 065 API-role-maintain, 065 reference-admin helper).
+- **Observed — workflow log:** rg scan step completed, but detailed output and other local logs were not uploaded because .local-audit-logs/ is hidden and upload-artifact omitted hidden files.
+- **Requires Further Evidence:** invoice wrapper effective ACL; exhaustive consumers and baseline writers; production parity; delegated reviewer authorization; complete M01 epoch and M05 settlement models.
+- Tests 028, 048, 049, 053 and 033 were not run. FIX-01/SU-567458 and FTR-01..05 Safe Hold remain unchanged.
+- No M01–M05 draft is promoted to supabase/migrations/; all remain DRAFT — NOT APPLIED.
+
+## Current promotion status
+
+**Not ready for migration promotion.** Local evidence confirms a key mismatch in M02/M04: capture still performs meter baseline advancement and invoice issuance before an independently proven Final Acceptance path. M03 reviewer delegation, M01 epoch model, M05 correction/settlement model, and complete caller/writer inventories remain open.

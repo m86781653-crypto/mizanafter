@@ -332,3 +332,28 @@ Redact local DB passwords, JWTs, service-role keys, access tokens and personal d
 - FTR-sensitive stateful tests require a separate, exact owner release of the relevant FTR test gate; the standing Safe Hold is not waived here.
 - No authorization is granted for edits to application code, `supabase/migrations/`, CI, PR creation, merge, deployment, or any non-local DB action.
 - After reviewing the outputs, any repair/promotion proposal must identify root cause, requirements, blast radius, compatibility, test/rollback plan and request separate explicit approval before writing.
+
+## 9. Cloud workflow evidence — run #1159
+
+The isolated workflow run is recorded as evidence, not as a production test:
+
+- Branch/HEAD: test/pack-01-catalog-audit / 5fba3c6f98a9e1e9b3c34e5fa8a5e760b4ddc9a6.
+- Supabase CLI: 2.54.1; local stack start and supabase db reset --local completed.
+- Local catalog audit and repository rg step completed. The run log shows the rg command and successful step, but its detailed output file was not preserved in GitHub artifacts.
+- 13 explicitly allowlisted pgTAP tests passed with 92 assertions. Tests 028, 048, 049, 053 and 033 were excluded and not run.
+- GitHub Actions run #1159: https://github.com/m86781653-crypto/mizanafter/actions/runs/45857166248.
+
+### Artifact collection defect
+
+The workflow wrote logs beneath the hidden path .local-audit-logs/. The upload step reported:
+
+    No files were found with the provided path: .local-audit-logs/
+
+Thus the workflow green result does not mean artifacts were uploaded. For a future evidence-only rerun, either write output to a non-hidden path (for example local-audit-logs/) or set include-hidden-files: true on actions/upload-artifact after checking directory contents and redaction. Do not rerun tests 028, 048, 049, 053 or 033; Safe Hold remains active. Any rerun must remain on a disposable isolated branch/local database and must not use remote credentials or production.
+
+### Evidence classification
+
+- **Observed — workflow log:** run identity, branch/commit, success status, commands and missing-artifact warning.
+- **Verified — local migration replay / local catalog:** schema, function ACL, schema USAGE, trigger and index observations from the disposable local database.
+- **Verified — local pgTAP:** only the 13 explicitly allowlisted test files and their 92 passing assertions.
+- **Requires Further Evidence:** full rg match list, complete caller inventory, production parity and all unexamined schema/authorization behaviors.
