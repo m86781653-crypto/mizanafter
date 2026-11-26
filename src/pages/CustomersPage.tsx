@@ -26,11 +26,14 @@ export function CustomersPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const loadGeneration = useRef(0);
+  const activeProjectId = useRef(currentProject?.id);
+  activeProjectId.current = currentProject?.id;
 
   const fetchData = useCallback(async () => {
     const pid=currentProject?.id;
+    if(activeProjectId.current!==pid)return;
     const requestId=++loadGeneration.current;
-    const isCurrent=()=>requestId===loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current&&activeProjectId.current===pid;
     if(!pid){setCustomers([]);setMeters([]);setLoading(false);setError(null);return;}
     setLoading(true);setError(null);
     try {
