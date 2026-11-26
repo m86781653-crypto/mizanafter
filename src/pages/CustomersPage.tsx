@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
@@ -25,25 +25,33 @@ export function CustomersPage() {
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
-    if (!currentProject) return;
-    setLoading(true); setError(null);
-    const pid = currentProject.id;
-    try {
-      const [c, m] = await Promise.all([
-        supabase.from('customers').select('*').eq('project_id', pid).order('customer_number'),
-        supabase.from('meters').select('*, customers!fk_meters_project_customer(name_ar, customer_number)').eq('project_id', pid).order('meter_number'),
-      ]);
-      if (c.error) throw c.error;
-      if (m.error) throw m.error;
-      setCustomers((c.data || []) as Customer[]);
-      setMeters((m.data || []) as MeterRow[]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات المشتركين والعدادات');
-    } finally { setLoading(false); }
-  }, [currentProject]);
+  const loadGeneration = useRef(0);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  const fetchData = useCallback(async () => {
+    const pid=currentProject?.id;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current;
+    if(!pid){setCustomers([]);setMeters([]);setLoading(false);setError(null);return;}
+    setLoading(true);setError(null);
+    try {
+      const [c,m]=await Promise.all([
+        supabase.from('customers').select('*').eq('project_id',pid).order('customer_number'),
+        supabase.from('meters').select('*, customers!fk_meters_project_customer(name_ar, customer_number)').eq('project_id',pid).order('meter_number'),
+      ]);
+      if(!isCurrent())return;
+      if(c.error)throw c.error;
+      if(m.error)throw m.error;
+      setCustomers((c.data||[]) as Customer[]);
+      setMeters((m.data||[]) as MeterRow[]);
+    } catch(err) {
+      if(isCurrent())setError(err instanceof Error?err.message:'تعذر تحميل بيانات المشتركين والعدادات');
+    } finally { if(isCurrent())setLoading(false); }
+  },[currentProject?.id]);
+
+  useEffect(()=>{
+    void fetchData();
+    return ()=>{loadGeneration.current+=1;};
+  },[fetchData]);
 
   const rows = useMemo(() => customers.map(c => ({
     customer: c,
