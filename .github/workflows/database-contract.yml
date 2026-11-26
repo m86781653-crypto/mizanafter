@@ -67,8 +67,8 @@ jobs:
             sed -E \
               -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
               -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
-              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig' \
-              -e 's/((anon|service_role)[[:space:]_-]*key[[:space:]]*:[[:space:]]*).*/\1[REDACTED]/Ig'
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL|JWT_SECRET)=).*/\1[REDACTED]/Ig' \
+              -e 's/((jwt[[:space:]_-]*secret|anon[[:space:]_-]*key|service_role[[:space:]_-]*key)[[:space:]]*:[[:space:]]*).*/\\1[REDACTED]/Ig'
           }
           set +e
           supabase start 2>&1 | redact | tee "$AUDIT_DIR/pack01-supabase-start.log"
@@ -87,7 +87,7 @@ jobs:
             sed -E \
               -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
               -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
-              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL|JWT_SECRET)=).*/\1[REDACTED]/Ig'
           }
           set +e
           supabase db reset --local 2>&1 | redact | tee "$AUDIT_DIR/pack01-db-reset.log"
@@ -121,7 +121,7 @@ jobs:
             sed -E \
               -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
               -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
-              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL|JWT_SECRET)=).*/\1[REDACTED]/Ig'
           }
           set +e
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
@@ -142,7 +142,7 @@ jobs:
           redact() {
             sed -E \
               -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
-              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY)=).*/\1[REDACTED]/Ig'
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|JWT_SECRET)=).*/\1[REDACTED]/Ig'
           }
           set +e
           rg -n --hidden \
@@ -184,7 +184,7 @@ jobs:
             sed -E \
               -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
               -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
-              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL|JWT_SECRET)=).*/\1[REDACTED]/Ig'
           }
           for test_file in "${tests[@]}"; do
             test_name="$(basename "$test_file" .test.sql)"
@@ -211,7 +211,7 @@ jobs:
           set +e
           supabase stop --no-backup 2>&1 | sed -E \
             -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
-            -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig' \
+            -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL|JWT_SECRET)=).*/\1[REDACTED]/Ig' \
             > "$AUDIT_DIR/pack01-supabase-stop.log"
           exit 0
 
