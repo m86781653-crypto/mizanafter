@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Activity, Wrench, Boxes, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -60,7 +60,7 @@ export function MaintenancePage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  activeProjectId.current = currentProject?.id;
+  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
 
   const load = useCallback(async()=>{
     const pid=currentProject?.id;
