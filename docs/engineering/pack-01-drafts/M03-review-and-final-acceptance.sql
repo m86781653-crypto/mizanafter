@@ -1,5 +1,16 @@
 -- PACK-01 / M03 — Quality Review and Final Acceptance
--- DRAFT — NOT APPLIED. Design contract only; schema and actor policy remain unresolved.
+-- DRAFT — NOT APPLIED. Design contract only; schema and delegated-identity evidence remain to be verified.
+
+-- OWNER-APPROVED GOVERNANCE RESOLUTION (2026-11-26):
+-- 1. Preserve exactly the four canonical operational roles; do not add a fifth role.
+-- 2. Never use noncanonical operations_officer as a substitute.
+-- 3. Quality Review and Final Acceptance are separate logical workflow stages and
+--    separately recorded audit events/states.
+-- 4. Final Acceptance is performed by project_manager within the verified project scope.
+-- 5. Respect the one-role-per-tenant invariant. Do not assume two project_manager users
+--    can coexist in one tenant. A distinct human may act only where an independently
+--    delegated user/account is evidenced and authorized under the approved governance policy.
+-- 6. Prevent unauthorized self-review/self-acceptance, including the manual-exception raiser.
 
 -- Preserve existing quality review fields and meanings:
 -- quality_review_status, quality_reviewed_by, quality_reviewed_at, quality_review_note.
@@ -11,8 +22,9 @@
 --   a separately approved compatibility plan changes it.
 -- - Do not authorize review by general table UPDATE or broaden mizan_can_write_project().
 -- - Use a narrowly scoped action permission and derive reading/project/tenant from locked rows.
--- - Review is a distinct workflow event; preserve before/after state and reviewer identity/time.
--- - A reviewer cannot review their own manual exception.
+-- - Record a separate immutable review event with before/after state, reviewer identity and time.
+-- - Reviewer cannot review their own manual exception; enforce against stable user identity,
+--   not caller-supplied actor IDs or role labels.
 -- - Evidence changes must invalidate prior quality review as current quality triggers require.
 
 -- Final acceptance:
@@ -20,24 +32,27 @@
 -- - Authorized actor: canonical project_manager, within the reading's verified project/tenant scope.
 -- - Lock reading, meter and relevant epoch; derive all ownership from persisted rows.
 -- - Require an eligible quality-review decision, valid meter epoch, and no unresolved conflict.
--- - Reject self-acceptance by the manual-exception raiser.
+-- - Reject acceptance by the manual-exception raiser and any other prohibited self-approval case.
 -- - Persist acceptance identity/time/reason exactly once; invoke existing invoice helper only
 --   within the same transaction; do not directly update meter baseline.
 -- - Any failure rolls back acceptance, invoice, trigger effects and audit in that transaction.
 
--- CRITICAL OWNER DECISION — no role assignment is assumed:
--- The four-role-per-tenant uniqueness invariant means two distinct project_manager users cannot
--- be assumed. DEC-01..05 specify operations_maintenance as manual-exception raiser and
--- project_manager as final acceptor, but do not establish who is the independent quality reviewer
--- or whether review and acceptance require two different human identities.
--- Do not assign operations_maintenance to review its own exception. Do not add a fifth role.
--- Before executable SQL/pgTAP, owner must choose and document:
---   (a) the permitted existing role/action for independent quality review; and
---   (b) whether distinct workflow stages may be performed by the same project_manager identity,
---       or whether a separate human approver is mandatory and how the four-role model supports it.
--- Until then, tests requiring independent reviewer and final approver identities remain blocked.
+-- Identity and delegation constraints:
+-- - The four-role-per-tenant uniqueness invariant remains authoritative; no duplicate
+--   project_manager assignment is assumed or synthesized.
+-- - If policy requires distinct reviewer and final acceptor humans, the reviewer identity
+--   must be a separately evidenced user/account independently delegated under the existing
+--   approved governance policy. The authorization source, scope, expiry/revocation behavior,
+--   and effective permission must be verified from the actual schema and governance records.
+-- - Do not infer this delegation from a profile row, a role label, a client parameter, or
+--   service_role EXECUTE. Do not grant a broad role or table UPDATE as a workaround.
+-- - If no valid independent reviewer identity can be proven, keep the workflow blocked at
+--   Review/Final Acceptance; do not silently let the exception raiser or acceptor self-review.
+-- - Separate workflow records remain mandatory even if policy explicitly permits the same
+--   human to perform both stages in a particular non-exception case. That policy case must
+--   be proven and tested; it is not a default assumption.
 
 -- Final acceptance RPC signature and event table are deliberately unspecified. Do not promote
--- the earlier illustrative mrx_accept_meter_reading signature/table names without schema match.
--- Every SECURITY DEFINER function must use SET search_path = '', qualified refs and least-privilege
--- EXECUTE ACL. The private invoice helper remains non-client-callable.
+-- illustrative signatures/table names without schema match. Every SECURITY DEFINER function
+-- must use SET search_path = '', qualified refs and least-privilege EXECUTE ACL.
+-- The private invoice helper remains non-client-callable.
