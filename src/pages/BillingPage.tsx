@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, CheckCircle, FileText, Loader2, Plus, Receipt, Search, TrendingUp, Wallet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -45,36 +45,49 @@ export function BillingPage() {
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const [formError,setFormError]=useState<string|null>(null);
+  const loadGeneration = useRef(0);
 
   const fetchData=useCallback(async()=>{
-    if(!currentProject){setLoading(false);return;}
+    const project = currentProject;
+    const requestId = ++loadGeneration.current;
+    const isCurrent = () => requestId === loadGeneration.current;
+    if(!project){
+      setInvoices([]);setPayments([]);setTariffs([]);setTiers({});setTenantName('');
+      setLoading(false);setError(null);return;
+    }
+    const projectId = project.id;
     setLoading(true);setError(null);
     try{
       const [inv,pay,tar,tenant] = await Promise.all([
-        supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',currentProject.id).order('issue_date',{ascending:false}),
-        supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',currentProject.id).order('payment_date',{ascending:false}),
-        supabase.from('tariffs').select('*').eq('project_id',currentProject.id).order('effective_from',{ascending:false}),
-        supabase.from('tenants').select('name_ar').eq('id',currentProject.tenant_id).maybeSingle(),
+        supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',projectId).order('issue_date',{ascending:false}),
+        supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',projectId).order('payment_date',{ascending:false}),
+        supabase.from('tariffs').select('*').eq('project_id',projectId).order('effective_from',{ascending:false}),
+        supabase.from('tenants').select('name_ar').eq('id',project.tenant_id).maybeSingle(),
       ]);
+      if(!isCurrent())return;
       if(inv.error)throw inv.error;
       if(pay.error)throw pay.error;
       if(tar.error)throw tar.error;
-      setInvoices((inv.data||[]) as any[]);
-      setPayments((pay.data||[]) as any[]);
-      setTariffs((tar.data||[]) as Tariff[]);
-      setTenantName(tenant.data?.name_ar || currentProject.name_ar);
       const nextTiers:Record<string,TariffTier[]>={};
       await Promise.all((tar.data||[]).map(async(t:any)=>{
         const {data,error:e}=await supabase.from('tariff_tiers').select('*').eq('tariff_id',t.id).order('from_m3');
         if(e)throw e;
         nextTiers[t.id]=(data||[]) as TariffTier[];
       }));
+      if(!isCurrent())return;
+      setInvoices((inv.data||[]) as any[]);
+      setPayments((pay.data||[]) as any[]);
+      setTariffs((tar.data||[]) as Tariff[]);
+      setTenantName(tenant.data?.name_ar || project.name_ar);
       setTiers(nextTiers);
-    }catch(e){setError(e instanceof Error?e.message:'فشل تحميل الفوترة');}
-    finally{setLoading(false);}
-  },[currentProject]);
+    }catch(e){if(isCurrent())setError(e instanceof Error?e.message:'فشل تحميل الفوترة');}
+    finally{if(isCurrent())setLoading(false);}
+  },[currentProject?.id,currentProject?.tenant_id,currentProject?.name_ar]);
 
-  useEffect(()=>{void fetchData();},[fetchData]);
+  useEffect(()=>{
+    void fetchData();
+    return () => { loadGeneration.current += 1; };
+  },[fetchData]);
 
   useEffect(() => {
     if (!currentProject?.id || !profile?.id) return;
