@@ -1,0 +1,62 @@
+-- PACK-01 / M02 — Capture vs Manual Exception
+-- DRAFT — NOT APPLIED. Design SQL only; not a migration.
+
+-- Existing contract:
+-- public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,
+--   numeric,numeric,numeric,text,text,uuid,text)
+-- Currently requires meter.capture for every call, then additionally requires meter.exception
+-- for reading_method='manual_exception'. It inserts a recorded reading, updates meters.last_reading,
+-- calls private.mizan_issue_invoice_for_reading(), and audits the capture.
+--
+-- Target state:
+-- A. Normal capture: meter_reader + meter.capture + project-scoped INSERT permission.
+-- B. Manual exception registration: operations_maintenance + meter.exception only.
+-- C. operations_maintenance must NOT receive meter.capture, review, or final acceptance by implication.
+-- D. No operations_officer role fallback.
+-- E. Capture persists evidence/status only. It does not update meters.last_reading or issue an invoice.
+--
+-- SQL implementation sketch (not executable until permission catalog/role helper matching):
+--
+-- CREATE OR REPLACE FUNCTION public.mrx_capture_meter_reading(...)
+-- RETURNS public.meter_readings
+-- LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+-- AS $function$
+-- DECLARE
+--   v_uid uuid := auth.uid();
+--   v_meter public.meters%rowtype;
+--   v_profile public.profiles%rowtype;
+--   v_reading public.meter_readings%rowtype;
+-- BEGIN
+--   IF v_uid IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
+--   SELECT * INTO v_meter FROM public.meters WHERE id = p_meter_id FOR UPDATE;
+--   IF NOT FOUND THEN RAISE EXCEPTION 'METER_NOT_FOUND'; END IF;
+--   SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
+--   IF NOT FOUND THEN RAISE EXCEPTION 'PROFILE_REQUIRED'; END IF;
+--   -- Validate active project, tenant ownership and project relationship.
+--   -- Resolve exact canonical role and effective permission; do not rely on EXECUTE alone.
+--   IF p_reading_method = 'manual_exception' THEN
+--     -- Require canonical operations_maintenance AND meter.exception.
+--     -- Reject meter.capture as a substitute; do not require meter.capture here.
+--   ELSE
+--     -- Require canonical meter_reader AND meter.capture.
+--   END IF;
+--   -- Preserve idempotent replay: authorize first, then return an existing immutable capture
+--   -- only if meter_id + client_capture_id + canonical payload hash all match.
+--   -- If same ID is reused with different payload, raise a stable conflict error.
+--   -- Preserve tenant-timezone business_date, image path, OCR, serial identity,
+--   -- one-reading-per-meter-business-day and offline metadata validation.
+--   -- Insert status='recorded' (or a precisely matched existing status).
+--   -- Do NOT update public.meters.last_reading / last_reading_date.
+--   -- Do NOT call private.mizan_issue_invoice_for_reading().
+--   -- Preserve immutable capture evidence and append audit event.
+--   RETURN v_reading;
+-- END;
+-- $function$;
+--
+-- ACL sketch:
+-- REVOKE EXECUTE ON FUNCTION <exact_signature> FROM PUBLIC, anon;
+-- GRANT EXECUTE ON FUNCTION <exact_signature> TO authenticated;
+-- No direct table INSERT/UPDATE grants are added; authorization remains inside the RPC.
+--
+-- Note: the exact payload fingerprint storage column and status constraints are unverified.
+-- Do not add a new column or change the RPC signature before checking all TS callers and retry tests.

@@ -1,0 +1,36 @@
+-- PACK-01 pgTAP draft — DRAFT / NOT RUN / NOT APPLIED.
+-- This file is intentionally not under supabase/tests/ and is not wired into CI.
+-- Replace every TODO only after matching actual role/permission/schema names locally.
+
+-- BEGIN;
+-- SELECT plan(14);
+--
+-- TODO: fixture tenant/project/users for the four canonical roles only.
+-- Assert operations_maintenance has meter.exception in its authorized project.
+-- Assert operations_maintenance does NOT have meter.capture, meter.review or meter.accept.
+-- Assert meter_reader has meter.capture but not meter.exception / meter.accept.
+-- Assert project_manager has meter.accept only within its authorized project.
+-- Assert anon and unauthenticated calls fail.
+-- Assert cross-tenant and cross-project meter IDs fail even if a caller supplies a project ID.
+-- Assert manual_exception is rejected for meter_reader and normal photo capture is rejected
+--       for operations_maintenance.
+-- Assert no operations_officer profile or permission is used to satisfy the test.
+-- Assert same client_capture_id + same immutable payload returns the same reading.
+-- Assert same client_capture_id + changed reading/evidence payload raises a conflict.
+-- Assert capture creates a recorded/pending reading but does not create an invoice.
+-- Assert capture does not change meters.last_reading or last_reading_date.
+-- Assert pending quality review blocks final acceptance.
+-- Assert rejected quality review blocks final acceptance.
+-- Assert final acceptance by project_manager creates exactly one invoice tied to source_reading_id.
+-- Assert invoice AFTER INSERT trigger advances the meter baseline exactly once.
+-- Assert failed tariff/household calculation or forced invoice trigger failure leaves:
+--       no acceptance event, no invoice and no meter-baseline advancement.
+-- Assert same acceptance idempotency key replays same invoice; changed payload is rejected.
+-- Assert requester cannot self-accept a manual exception.
+-- Assert all SECURITY DEFINER functions have search_path='' and schema-qualified refs.
+-- Assert no direct authenticated UPDATE/DELETE grant is introduced on meter_readings/invoices.
+--
+-- SELECT * FROM finish();
+-- ROLLBACK;
+--
+-- NOTE: this is a checklist-form pgTAP authoring draft, not executable SQL.

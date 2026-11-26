@@ -1,0 +1,39 @@
+-- PACK-01 / M05 — Post-Acceptance Correction and Settlement
+-- DRAFT — NOT APPLIED. Design SQL only; not a migration.
+
+-- Owner rule:
+-- Accepted historical readings and approved invoices are not directly updated or deleted.
+-- Corrections are append-only, reasoned, authorized and linked to the original reading/invoice.
+-- Preserve the original financial impact and all payments/settlements/audit records.
+
+-- Proposed correction model (logical contract; relation names/columns require schema matching):
+-- 1. A correction request identifies original reading_id, original invoice_id, project_id,
+--    correction type, reason, evidence, requester, requested_at and idempotency key.
+-- 2. A separately authorized reviewer/approver records disposition and approval identity/time.
+-- 3. The correction produces a new linked reading/correction event or adjustment/credit/debit
+--    settlement record. It never overwrites the original accepted reading or invoice.
+-- 4. New invoice/adjustment references the original source and correction event; unique constraints
+--    must prevent duplicate settlement for one correction identity.
+-- 5. Reversal/settlement math must reconcile amount_paid, balance, arrears, invoice status,
+--    payment references, and the customer ledger without rewriting historical payment events.
+--
+-- SQL sketch:
+-- CREATE TABLE <reading_correction_relation> (
+--   id uuid PRIMARY KEY,
+--   project_id uuid NOT NULL,
+--   original_reading_id uuid NOT NULL REFERENCES public.meter_readings(id),
+--   original_invoice_id uuid NOT NULL REFERENCES public.invoices(id),
+--   requested_by uuid NOT NULL REFERENCES auth.users(id),
+--   requested_at timestamptz NOT NULL DEFAULT now(),
+--   reason text NOT NULL,
+--   evidence jsonb NOT NULL,
+--   status text NOT NULL CHECK (status IN ('pending','approved','rejected','settled')),
+--   approved_by uuid REFERENCES auth.users(id),
+--   approved_at timestamptz,
+--   settlement_invoice_id uuid REFERENCES public.invoices(id),
+--   UNIQUE (project_id, id)
+-- );
+--
+-- Do not use this proposed DDL until the existing invoice/payment correction and refund model,
+-- foreign keys, triggers, accounting rules and reporting consumers are fully inspected.
+-- No UPDATE/DELETE grants or RLS bypass are introduced by this design.

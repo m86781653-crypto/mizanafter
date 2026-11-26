@@ -1,0 +1,28 @@
+-- PACK-01 regression pgTAP draft — DRAFT / NOT RUN / NOT APPLIED.
+-- Not in supabase/tests/; not included in database-contract.yml.
+
+-- BEGIN;
+-- SELECT plan(10);
+--
+-- Preserve the existing quality engine:
+--   trg_meter_reading_quality still recalculates anomaly_flag / anomaly_reason / reading_quality.
+-- Preserve quality review resynchronization:
+--   evidence mutation returns quality_review_status to pending/not_required as appropriate.
+-- Preserve review audit fields and immutable source reading values.
+-- Preserve client_capture_id unique partial index and same-payload replay.
+-- Preserve business_date tenant-timezone derivation and unique meter/business-day constraint.
+-- Preserve OCR confidence, OCR value, serial identity, image path and manual evidence validation.
+-- Preserve private meter-readings evidence bucket and project-scoped Storage policies.
+-- Preserve invoice source binding trigger and invoices_source_reading_uidx.
+-- Preserve invoice calculation snapshot, tariff-version segmentation, household-history segmentation,
+--   arrears and audit event.
+-- Preserve retry-after-meter-deactivation behavior: authorization first, existing capture replay next.
+-- Replace old test 053 expectations: no legacy operations_officer, no invoice/baseline update at capture.
+-- Split test 049 into capture-persist and final-acceptance atomicity behavior.
+-- Retain four canonical role invariant from test 060.
+--
+-- SELECT * FROM finish();
+-- ROLLBACK;
+--
+-- Before test promotion: compare against all existing tests 027, 028, 048, 049, 051, 053, 054, 060
+-- and update database-contract.yml only in a separately approved implementation phase.

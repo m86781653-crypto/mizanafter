@@ -1,0 +1,50 @@
+-- PACK-01 / M01 — Meter Epoch, Reset and Rollover
+-- DRAFT — NOT APPLIED. Design SQL only; not a migration.
+-- Proposed object names below are placeholders until checked against the complete schema.
+
+-- Owner rule:
+-- * Unexplained lower reading is rejected.
+-- * A reset/rollover is a separately authorized, reasoned, audited event.
+-- * Historical readings remain immutable and retain their original meter epoch.
+-- * The new epoch's opening reading/baseline is explicit; do not rewrite old readings.
+
+-- Proposed relational shape (names/columns require catalog and product-model matching):
+--
+-- CREATE TABLE <meter_epoch_relation> (
+--   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+--   project_id uuid NOT NULL REFERENCES public.projects(id),
+--   meter_id uuid NOT NULL REFERENCES public.meters(id),
+--   epoch_no bigint NOT NULL,
+--   reason_code text NOT NULL CHECK (reason_code IN ('reset','rollover','replacement','correction')),
+--   approved_by uuid NOT NULL REFERENCES auth.users(id),
+--   approved_at timestamptz NOT NULL DEFAULT now(),
+--   effective_at timestamptz NOT NULL,
+--   opening_reading numeric NOT NULL CHECK (opening_reading >= 0),
+--   prior_epoch_id uuid NULL REFERENCES <meter_epoch_relation>(id),
+--   evidence jsonb NOT NULL DEFAULT '{}'::jsonb,
+--   UNIQUE (meter_id, epoch_no)
+-- );
+--
+-- ALTER TABLE public.meter_readings
+--   ADD COLUMN <meter_epoch_fk> uuid REFERENCES <meter_epoch_relation>(id);
+--
+-- Required constraints to design/test:
+-- 1. Exactly one active epoch per meter (partial unique index after defining lifecycle).
+-- 2. Epoch project_id/meter_id must match the reading's project_id/meter_id.
+-- 3. Reading timestamp must be within the epoch effective interval.
+-- 4. Epoch transition must be serialized by locking the meter row.
+-- 5. Rollover maximum and modulus must be explicit and validated; do not infer them.
+-- 6. Epoch creation and first reading must be atomic, audited and idempotent.
+--
+-- RPC design (signature intentionally not fixed):
+-- SECURITY DEFINER, SET search_path = ''; qualify every object.
+-- Require auth.uid(), canonical role = operations_maintenance for raising a reset request
+-- and project_manager for approval/finalization as authorized by owner policy.
+-- Validate meter/project/tenant ownership from the meter row, never caller-supplied project alone.
+-- Do not allow requester == approver if owner policy requires separation.
+-- Preserve old readings; assign new readings to the new epoch.
+--
+-- Do not add an epoch FK to production-shaped tables until:
+-- - the exact existing meter replacement/reset model is inspected;
+-- - existing meter_readings foreign keys and historical data are checked;
+-- - all read paths, reports, offline payloads, invoice calculations and exports are reconciled.

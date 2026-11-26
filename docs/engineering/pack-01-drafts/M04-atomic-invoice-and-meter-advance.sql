@@ -1,0 +1,46 @@
+-- PACK-01 / M04 — Atomic Invoice Issuance and Meter Baseline Advance
+-- DRAFT — NOT APPLIED. Design SQL only; not a migration.
+
+-- Reuse existing billing engine:
+-- private.mizan_issue_invoice_for_reading(uuid,date,date)
+-- Existing invoice source binding:
+--   BEFORE INSERT public.invoices -> private.mizan_bind_invoice_source_reading()
+-- Existing baseline synchronization:
+--   AFTER INSERT public.invoices -> private.mizan_sync_meter_after_invoice()
+-- Existing uniqueness:
+--   invoices_source_reading_uidx on invoices(source_reading_id) WHERE source_reading_id IS NOT NULL.
+--
+-- Required final transaction:
+--   BEGIN (RPC transaction)
+--     lock and validate the recorded reading, meter and customer
+--     verify final acceptance actor/state/epoch and tenant timezone
+--     create immutable acceptance record
+--     call private.mizan_issue_invoice_for_reading(reading_id, period_start, period_end)
+--       -> invoice BEFORE INSERT binds exact source reading
+--       -> invoice AFTER INSERT advances meters.last_reading + last_reading_date
+--       -> invoice helper writes invoice calculation snapshot and audit
+--     write acceptance audit/link invoice id
+--   COMMIT
+--
+-- Do not:
+-- - call invoice helper from capture RPC;
+-- - directly update meters.last_reading in capture or acceptance RPC;
+-- - add a second invoice path or duplicate tariff/household calculation;
+-- - remove source_reading_id binding or unique index;
+-- - downgrade recorded status to approved without a defined owner-approved transition.
+--
+-- Important source concern:
+-- The helper currently has no explicit auth/permission check in its own body. Before calling it
+-- from a new public acceptance RPC, verify EXECUTE ACL and all call paths. If its private ACL
+-- is not restricted to trusted routines, harden it with a narrowly scoped internal contract;
+-- do not expose it to authenticated clients.
+--
+-- Failure/rollback contract:
+-- Any invoice calculation, FK, trigger, unique-index, audit, or acceptance failure aborts the
+-- entire RPC transaction. There must be no committed acceptance without invoice, no invoice
+-- without acceptance, and no meter advancement without invoice insertion.
+--
+-- Idempotency:
+-- Replay of the same acceptance identity for the same reading returns the same committed invoice.
+-- A conflicting payload or a different acceptance identity for an already accepted reading fails
+-- with an explicit conflict. Keep source_reading_id unique as the final database invariant.
