@@ -7,7 +7,7 @@ const STORE_BLOBS = 'blobs';
 
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
+    const request = indexedDB.open(DB_NAME, 1);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
@@ -156,7 +156,7 @@ async function seedLegacyUnownedReading(): Promise<void> {
 
 async function readAllPendingReadings(): Promise<Array<{clientId:string;ownerUserId?:string;status:string}>> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("mizan-offline", 2);
+    const request = indexedDB.open("mizan-offline", 1);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
