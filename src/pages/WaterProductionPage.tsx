@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Clock3, Droplets, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -60,7 +60,7 @@ export function WaterProductionPage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  activeProjectId.current = currentProject?.id;
+  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
   const lastLoadedProjectId = useRef(currentProject?.id);
   const load = async () => {
     const pid=currentProject?.id;
