@@ -46,16 +46,19 @@ export function BillingPage() {
   const [error,setError]=useState<string|null>(null);
   const [formError,setFormError]=useState<string|null>(null);
   const loadGeneration = useRef(0);
+  const activeProjectId = useRef(currentProject?.id);
+  activeProjectId.current = currentProject?.id;
 
   const fetchData=useCallback(async()=>{
     const project = currentProject;
+    const projectId = project?.id;
+    if (activeProjectId.current !== projectId) return;
     const requestId = ++loadGeneration.current;
-    const isCurrent = () => requestId === loadGeneration.current;
+    const isCurrent = () => requestId === loadGeneration.current && activeProjectId.current === projectId;
     if(!project){
       setInvoices([]);setPayments([]);setTariffs([]);setTiers({});setTenantName('');
       setLoading(false);setError(null);return;
     }
-    const projectId = project.id;
     setLoading(true);setError(null);
     try{
       const [inv,pay,tar,tenant] = await Promise.all([
