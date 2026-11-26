@@ -45,11 +45,6 @@ export async function idbGetAll<T>(store:string):Promise<T[]>{return (await tx<T
 export async function idbPut(store:string,value:unknown,key?:IDBValidKey):Promise<void>{await tx(store,"readwrite",s=>key===undefined?s.put(value as never):s.put(value as never,key));}
 export async function idbDelete(store:string,key:IDBValidKey):Promise<void>{try{await tx(store,"readwrite",s=>s.delete(key));}catch{ /* حذف التنظيف best-effort */ }}
 
-/**
- * يحفظ القراءة والصورة الأصلية في معاملة واحدة حتى لا يبقى طابور بلا صورة
- * أو صورة بلا قراءة إذا انقطعت الكتابة في منتصف العملية.
- */
-/** Read only rows explicitly owned by the authenticated user. Legacy rows without ownerUserId remain untouched and invisible here. */
 /** Return only rows explicitly owned by this authenticated user. Legacy and foreign rows remain stored but are not returned. */
 export async function idbGetAllOwnedQueue<T extends {ownerUserId?:string}>(ownerUserId:string):Promise<T[]>{
   const rows=await idbGetAll<T>(STORE_QUEUE);
