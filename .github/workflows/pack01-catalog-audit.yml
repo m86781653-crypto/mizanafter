@@ -1,0 +1,224 @@
+name: PACK-01 Isolated Catalog Audit
+
+# Manual dispatch only. This workflow must run only from the temporary test branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pack01-catalog-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  local-catalog-audit:
+    if: github.ref == 'refs/heads/test/pack-01-catalog-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      SUPABASE_TELEMETRY_DISABLED: '1'
+      AUDIT_DIR: .local-audit-logs
+
+    steps:
+      - name: Checkout temporary test branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Supabase CLI 2.54.1
+        uses: supabase/setup-cli@v2
+        with:
+          version: 2.54.1
+
+      - name: Install local SQL and search clients
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client ripgrep
+          mkdir -p "$AUDIT_DIR"
+
+      - name: Verify branch, commit and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = "test/pack-01-catalog-audit"
+          test "$(supabase --version)" = "2.54.1"
+          docker info >/dev/null
+          {
+            echo "branch=$(git branch --show-current)"
+            echo "head=$(git rev-parse HEAD)"
+            echo "base_expected=6b6bda57463e4d4d1bb3c2fa2514ca9858355b24"
+            echo "supabase_cli=$(supabase --version)"
+            echo "docker=$(docker --version)"
+            echo "psql=$(psql --version)"
+            echo "rg=$(rg --version | head -n 1)"
+          } > "$AUDIT_DIR/pack01-environment.txt"
+
+      - name: Start isolated local Supabase
+        id: local_start
+        shell: bash
+        run: |
+          set -euo pipefail
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig' \
+              -e 's/((anon|service_role)[[:space:]_-]*key[[:space:]]*:[[:space:]]*).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          supabase start 2>&1 | redact | tee "$AUDIT_DIR/pack01-supabase-start.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "supabase_start_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
+
+      - name: Reset local database and apply migration chain
+        id: local_reset
+        if: steps.local_start.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          supabase db reset --local 2>&1 | redact | tee "$AUDIT_DIR/pack01-db-reset.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "db_reset_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
+
+      - name: Run read-only local catalog ACL and trigger audit
+        id: catalog_audit
+        if: steps.local_reset.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Capture status output in memory only; never print or artifact connection URLs/keys.
+          status_env="$(supabase status -o env)"
+          DB_URL="$(printf '%s\n' "$status_env" | sed -nE 's/^DB_URL="?([^"]+)"?$/\1/p' | head -n 1)"
+          unset status_env
+          if [[ -z "$DB_URL" ]]; then
+            echo "Local DB_URL missing from supabase status." > "$AUDIT_DIR/pack01-catalog-audit.log"
+            exit 1
+          fi
+          case "$DB_URL" in
+            *127.0.0.1*|*localhost*) ;;
+            *)
+              echo "Refusing non-loopback database URL." > "$AUDIT_DIR/pack01-catalog-audit.log"
+              exit 2
+              ;;
+          esac
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 \
+            -f docs/engineering/pack-01-drafts/tests/pack01-local-catalog-audit.sql \
+            2>&1 | redact | tee "$AUDIT_DIR/pack01-catalog-audit.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          unset DB_URL
+          echo "catalog_audit_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$rc"
+
+      - name: Run repository consumer search
+        id: consumer_scan
+        if: steps.local_reset.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY)=).*/\1[REDACTED]/Ig'
+          }
+          set +e
+          rg -n --hidden \
+            --glob '!node_modules/**' \
+            --glob '!.git/**' \
+            --glob '!**/.env*' \
+            --glob '!supabase/.temp/**' \
+            'mizan_issue_invoice_for_reading|mrx_capture_meter_reading|mrx_review_meter_reading|resolveConflictMRXCapture|last_reading(_date)?|source_reading_id' \
+            src supabase docs 2>&1 | redact > "$AUDIT_DIR/pack01-consumer-rg.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "consumer_scan_exit_code=$rc" >> "$AUDIT_DIR/pack01-environment.txt"
+          # rg exit 1 means no matches; this target inventory is expected to match.
+          exit "$rc"
+
+      - name: Run explicitly allowlisted non-FTR pgTAP contracts
+        id: pgtap
+        if: steps.local_reset.outcome == 'success'
+        shell: bash
+        run: |
+          set -uo pipefail
+          tests=(
+            supabase/tests/013_authorization_surface_contract.test.sql
+            supabase/tests/014_update_write_boundary_contract.test.sql
+            supabase/tests/015_privilege_minimization_contract.test.sql
+            supabase/tests/022_authenticated_rls_helper_privilege_contract.test.sql
+            supabase/tests/023_root_security_write_boundaries.test.sql
+            supabase/tests/030_no_service_role_application_contract.test.sql
+            supabase/tests/035_mizan_security_definer_contract.test.sql
+            supabase/tests/041_invoker_report_schema_usage_contract.test.sql
+            supabase/tests/042_permission_resolution_contract.test.sql
+            supabase/tests/043_profile_update_policy_recursion.test.sql
+            supabase/tests/061_private_trigger_routine_acl_contract.test.sql
+            supabase/tests/065_api_role_maintain_acl_contract.test.sql
+            supabase/tests/065_reference_admin_rls_helper_contract.test.sql
+          )
+          failed=0
+          : > "$AUDIT_DIR/pgTAP-summary.txt"
+          redact() {
+            sed -E \
+              -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+              -e 's#(postgres(ql)?://[^:/@[:space:]]+:)[^@/[:space:]]+@#\1[REDACTED]@#g' \
+              -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig'
+          }
+          for test_file in "${tests[@]}"; do
+            test_name="$(basename "$test_file" .test.sql)"
+            log_file="$AUDIT_DIR/pgTAP-$test_name.log"
+            if [[ ! -f "$test_file" ]]; then
+              echo "$test_file | NOT FOUND" | tee -a "$AUDIT_DIR/pgTAP-summary.txt"
+              failed=1
+              continue
+            fi
+            set +e
+            supabase test db --local "$test_file" 2>&1 | redact | tee "$log_file"
+            rc=${PIPESTATUS[0]}
+            set -e
+            echo "$test_file | exit_code=$rc" | tee -a "$AUDIT_DIR/pgTAP-summary.txt"
+            if [[ "$rc" -ne 0 ]]; then failed=1; fi
+          done
+          echo "pgtap_failed=$failed" >> "$AUDIT_DIR/pack01-environment.txt"
+          exit "$failed"
+
+      - name: Stop local Supabase
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          supabase stop --no-backup 2>&1 | sed -E \
+            -e 's/(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/[REDACTED_JWT]/g' \
+            -e 's/((SUPABASE_ACCESS_TOKEN|SUPABASE_SERVICE_ROLE_KEY|SERVICE_ROLE_KEY|ANON_KEY|DB_URL)=).*/\1[REDACTED]/Ig' \
+            > "$AUDIT_DIR/pack01-supabase-stop.log"
+          exit 0
+
+      - name: Upload sanitized audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pack01-catalog-audit-${{ github.run_id }}
+          path: .local-audit-logs/
+          if-no-files-found: warn
+          retention-days: 14
