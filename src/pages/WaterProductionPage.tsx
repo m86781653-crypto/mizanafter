@@ -58,10 +58,13 @@ export function WaterProductionPage() {
   const selectedWell = selectedMeter ? wells.find((w) => w.id === selectedMeter.well_id) : null;
 
   const loadGeneration = useRef(0);
+  const activeProjectId = useRef(currentProject?.id);
+  activeProjectId.current = currentProject?.id;
   const load = async () => {
     const pid=currentProject?.id;
+    if(activeProjectId.current!==pid)return;
     const requestId=++loadGeneration.current;
-    const isCurrent=()=>requestId===loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current&&activeProjectId.current===pid;
     if(!pid){
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');setError(null);return;
     }
