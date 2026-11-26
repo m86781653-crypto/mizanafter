@@ -127,7 +127,7 @@ function createMRXCapture(id: string): Omit<MRXCapture, 'owner_user_id'> {
 }
 
 function encodeJwtPart(value: Record<string, unknown>): string {
-  return btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 async function setTestUser(userId: string): Promise<void> {
