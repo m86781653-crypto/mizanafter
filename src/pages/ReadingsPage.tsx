@@ -30,7 +30,7 @@ function normalizeSearch(value: string) {
 
 export function ReadingsPage() {
   const { currentProject } = useProject();
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const [meters, setMeters] = useState<MeterWithCustomer[]>([]);
   const [readings, setReadings] = useState<MeterReading[]>([]);
   const [tenantName, setTenantName] = useState('');
@@ -62,7 +62,7 @@ export function ReadingsPage() {
     } catch {
       setQueueReadError('تعذر قراءة طابور المزامنة المحلي. لم يتم اعتبار الطابور فارغاً؛ تحقق من التخزين المحلي قبل متابعة العمل.');
     }
-  }, [currentProject?.id]);
+  }, [currentProject?.id, user?.id]);
 
   const retryQueue = useCallback(async () => {
     setQueueRefreshing(true);
@@ -80,7 +80,7 @@ export function ReadingsPage() {
 
   useEffect(() => {
     return startMeterReadingSync();
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     void refreshQueue();
