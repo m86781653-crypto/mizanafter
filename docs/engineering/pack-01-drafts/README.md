@@ -17,7 +17,8 @@
 - `M05-correction-and-settlement.sql` — append-only correction/settlement.
 - `tests/pack01-authorization-and-atomicity.test.sql` — pgTAP authoring checklist, not executable yet.
 - `tests/pack01-regression-contracts.test.sql` — regression checklist, not executable yet.
-- `LOCAL-VERIFICATION-RUNBOOK.md` — isolated local environment checks, read-only catalog SQL, source inventory and pgTAP execution/log capture.
+- `LOCAL-VERIFICATION-RUNBOOK.md` — isolated local environment checks, source inventory and pgTAP execution/log capture.
+- `tests/pack01-local-catalog-audit.sql` — ready-to-run, read-only PostgreSQL catalog/ACL/trigger audit for the local database; not pgTAP and not CI-wired.
 
 ## Owner-approved review/acceptance resolution (2026-11-26)
 - Retain exactly the four canonical operational roles; do not add a fifth role or use `operations_officer`.
