@@ -58,14 +58,15 @@ export function MaintenancePage() {
   const [executionForm,setExecutionForm] = useState<Record<string,string>>({});
 
   const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
   activeProjectId.current = currentProject?.id;
 
   const load = useCallback(async()=>{
     const pid=currentProject?.id;
-    if(activeProjectId.current!==pid)return;
+    if(!mountedRef.current||activeProjectId.current!==pid)return;
     const requestId=++loadGeneration.current;
-    const isCurrent=()=>requestId===loadGeneration.current&&activeProjectId.current===pid;
+    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
     if(!pid){
       setFaults([]);setInterruptions([]);setWorkOrders([]);setAssets([]);setWells([]);setPumps([]);setProductionMeters([]);
       setLoading(false);setError(null);return;
@@ -98,8 +99,9 @@ export function MaintenancePage() {
   },[currentProject?.id]);
 
   useEffect(()=>{
+    mountedRef.current=true;
     void load();
-    return ()=>{loadGeneration.current+=1;};
+    return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
   },[load]);
 
   const openFaults=useMemo(()=>faults.filter(x=>!['resolved','closed'].includes(x.status)),[faults]);
