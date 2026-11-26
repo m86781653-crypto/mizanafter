@@ -95,11 +95,13 @@ function validImage(blob: Blob) {
 
 export async function addPendingReading(
   input: Omit<PendingReading, "clientId" | "ownerUserId" | "status" | "attempts" | "createdAt" | "hasPhoto">,
-  photo: Blob | null
+  photo: Blob | null,
+  expectedOwnerUserId?: string
 ) {
   if (!input.projectId || !input.meterId || !input.customerId) throw new Error("بيانات العداد أو المشروع غير مكتملة");
   if (photo) validImage(photo);
   const ownerUserId = await currentSessionUserId();
+  if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
   await requestPersistentStorage();
   await assertCurrentSessionOwner(ownerUserId);
   const businessDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Aden" }).format(new Date(input.readingDate));
