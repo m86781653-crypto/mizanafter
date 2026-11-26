@@ -60,7 +60,25 @@ export function WaterProductionPage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    lastLoadedProjectId.current = projectId;
+    loadGeneration.current += 1;
+    setMeters([]);
+    setPumps([]);
+    setWells([]);
+    setCycles([]);
+    setActiveCycle(null);
+    setSelectedMeterId('');
+    setPhoto(null);
+    setReading('');
+    setDetectedSerial(null);
+    setOcrConfidence(null);
+    setPhase('start');
+    setError(null);
+  }, [currentProject?.id]);
   const lastLoadedProjectId = useRef(currentProject?.id);
   const load = async () => {
     const pid=currentProject?.id;

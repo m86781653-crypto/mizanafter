@@ -48,7 +48,19 @@ export function BillingPage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    loadGeneration.current += 1;
+    setInvoices([]);
+    setPayments([]);
+    setTariffs([]);
+    setTiers({});
+    setTenantName('');
+    setLoading(Boolean(projectId));
+    setError(null);
+  }, [currentProject?.id]);
 
   const fetchData=useCallback(async()=>{
     const project = currentProject;

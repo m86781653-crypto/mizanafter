@@ -60,7 +60,21 @@ export function MaintenancePage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    loadGeneration.current += 1;
+    setFaults([]);
+    setInterruptions([]);
+    setWorkOrders([]);
+    setAssets([]);
+    setWells([]);
+    setPumps([]);
+    setProductionMeters([]);
+    setLoading(Boolean(projectId));
+    setError(null);
+  }, [currentProject?.id]);
 
   const load = useCallback(async()=>{
     const pid=currentProject?.id;
