@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Activity, Wrench, Boxes, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -57,34 +57,47 @@ export function MaintenancePage() {
   const [executionOrder,setExecutionOrder] = useState<WorkOrder|null>(null);
   const [executionForm,setExecutionForm] = useState<Record<string,string>>({});
 
-  const load = useCallback(async()=>{
-    if(!currentProject){setLoading(false);return;}
-    setLoading(true);setError(null);
-    const pid=currentProject.id;
-    const [f,i,w,a,wl,p,pm] = await Promise.all([
-      supabase.from('faults').select('*').eq('project_id',pid).order('reported_at',{ascending:false}),
-      supabase.from('service_interruptions').select('*').eq('project_id',pid).order('started_at',{ascending:false}),
-      supabase.from('maintenance_work_orders').select('*, faults!fk_work_orders_project_fault(fault_number,severity,description)').eq('project_id',pid).order('created_at',{ascending:false}),
-      supabase.from('assets').select('*').eq('project_id',pid).order('asset_code'),
-      supabase.from('wells').select('*').eq('project_id',pid).order('code'),
-      supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
-      supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
-    ]);
-    const firstError=[f,i,w,a,wl,p,pm].find(x=>x.error);
-    if(firstError?.error){setError(firstError.error.message);}
-    else{
-      setFaults((f.data||[]) as Fault[]);
-      setInterruptions((i.data||[]) as Interruption[]);
-      setWorkOrders((w.data||[]) as WorkOrder[]);
-      setAssets((a.data||[]) as Asset[]);
-      setWells((wl.data||[]) as Well[]);
-      setPumps((p.data||[]) as Pump[]);
-      setProductionMeters(pm.data||[]);
-    }
-    setLoading(false);
-  },[currentProject]);
+  const loadGeneration = useRef(0);
 
-  useEffect(()=>{load();},[load]);
+  const load = useCallback(async()=>{
+    const pid=currentProject?.id;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>requestId===loadGeneration.current;
+    if(!pid){
+      setFaults([]);setInterruptions([]);setWorkOrders([]);setAssets([]);setWells([]);setPumps([]);setProductionMeters([]);
+      setLoading(false);setError(null);return;
+    }
+    setLoading(true);setError(null);
+    try {
+      const [f,i,w,a,wl,p,pm] = await Promise.all([
+        supabase.from('faults').select('*').eq('project_id',pid).order('reported_at',{ascending:false}),
+        supabase.from('service_interruptions').select('*').eq('project_id',pid).order('started_at',{ascending:false}),
+        supabase.from('maintenance_work_orders').select('*, faults!fk_work_orders_project_fault(fault_number,severity,description)').eq('project_id',pid).order('created_at',{ascending:false}),
+        supabase.from('assets').select('*').eq('project_id',pid).order('asset_code'),
+        supabase.from('wells').select('*').eq('project_id',pid).order('code'),
+        supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
+        supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
+      ]);
+      if(!isCurrent())return;
+      const firstError=[f,i,w,a,wl,p,pm].find(x=>x.error);
+      if(firstError?.error){setError(firstError.error.message);}
+      else{
+        setFaults((f.data||[]) as Fault[]);
+        setInterruptions((i.data||[]) as Interruption[]);
+        setWorkOrders((w.data||[]) as WorkOrder[]);
+        setAssets((a.data||[]) as Asset[]);
+        setWells((wl.data||[]) as Well[]);
+        setPumps((p.data||[]) as Pump[]);
+        setProductionMeters(pm.data||[]);
+      }
+    } catch(e) { if(isCurrent())setError(e instanceof Error?e.message:'تعذر تحميل بيانات الصيانة'); }
+    finally { if(isCurrent())setLoading(false); }
+  },[currentProject?.id]);
+
+  useEffect(()=>{
+    void load();
+    return ()=>{loadGeneration.current+=1;};
+  },[load]);
 
   const openFaults=useMemo(()=>faults.filter(x=>!['resolved','closed'].includes(x.status)),[faults]);
   const openOutages=useMemo(()=>interruptions.filter(x=>!['restored','closed'].includes(x.status)),[interruptions]);
