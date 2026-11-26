@@ -61,13 +61,21 @@ export function WaterProductionPage() {
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
   activeProjectId.current = currentProject?.id;
+  const lastLoadedProjectId = useRef(currentProject?.id);
   const load = async () => {
     const pid=currentProject?.id;
     if(!mountedRef.current||activeProjectId.current!==pid)return;
     const requestId=++loadGeneration.current;
     const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
     if(!pid){
-      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');setError(null);return;
+      lastLoadedProjectId.current=null;
+      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);return;
+    }
+    if(lastLoadedProjectId.current!==pid){
+      lastLoadedProjectId.current=pid;
+      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
     }
     setError(null);
     try {
