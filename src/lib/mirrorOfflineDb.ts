@@ -3,8 +3,7 @@
  * الطابور والصور بيانات حرجة: فشل الكتابة إليها يُعاد للمتصل ولا يُخفى.
  */
 const DB_NAME = "mizan-offline";
-const DB_VERSION = 2;
-const OWNER_INDEX = "ownerUserId";
+const DB_VERSION = 1;
 export const STORE_QUEUE = "queue";
 export const STORE_BLOBS = "blobs";
 export const STORE_CACHE = "cache";
@@ -15,7 +14,7 @@ function openDb(): Promise<IDBDatabase> {
   if (!idbAvailable()) return Promise.reject(new Error("IndexedDB غير متاح"));
   if (!dbPromise) dbPromise = new Promise((resolve,reject)=>{
     const req=indexedDB.open(DB_NAME,DB_VERSION);
-    req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(STORE_QUEUE))db.createObjectStore(STORE_QUEUE,{keyPath:"clientId"});if(!db.objectStoreNames.contains(STORE_BLOBS))db.createObjectStore(STORE_BLOBS);if(!db.objectStoreNames.contains(STORE_CACHE))db.createObjectStore(STORE_CACHE);const queue=req.transaction?.objectStore(STORE_QUEUE);if(queue&&!queue.indexNames.contains(OWNER_INDEX))queue.createIndex(OWNER_INDEX,OWNER_INDEX,{unique:false});};
+    req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(STORE_QUEUE))db.createObjectStore(STORE_QUEUE,{keyPath:"clientId"});if(!db.objectStoreNames.contains(STORE_BLOBS))db.createObjectStore(STORE_BLOBS);if(!db.objectStoreNames.contains(STORE_CACHE))db.createObjectStore(STORE_CACHE);};
     req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();dbPromise=null;};resolve(db);};
     req.onblocked=()=>{dbPromise=null;reject(new Error("MIZAN_OFFLINE_DB_UPGRADE_BLOCKED"));};
     req.onerror=()=>{dbPromise=null;reject(req.error??new Error("تعذّر فتح قاعدة البيانات المحلية"));};
@@ -63,18 +62,10 @@ export async function idbPutQueueWithPhoto<T extends {clientId:string}>(queueVal
 
 
 /** Read only rows explicitly owned by the authenticated user. Legacy rows without ownerUserId remain untouched and invisible here. */
-export async function idbGetAllOwnedQueue<T>(ownerUserId:string):Promise<T[]>{
-  return openDb().then(db=>new Promise<T[]>((resolve,reject)=>{
-    const transaction=db.transaction(STORE_QUEUE,"readonly");
-    const request=transaction.objectStore(STORE_QUEUE).index(OWNER_INDEX).getAll(IDBKeyRange.only(ownerUserId));
-    let result:T[]=[];
-    let requestSucceeded=false;
-    request.onsuccess=()=>{result=(request.result??[]) as T[];requestSucceeded=true;};
-    request.onerror=()=>reject(request.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
-    transaction.oncomplete=()=>requestSucceeded?resolve(result):reject(new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
-    transaction.onerror=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
-    transaction.onabort=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_READ_ABORTED"));
-  }));
+/** Return only rows explicitly owned by this authenticated user. Legacy and foreign rows remain stored but are not returned. */
+export async function idbGetAllOwnedQueue<T extends {ownerUserId?:string}>(ownerUserId:string):Promise<T[]>{
+  const rows=await idbGetAll<T>(STORE_QUEUE);
+  return rows.filter(row=>row.ownerUserId===ownerUserId);
 }
 
 /** Add-only queue persistence prevents an existing key (including another user's key) from being overwritten. */
