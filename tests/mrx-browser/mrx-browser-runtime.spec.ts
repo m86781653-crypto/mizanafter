@@ -455,6 +455,7 @@ test("PendingReading queue isolates users and preserves legacy rows without assi
       setTestUser: (id: string) => Promise<void>;
       seedLegacyUnownedReading: () => Promise<void>;
       queueCapture: () => Promise<string>;
+      queueCaptureForExpectedOwner: (expectedOwnerUserId: string) => Promise<{ rejected: boolean; message: string }>;
       list: () => Promise<Array<{ clientId: string; ownerUserId?: string; status: string }>>;
       readAllPendingReadings: () => Promise<Array<{ clientId: string; ownerUserId?: string; status: string }>>;
       sync: (force: boolean) => Promise<{ synced: number; failed: number }>;
@@ -466,6 +467,7 @@ test("PendingReading queue isolates users and preserves legacy rows without assi
     const userAItems = await api.list();
 
     await api.setTestUser("user-b");
+    const staleOwnerAttempt = await api.queueCaptureForExpectedOwner("user-a");
     const userBId = await api.queueCapture();
     const userBItems = await api.list();
     const userBSync = await api.sync(true);
@@ -475,6 +477,7 @@ test("PendingReading queue isolates users and preserves legacy rows without assi
     return {
       userAId,
       userBId,
+      staleOwnerAttempt,
       userAIds: userAItems.map((item) => item.clientId),
       userBIds: userBItems.map((item) => item.clientId),
       userBAfterSync: userBAfterSync.map((item) => ({ id: item.clientId, status: item.status })),
@@ -484,6 +487,7 @@ test("PendingReading queue isolates users and preserves legacy rows without assi
   });
 
   expect(result.userAIds).toEqual([result.userAId]);
+  expect(result.staleOwnerAttempt).toEqual({ rejected: true, message: "MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH" });
   expect(result.userBIds).toEqual([result.userBId]);
   expect(result.userBSync).toEqual({ synced: 1, failed: 0 });
   expect(result.userBAfterSync).toEqual([{ id: result.userBId, status: "synced" }]);
