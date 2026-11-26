@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, CheckCircle, FileText, Loader2, Plus, Receipt, Search, TrendingUp, Wallet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -48,7 +48,7 @@ export function BillingPage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  activeProjectId.current = currentProject?.id;
+  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
 
   const fetchData=useCallback(async()=>{
     const project = currentProject;
