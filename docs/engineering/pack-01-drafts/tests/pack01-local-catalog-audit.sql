@@ -67,8 +67,11 @@ SELECT
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid = p.pronamespace
 JOIN pg_language l ON l.oid = p.prolang
-WHERE pg_get_functiondef(p.oid) ILIKE '%mizan_issue_invoice_for_reading%'
-   OR (n.nspname = 'private' AND p.proname = 'mizan_issue_invoice_for_reading')
+WHERE p.prokind IN ('f','p')
+  AND (
+    pg_get_functiondef(p.oid) ILIKE '%mizan_issue_invoice_for_reading%'
+    OR (n.nspname = 'private' AND p.proname = 'mizan_issue_invoice_for_reading')
+  )
 ORDER BY p.oid;
 
 \echo '4.5 trigger inventory and exact definitions on MRX/billing tables'
