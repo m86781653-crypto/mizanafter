@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
@@ -28,7 +28,7 @@ export function CustomersPage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
-  activeProjectId.current = currentProject?.id;
+  useLayoutEffect(() => { activeProjectId.current = currentProject?.id; }, [currentProject?.id]);
 
   const fetchData = useCallback(async () => {
     const pid=currentProject?.id;
