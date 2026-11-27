@@ -27,6 +27,12 @@ export function InfrastructurePage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
   useLayoutEffect(() => {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
@@ -76,26 +82,29 @@ export function InfrastructurePage() {
 
   const handleSave = async () => {
     if (!currentProject) return;
+    const pid = currentProject.id;
+    const tabSnapshot = tab;
+    const formSnapshot = { ...form };
+    const isCurrent = beginWrite('handleSave', pid);
     setSaving(true);
     setFormError(null);
-    const pid = currentProject.id;
-    const table = tab === 'wells' ? 'wells' : tab === 'pumps' ? 'pumps' : 'tanks';
+    const table = tabSnapshot === 'wells' ? 'wells' : tabSnapshot === 'pumps' ? 'pumps' : 'tanks';
     const payload: Record<string, unknown> = { project_id: pid };
-    const fields = tab === 'wells'
+    const fields = tabSnapshot === 'wells'
       ? ['code', 'name_ar', 'depth_m', 'status', 'water_source', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m']
-      : tab === 'pumps'
+      : tabSnapshot === 'pumps'
       ? ['code', 'well_id', 'manufacturer', 'model', 'serial_number', 'power_kw', 'flow_rate_m3_h', 'head_m', 'status']
       : ['code', 'name_ar', 'capacity_m3', 'current_level_m3', 'material', 'elevation_m', 'status'];
 
     fields.forEach((f) => {
-      if (form[f] !== undefined && form[f] !== '') {
+      if (formSnapshot[f] !== undefined && formSnapshot[f] !== '') {
         const numericFields = ['depth_m', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m', 'power_kw', 'flow_rate_m3_h', 'head_m', 'capacity_m3', 'current_level_m3', 'elevation_m'];
-        if (numericFields.includes(f)) payload[f] = parseFloat(form[f]);
-        else payload[f] = form[f];
+        if (numericFields.includes(f)) payload[f] = parseFloat(formSnapshot[f]);
+        else payload[f] = formSnapshot[f];
       }
     });
 
-    if (tab === 'wells') payload.pump_installed = form.pump_installed === 'true';
+    if (tabSnapshot === 'wells') payload.pump_installed = form.pump_installed === 'true';
     if (!payload.code) { setSaving(false); setFormError('الرمز مطلوب'); return; }
 
     try {
@@ -103,14 +112,14 @@ export function InfrastructurePage() {
       if (insertError) throw insertError;
       if (data) {
         setShowForm(false);
-        if (tab === 'wells') setWells([...wells, data as Well]);
-        if (tab === 'pumps') setPumps([...pumps, data as Pump]);
+        if (tabSnapshot === 'wells') setWells([...wells, data as Well]);
+        if (tabSnapshot === 'pumps') setPumps([...pumps, data as Pump]);
         if (tab === 'tanks') setTanks([...tanks, data as Tank]);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'تعذر حفظ البيانات');
+      if (isCurrent()) setFormError(err instanceof Error ? err.message : 'تعذر حفظ البيانات');
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
