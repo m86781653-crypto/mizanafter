@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { classifyVerificationError, verificationFailureMessage } from "./meter-reading-lifecycle";
+import "./water-production-reconcile.test";
 
 async function readPageSource() {
   return Bun.file(new URL("../pages/ReadingsPage.tsx", import.meta.url)).text();
