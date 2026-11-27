@@ -4,7 +4,7 @@ import { idbAddQueue, idbAddQueueWithPhoto, idbDeleteQueuePhotoIfOwned, idbGetAl
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-type UserBoundClient = ReturnType<typeof createClient>;
+type UserBoundClient = ReturnType<typeof createClient<any, "public">>;
 
 export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "conflict";
 
@@ -72,7 +72,7 @@ async function createUserBoundClient(ownerUserId: string): Promise<UserBoundClie
   if (!session?.access_token || session.user.id !== ownerUserId) {
     throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
   }
-  const client = createClient(supabaseUrl, supabaseAnonKey, {
+  const client = createClient<any, "public">(supabaseUrl, supabaseAnonKey, {
     accessToken: async () => session.access_token,
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
