@@ -60,6 +60,12 @@ export function WaterProductionPage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
   useLayoutEffect(() => {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
@@ -150,6 +156,11 @@ export function WaterProductionPage() {
   };
 
   const capture = async (file: File, previewUrl: string) => {
+    const projectId = currentProject?.id;
+    const meterSnapshot = selectedMeter ? { ...selectedMeter } : null;
+    const phaseSnapshot = phase;
+    const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
+    const isCurrent = beginWrite('captureProductionPhoto', projectId);
     setPhoto({ file, previewUrl });
     setReading('');
     setDetectedSerial(null);
@@ -159,28 +170,29 @@ export function WaterProductionPage() {
     try {
       const { recognizeMeterImage } = await import('@/lib/meter-ocr');
       const result = await recognizeMeterImage(file, {
-        knownMeterNumber: selectedMeter?.serial_number || selectedMeter?.meter_number,
-        previousReading: phase === 'stop' && activeCycle ? undefined : selectedMeter?.initial_reading,
+        knownMeterNumber: meterSnapshot?.serial_number || meterSnapshot?.meter_number,
+        previousReading: phaseSnapshot === 'stop' && cycleSnapshot ? undefined : meterSnapshot?.initial_reading,
       });
       if (result.readingValue == null || result.readingAmbiguous) {
         throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
       }
-      setReading(String(result.readingValue));
-      setDetectedSerial(result.detectedMeterSerialNumber || selectedMeter?.serial_number || null);
-      setOcrConfidence(result.readingConfidence);
+      if (isCurrent()) {
+        setReading(String(result.readingValue));
+        setDetectedSerial(result.detectedMeterSerialNumber || meterSnapshot?.serial_number || null);
+        setOcrConfidence(result.readingConfidence);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر تحليل صورة عداد الإنتاج.');
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر تحليل صورة عداد الإنتاج.');
     } finally {
-      setOcrProcessing(false);
+      if (isCurrent()) setOcrProcessing(false);
     }
   };
 
-  const uploadEvidence = async () => {
-    if (!currentProject || !selectedMeter || !photo) throw new Error('صورة العداد مطلوبة.');
+  const uploadEvidence = async (projectId: string, meterId: string, file: File) => {
     const id = crypto.randomUUID();
     const extension = photo.file.type.includes('png') ? 'png' : photo.file.type.includes('webp') ? 'webp' : 'jpg';
-    const path = `${currentProject.id}/production/${selectedMeter.id}/${id}.${extension}`;
-    const result = await supabase.storage.from('meter-readings').upload(path, photo.file, {
+    const path = `${projectId}/production/${meterId}/${id}.${extension}`;
+    const result = await supabase.storage.from('meter-readings').upload(path, file, {
       contentType: photo.file.type || 'image/jpeg',
       upsert: false,
     });
@@ -190,20 +202,30 @@ export function WaterProductionPage() {
 
   const submit = async () => {
     if (!currentProject || !selectedMeter) return;
-    const value = Number(reading);
+    const projectId = currentProject.id;
+    const meterSnapshot = { ...selectedMeter };
+    const photoSnapshot = photo;
+    const phaseSnapshot = phase;
+    const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
+    const readingSnapshot = reading;
+    const serialSnapshot = detectedSerial;
+    const confidenceSnapshot = ocrConfidence;
+    const isCurrent = beginWrite('submitProductionReading', projectId);
+    const value = Number(readingSnapshot);
     if (!Number.isFinite(value) || value < 0) {
       setError('قراءة عداد الإنتاج غير صحيحة.');
       return;
     }
-    if (!photo) {
+    if (!photoSnapshot) {
       setError('تصوير عداد الإنتاج مطلوب عند بداية التشغيل ونهايته.');
       return;
     }
     setSaving(true);
     setError(null);
     let imagePath: string | null = null;
+    let readingCommitted = false;
     try {
-      imagePath = await uploadEvidence();
+      imagePath = await uploadEvidence(projectId, meterSnapshot.id, photoSnapshot.file);
       const gps = await new Promise<{ lat: number | null; lng: number | null; accuracy: number | null }>((resolve) => {
         if (!navigator.geolocation) return resolve({ lat: null, lng: null, accuracy: null });
         navigator.geolocation.getCurrentPosition(
@@ -213,33 +235,34 @@ export function WaterProductionPage() {
         );
       });
       const { data: readingId, error: captureError } = await supabase.rpc('mizan_capture_water_production_reading', {
-        p_production_meter_id: selectedMeter.id,
+        p_production_meter_id: meterSnapshot.id,
         p_reading_value: value,
         p_captured_at: new Date().toISOString(),
-        p_capture_phase: phase,
+        p_capture_phase: phaseSnapshot,
         p_image_url: imagePath,
         p_gps_lat: gps.lat,
         p_gps_lng: gps.lng,
         p_gps_accuracy: gps.accuracy,
         p_notes: null,
-        p_detected_serial_number: detectedSerial,
-        p_ai_confidence: ocrConfidence,
+        p_detected_serial_number: serialSnapshot,
+        p_ai_confidence: confidenceSnapshot,
         p_ai_model: 'local-tesseract',
       });
       if (captureError) throw captureError;
+      readingCommitted = true;
 
-      if (phase === 'start') {
+      if (phaseSnapshot === 'start') {
         const { error: startError } = await supabase.rpc('mizan_start_pump_operation_cycle', {
-          p_production_meter_id: selectedMeter.id,
+          p_production_meter_id: meterSnapshot.id,
           p_reading_id: readingId,
           p_started_at: new Date().toISOString(),
           p_notes: null,
         });
         if (startError) throw startError;
       } else {
-        if (!activeCycle) throw new Error('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
+        if (!cycleSnapshot) throw new Error('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
         const { error: stopError } = await supabase.rpc('mizan_stop_pump_operation_cycle', {
-          p_cycle_id: activeCycle.id,
+          p_cycle_id: cycleSnapshot?.id,
           p_reading_id: readingId,
           p_stopped_at: new Date().toISOString(),
           p_notes: null,
@@ -247,22 +270,27 @@ export function WaterProductionPage() {
         if (stopError) throw stopError;
       }
 
-      setPhoto(null);
-      setReading('');
-      setDetectedSerial(null);
-      setOcrConfidence(null);
-      await load();
+      if (isCurrent()) {
+        setPhoto(null);
+        setReading('');
+        setDetectedSerial(null);
+        setOcrConfidence(null);
+        await load();
+      }
     } catch (e) {
-      if (imagePath) await supabase.storage.from('meter-readings').remove([imagePath]);
-      setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
+      if (imagePath && !readingCommitted) await supabase.storage.from('meter-readings').remove([imagePath]);
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
   const registerMeter = async () => {
     if (!currentProject) return;
-    if (!meterForm.well_id || !meterForm.pump_id || !meterForm.meter_number.trim() || !meterForm.serial_number.trim()) {
+    const projectId = currentProject.id;
+    const meterInput = { ...meterForm };
+    const isCurrent = beginWrite('registerProductionMeter', projectId);
+    if (!meterInput.well_id || !meterInput.pump_id || !meterInput.meter_number.trim() || !meterInput.serial_number.trim()) {
       setError('البئر والمضخة ورقم عداد الإنتاج والرقم التسلسلي الفعلي مطلوبة.');
       return;
     }
@@ -270,24 +298,26 @@ export function WaterProductionPage() {
     setError(null);
     try {
       const { data, error: rpcError } = await supabase.rpc('mizan_register_water_production_meter', {
-        p_project_id: currentProject.id,
-        p_well_id: meterForm.well_id,
-        p_pump_id: meterForm.pump_id,
-        p_meter_number: meterForm.meter_number.trim(),
-        p_serial_number: meterForm.serial_number.trim() || null,
-        p_initial_reading: Number(meterForm.initial_reading || 0),
+        p_project_id: projectId,
+        p_well_id: meterInput.well_id,
+        p_pump_id: meterInput.pump_id,
+        p_meter_number: meterInput.meter_number.trim(),
+        p_serial_number: meterInput.serial_number.trim() || null,
+        p_initial_reading: Number(meterInput.initial_reading || 0),
         p_installed_at: null,
         p_notes: null,
       });
       if (rpcError) throw rpcError;
-      setShowMeterForm(false);
-      setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
-      await load();
-      setSelectedMeterId(data);
+      if (isCurrent()) {
+        setShowMeterForm(false);
+        setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
+        await load();
+        setSelectedMeterId(data);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر تسجيل عداد الإنتاج.');
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر تسجيل عداد الإنتاج.');
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
