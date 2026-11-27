@@ -207,6 +207,6 @@ export async function recognizeMeterImage(image: Blob | File | string, options: 
       }
       if (error instanceof MeterReadingTimeoutError) throw error;
       throw error;
-  
+    }
   });
 }

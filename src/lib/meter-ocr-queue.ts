@@ -1,6 +1,6 @@
-import { withMeterReadingDeadline, type createMeterReadingDeadline } from "./meter-reading-deadline";
+import { withMeterReadingDeadline } from "./meter-reading-deadline";
 
-type Deadline = ReturnType<typeof createMeterReadingDeadline>;
+type Deadline = NonNullable<Parameters<typeof withMeterReadingDeadline>[1]>;
 
 /**
  * Serializes work against one OCR worker. If a waiter times out before its
