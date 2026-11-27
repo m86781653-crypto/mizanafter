@@ -62,7 +62,8 @@ export function normalizeSerial(v: string) {
     .trim()
     .toUpperCase()
     .replace(/[\u2010-\u2015\u2212]/g, "-")
-    .replace(/[^A-Z0-9]+/g, "");
+    .replace(/[^A-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 export function serialFoundInOcrText(rawText: string, knownSerial: string): boolean {

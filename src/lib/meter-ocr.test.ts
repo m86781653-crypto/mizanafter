@@ -11,6 +11,7 @@ describe("meter OCR identity normalization", () => {
     expect(normalizeSerial("ab 12-٣٤")).toBe("AB-12-34");
     expect(normalizeSerial("AB_12—34")).toBe("AB-12-34");
     expect(normalizeSerial("AB-12-35")).not.toBe(normalizeSerial("AB-12-34"));
+    expect(normalizeSerial("AB1234")).not.toBe(normalizeSerial("AB-12-34"));
   });
 
   test("does not turn partial serials into a match", () => {
