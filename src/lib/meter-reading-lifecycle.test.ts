@@ -34,6 +34,7 @@ const fakeSyncState: {
   queue: FakeQueueItem[];
   blobs: Map<string, Blob>;
   uploadedPaths: Set<string>;
+  uploadAttempts: string[];
   serverRows: Map<string, { id: string; client_capture_id: string }>;
   rpcCalls: string[];
   uploadResponseLost: boolean;
@@ -45,6 +46,7 @@ const fakeSyncState: {
   queue: [],
   blobs: new Map(),
   uploadedPaths: new Set(),
+  uploadAttempts: [],
   serverRows: new Map(),
   rpcCalls: [],
   uploadResponseLost: false,
@@ -55,30 +57,51 @@ const fakeSyncState: {
 };
 
 mock.module("./mirrorOfflineDb", () => ({
-  idbDelete: async (_store: string, key: string) => { fakeSyncState.blobs.delete(key); },
-  idbGet: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
-  idbGetStrict: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
-  idbGetAll: async (_store: string) => fakeSyncState.queue.map((item) => ({ ...item })),
-  idbPut: async (_store: string, item: FakeQueueItem) => {
-    const index = fakeSyncState.queue.findIndex((queued) => queued.clientId === item.clientId);
-    if (index < 0) fakeSyncState.queue.push({ ...item });
-    else fakeSyncState.queue[index] = { ...item };
-  },
-  idbPutQueueWithPhoto: async (item: FakeQueueItem, photo: Blob) => {
+  idbAddQueue: async (item: FakeQueueItem) => { fakeSyncState.queue.push({ ...item }); },
+  idbAddQueueWithPhoto: async (item: FakeQueueItem, photo: Blob) => {
     fakeSyncState.queue.push({ ...item });
     fakeSyncState.blobs.set(item.clientId, photo);
   },
+  idbDeleteQueuePhotoIfOwned: async (clientId: string, ownerUserId: string) => {
+    const item = fakeSyncState.queue.find((queued) => queued.clientId === clientId);
+    if (!item || item.ownerUserId !== ownerUserId) throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
+    fakeSyncState.blobs.delete(clientId);
+  },
+  idbGetAllOwnedQueue: async (ownerUserId: string) =>
+    fakeSyncState.queue.filter((item) => item.ownerUserId === ownerUserId).map((item) => ({ ...item })),
+  idbGetStrict: async (_store: string, key: string) => fakeSyncState.blobs.get(key) ?? null,
+  idbPutQueueIfOwned: async (item: FakeQueueItem, ownerUserId: string) => {
+    const index = fakeSyncState.queue.findIndex((queued) => queued.clientId === item.clientId);
+    if (index < 0 || fakeSyncState.queue[index]?.ownerUserId !== ownerUserId || item.ownerUserId !== ownerUserId) {
+      throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
+    }
+    fakeSyncState.queue[index] = { ...item };
+  },
   requestPersistentStorage: async () => true,
   STORE_BLOBS: "blobs",
-  STORE_QUEUE: "queue",
 }));
 
 mock.module("@/lib/supabase", () => ({
   supabase: {
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: "owner-1" }, access_token: "test-access-token" } },
+        error: null,
+      }),
+    },
+  },
+}));
+
+mock.module("@supabase/supabase-js", () => ({
+  createClient: () => ({
+    auth: { getUser: async () => ({ data: { user: { id: "owner-1" } }, error: null }) },
     storage: {
       from: () => ({
         upload: async (path: string) => {
-          if (fakeSyncState.uploadedPaths.has(path)) return { error: { message: "The resource already exists", statusCode: "409" } };
+          fakeSyncState.uploadAttempts.push(path);
+          if (fakeSyncState.uploadedPaths.has(path)) {
+            return { error: { message: "The resource already exists", statusCode: "409" } };
+          }
           fakeSyncState.uploadedPaths.add(path);
           if (fakeSyncState.loseUploadResponse && !fakeSyncState.uploadResponseLost) {
             fakeSyncState.uploadResponseLost = true;
@@ -102,7 +125,7 @@ mock.module("@/lib/supabase", () => ({
       }
       return { data: row, error: null };
     },
-  },
+  }),
 }));
 
 const syncModulePromise = import("./mirrorSync");
@@ -112,6 +135,7 @@ function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-reje
   const clientId = "stable-capture-id";
   fakeSyncState.queue = [{
     clientId,
+    ownerUserId: "owner-1",
     customerId: "customer-1",
     meterId: "meter-1",
     meterNumber: "M-1",
@@ -132,6 +156,7 @@ function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-reje
   }];
   fakeSyncState.blobs = new Map([[clientId, new Blob(["meter evidence"], { type: "image/jpeg" })]]);
   fakeSyncState.uploadedPaths = new Set();
+  fakeSyncState.uploadAttempts = [];
   fakeSyncState.serverRows = new Map();
   fakeSyncState.rpcCalls = [];
   fakeSyncState.uploadResponseLost = false;
@@ -196,6 +221,8 @@ describe("meter reading lifecycle contracts", () => {
     const second = await syncPendingReadings(true);
     expect(second.synced).toBe(1);
     expect(fakeSyncState.uploadedPaths.size).toBe(1);
+    expect(fakeSyncState.uploadAttempts).toHaveLength(2);
+    expect(fakeSyncState.uploadAttempts[0]).toBe(fakeSyncState.uploadAttempts[1]);
     expect(fakeSyncState.serverRows.size).toBe(1);
     expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
     expect(fakeSyncState.queue[0]?.status).toBe("synced");
@@ -225,9 +252,17 @@ describe("meter reading lifecycle contracts", () => {
     expect(source).toContain("بانتظار المزامنة");
   });
 
-  test("readings page releases the meter sync scheduler on unmount", async () => {
-    const source = await readPageSource();
-    expect(source).toContain("useEffect(() => {\n    return startMeterReadingSync();\n  }, []);");
+  test("readings page releases the meter sync scheduler on unmount and identity change", async () => {
+    const page = await readPageSource();
+    const effectStart = page.indexOf("useEffect(() => {\\n    return startMeterReadingSync();");
+    const effectEnd = page.indexOf("}, [user?.id]);", effectStart);
+    expect(effectStart).toBeGreaterThanOrEqual(0);
+    expect(effectEnd).toBeGreaterThan(effectStart);
+    const syncSource = await readSyncSource();
+    const scheduler = section(syncSource, "export function startMeterReadingSync()", "export function subscribeToMeterQueue");
+    expect(scheduler).toContain('window.removeEventListener("online", retryOnReconnect);');
+    expect(scheduler).toContain('window.removeEventListener("focus", retryWithBackoff);');
+    expect(scheduler).toContain("window.clearInterval(timer);");
   });
 
   test("network reconnection retries immediately while focus and interval retries respect backoff", async () => {
@@ -278,7 +313,10 @@ describe("meter reading lifecycle contracts", () => {
     expect(save).toContain("await addPendingReading({");
     expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
     expect(save).toContain("detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial");
-    expect(save).toContain("}, capturedPhoto.file)");
+    expect(save).toContain("}, capturedPhoto.file, user.id);");
+    const syncSource = await readSyncSource();
+    expect(syncSource).toContain("expectedOwnerUserId?: string");
+    expect(syncSource).toContain("if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId)");
   });
 
   test("OCR failure preserves the captured photo and offers a permission-gated manual fallback", async () => {
@@ -294,7 +332,10 @@ describe("meter reading lifecycle contracts", () => {
     expect(save).toContain("الإدخال اليدوي الاستثنائي يتطلب توثيق سبب الإدخال");
     expect(save).toContain("readingSource: manualEntry ? 'MANUAL' : 'OCR'");
     expect(save).toContain("notes: form.notes || null");
-    expect(save).toContain("}, capturedPhoto.file)");
+    expect(save).toContain("}, capturedPhoto.file, user.id);");
+    const syncSource = await readSyncSource();
+    expect(syncSource).toContain("expectedOwnerUserId?: string");
+    expect(syncSource).toContain("if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId)");
     expect(save).toContain("if (value < selectedMeter.last_reading)");
   });
 
@@ -317,7 +358,8 @@ describe("meter reading lifecycle contracts", () => {
     const source = await readSyncSource();
     const upload = section(source, "async function uploadEvidence", "async function syncOne");
     const syncOne = section(source, "async function syncOne", "export async function syncPendingReadings");
-    expect(upload).toContain("${item.clientId}");
+    expect(upload).toContain('item.projectId + "/" + item.meterId + "/" + item.clientId + "." + ext');
+    expect(upload).toContain("upload(path, blob");
     expect(upload).toContain('(error as { statusCode?: unknown }).statusCode === "409"');
     expect(syncOne).toContain("p_client_capture_id: item.clientId");
     expect(syncOne).toContain("p_image_url: imagePath");

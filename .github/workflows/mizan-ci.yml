@@ -11,17 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install lockfile-pinned dependencies
+        run: npm ci --no-audit --no-fund
       - name: Set up Bun for existing lifecycle tests
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
         run: bun test src/lib/meter-reading-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm install --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build

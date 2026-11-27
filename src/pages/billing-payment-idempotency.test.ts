@@ -10,9 +10,16 @@ describe("billing payment idempotency contract", () => {
     }
 
     const openPayment = source.slice(openPaymentStart, recordPaymentStart);
+    const recordPaymentEnd = source.indexOf("const reviewPayment=", recordPaymentStart);
+    if (recordPaymentEnd < 0) throw new Error("Billing review handler was not found");
+    const recordPayment = source.slice(recordPaymentStart, recordPaymentEnd);
     expect(openPayment).toContain("client_payment_id:crypto.randomUUID()");
-    expect(source).toContain("p_client_payment_id:paymentForm.client_payment_id");
-    expect(source).not.toContain("p_client_payment_id:crypto.randomUUID()");
+    expect(recordPayment).toContain("const paymentInput = { ...paymentForm }");
+    expect(recordPayment).toContain("const clientPaymentId = paymentInput.client_payment_id");
+    expect(recordPayment).toContain("clientPaymentId,");
+    expect(recordPayment).toContain("p_client_payment_id:clientPaymentId");
+    expect(recordPayment).not.toContain("crypto.randomUUID()");
+    expect(source).not.toContain("p_client_payment_id:paymentForm.client_payment_id");
   });
 
   test("persists the exact operation before RPC and restores it after reload", async () => {
@@ -21,11 +28,21 @@ describe("billing payment idempotency contract", () => {
     const rpcAt = source.indexOf("supabase.rpc('mizan_record_payment'");
     expect(persistAt).toBeGreaterThanOrEqual(0);
     expect(rpcAt).toBeGreaterThan(persistAt);
+    const recordPaymentStart = source.indexOf("const recordPayment=");
+    const recordPaymentEnd = source.indexOf("const reviewPayment=", recordPaymentStart);
+    const recordPayment = source.slice(recordPaymentStart, recordPaymentEnd);
     expect(source).toContain("pendingPaymentStorageKey(currentProject.id, profile.id)");
     expect(source).toContain("parsePendingPaymentDraft(raw)");
+    expect(source).toContain("client_payment_id: draft.clientPaymentId");
     expect(source).toContain("setShowPaymentForm(true)");
     expect(source).toContain("disabled={paymentRetryLocked}");
-    expect(source).toContain("p_client_payment_id:paymentForm.client_payment_id");
+    expect(recordPayment).toContain("clientPaymentId,");
+    expect(recordPayment).toContain("clientPaymentId !== existing.clientPaymentId");
+    const persistAt = recordPayment.indexOf("sessionStorage.setItem(storageKey, JSON.stringify(draft))");
+    const rpcAt = recordPayment.indexOf("supabase.rpc('mizan_record_payment'");
+    expect(persistAt).toBeGreaterThanOrEqual(0);
+    expect(rpcAt).toBeGreaterThan(persistAt);
+    expect(recordPayment).toContain("p_client_payment_id:clientPaymentId");
   });
 
   test("ambiguous failures retain the key; idempotency conflicts cannot silently release it", async () => {
