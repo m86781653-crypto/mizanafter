@@ -143,50 +143,50 @@ export function MaintenancePage() {
     setTab(kind);setForm({});setFormError(null);setShow(true);
   };
 
-  const createFault=async()=>{
-    if(!currentProject||!profile||!form.fault_type?.trim())throw new Error('نوع العطل مطلوب');
-    const causesInterruption=form.causes_service_interruption==='true';
-    if (causesInterruption && !form.pump_id && !form.asset_id && !form.well_id) throw new Error('عند تسجيل توقف فعلي يجب تحديد الأصل أو البئر أو المضخة.');
-    if (causesInterruption && form.started_at && !form.start_time_reason?.trim()) throw new Error('سبب اختلاف وقت بداية التوقف مطلوب.');
-    const selectedMeter=productionMeters.find((m:any)=>m.id===form.production_meter_id);
+  const createFault=async(projectId: string, actorId: string | undefined, formSnapshot: Record<string,string>)=>{
+    if(!projectId||!actorId||!formSnapshot.fault_type?.trim())throw new Error('نوع العطل مطلوب');
+    const causesInterruption=formSnapshot.causes_service_interruption==='true';
+    if (causesInterruption && !formSnapshot.pump_id && !formSnapshot.asset_id && !formSnapshot.well_id) throw new Error('عند تسجيل توقف فعلي يجب تحديد الأصل أو البئر أو المضخة.');
+    if (causesInterruption && formSnapshot.started_at && !formSnapshot.start_time_reason?.trim()) throw new Error('سبب اختلاف وقت بداية التوقف مطلوب.');
+    const selectedMeter=productionMeters.find((m:any)=>m.id===formSnapshot.production_meter_id);
     const { error: e } = await supabase.rpc('mizan_report_fault_with_impact', {
-      p_project_id: currentProject.id,
-      p_fault_type: form.fault_type,
-      p_severity: form.severity || 'medium',
-      p_description: form.description || null,
-      p_asset_id: form.asset_id || null,
-      p_well_id: form.well_id || null,
-      p_pump_id: form.pump_id || null,
+      p_project_id: projectId,
+      p_fault_type: formSnapshot.fault_type,
+      p_severity: formSnapshot.severity || 'medium',
+      p_description: formSnapshot.description || null,
+      p_asset_id: formSnapshot.asset_id || null,
+      p_well_id: formSnapshot.well_id || null,
+      p_pump_id: formSnapshot.pump_id || null,
       p_causes_service_interruption: causesInterruption,
-      p_interruption_type: form.interruption_type || 'production_stop',
-      p_started_at: causesInterruption && form.started_at ? new Date(form.started_at).toISOString() : null,
-      p_start_time_reason: causesInterruption ? (form.start_time_reason || null) : null,
-      p_cause_category: causesInterruption ? (form.cause_category || null) : null,
-      p_cause_description: causesInterruption ? (form.cause_description || null) : null,
+      p_interruption_type: formSnapshot.interruption_type || 'production_stop',
+      p_started_at: causesInterruption && formSnapshot.started_at ? new Date(formSnapshot.started_at).toISOString() : null,
+      p_start_time_reason: causesInterruption ? (formSnapshot.start_time_reason || null) : null,
+      p_cause_category: causesInterruption ? (formSnapshot.cause_category || null) : null,
+      p_cause_description: causesInterruption ? (formSnapshot.cause_description || null) : null,
       p_production_meter_id: causesInterruption ? (selectedMeter?.id || null) : null,
-      p_coverage_benchmark_lpd: causesInterruption && form.coverage_benchmark_lpd ? Number(form.coverage_benchmark_lpd) : null,
+      p_coverage_benchmark_lpd: causesInterruption && formSnapshot.coverage_benchmark_lpd ? Number(formSnapshot.coverage_benchmark_lpd) : null,
     });
     if (e) throw e;
   };
 
-  const createWorkOrder=async()=>{
-    if(!currentProject||!form.description?.trim())throw new Error('وصف أمر الصيانة مطلوب');
+  const createWorkOrder=async(projectId: string, formSnapshot: Record<string,string>)=>{
+    if(!projectId||!formSnapshot.description?.trim())throw new Error('وصف أمر الصيانة مطلوب');
     const {error:e}=await supabase.rpc('mizan_create_work_order',{
-      p_project_id:currentProject.id,p_description:form.description,p_type:form.type||'corrective',
-      p_priority:form.priority||'medium',p_assigned_to:null,p_scheduled_date:form.scheduled_date||null,
-      p_fault_id:form.fault_id||null,p_asset_id:form.asset_id||null,p_well_id:form.well_id||null,p_pump_id:form.pump_id||null
+      p_project_id:projectId,p_description:formSnapshot.description,p_type:formSnapshot.type||'corrective',
+      p_priority:formSnapshot.priority||'medium',p_assigned_to:null,p_scheduled_date:formSnapshot.scheduled_date||null,
+      p_fault_id:formSnapshot.fault_id||null,p_asset_id:formSnapshot.asset_id||null,p_well_id:formSnapshot.well_id||null,p_pump_id:formSnapshot.pump_id||null
     });
     if(e)throw e;
   };
 
-  const createAsset=async()=>{
-    if(!currentProject||!form.name_ar?.trim())throw new Error('اسم الأصل مطلوب');
+  const createAsset=async(projectId: string, formSnapshot: Record<string,string>)=>{
+    if(!projectId||!formSnapshot.name_ar?.trim())throw new Error('اسم الأصل مطلوب');
     const {error:e}=await supabase.rpc('mizan_register_asset',{
-      p_project_id:currentProject.id,p_name_ar:form.name_ar,p_category:form.category||null,p_type:form.type||null,
-      p_manufacturer:form.manufacturer||null,p_model:form.model||null,p_serial_number:form.serial_number||null,
-      p_status:form.status||'operational',p_purchase_cost:form.purchase_cost?Number(form.purchase_cost):null,
-      p_expected_lifespan_years:form.expected_lifespan_years?Number(form.expected_lifespan_years):null,
-      p_purchase_date:form.purchase_date||null,p_installation_date:form.installation_date||null
+      p_project_id:projectId,p_name_ar:formSnapshot.name_ar,p_category:formSnapshot.category||null,p_type:formSnapshot.type||null,
+      p_manufacturer:formSnapshot.manufacturer||null,p_model:formSnapshot.model||null,p_serial_number:formSnapshot.serial_number||null,
+      p_status:formSnapshot.status||'operational',p_purchase_cost:formSnapshot.purchase_cost?Number(formSnapshot.purchase_cost):null,
+      p_expected_lifespan_years:formSnapshot.expected_lifespan_years?Number(formSnapshot.expected_lifespan_years):null,
+      p_purchase_date:formSnapshot.purchase_date||null,p_installation_date:formSnapshot.installation_date||null
     });
     if(e)throw e;
   };
@@ -194,12 +194,14 @@ export function MaintenancePage() {
   const save=async()=>{
     const projectId = currentProject?.id;
     const tabSnapshot = tab;
+    const formSnapshot = { ...form };
+    const actorId = profile?.id;
     const isCurrent = beginWrite('save', projectId);
     setSaving(true);setFormError(null);
     try{
-      if(tabSnapshot==='faults')await createFault();
-      else if(tabSnapshot==='workorders')await createWorkOrder();
-      else if(tabSnapshot==='assets')await createAsset();
+      if(tabSnapshot==='faults')await createFault(projectId || '', actorId, formSnapshot);
+      else if(tabSnapshot==='workorders')await createWorkOrder(projectId || '', formSnapshot);
+      else if(tabSnapshot==='assets')await createAsset(projectId || '', formSnapshot);
       else throw new Error('اختر نوع العملية');
       if (isCurrent()) { setShow(false);setForm({});await load(); }
     }catch(e){if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر حفظ العملية');}
