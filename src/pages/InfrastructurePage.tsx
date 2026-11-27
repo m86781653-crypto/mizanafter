@@ -104,17 +104,17 @@ export function InfrastructurePage() {
       }
     });
 
-    if (tabSnapshot === 'wells') payload.pump_installed = form.pump_installed === 'true';
+    if (tabSnapshot === 'wells') payload.pump_installed = formSnapshot.pump_installed === 'true';
     if (!payload.code) { setSaving(false); setFormError('الرمز مطلوب'); return; }
 
     try {
       const { data, error: insertError } = await supabase.from(table).insert(payload).select().single();
       if (insertError) throw insertError;
-      if (data) {
+      if (data && isCurrent()) {
         setShowForm(false);
-        if (tabSnapshot === 'wells') setWells([...wells, data as Well]);
-        if (tabSnapshot === 'pumps') setPumps([...pumps, data as Pump]);
-        if (tab === 'tanks') setTanks([...tanks, data as Tank]);
+        if (tabSnapshot === 'wells') setWells((rows) => [...rows, data as Well]);
+        if (tabSnapshot === 'pumps') setPumps((rows) => [...rows, data as Pump]);
+        if (tabSnapshot === 'tanks') setTanks((rows) => [...rows, data as Tank]);
       }
     } catch (err) {
       if (isCurrent()) setFormError(err instanceof Error ? err.message : 'تعذر حفظ البيانات');
