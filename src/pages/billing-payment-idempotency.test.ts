@@ -37,7 +37,7 @@ describe("billing payment idempotency contract", () => {
     expect(source).toContain("setShowPaymentForm(true)");
     expect(source).toContain("disabled={paymentRetryLocked}");
     expect(recordPayment).toContain("clientPaymentId,");
-    expect(recordPayment).toContain("clientPaymentId !== existing.clientPaymentId");
+    expect(recordPayment).toContain("existing.clientPaymentId !== clientPaymentId");
     const persistAt = recordPayment.indexOf("sessionStorage.setItem(storageKey, JSON.stringify(draft))");
     const rpcAt = recordPayment.indexOf("supabase.rpc('mizan_record_payment'");
     expect(persistAt).toBeGreaterThanOrEqual(0);
