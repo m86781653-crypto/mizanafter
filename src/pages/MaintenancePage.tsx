@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Activity, Wrench, Boxes, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { completeInterruptionEvidence, type InterruptionEvidenceState } from '@/lib/interruption-evidence-lifecycle';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { Modal } from '@/components/ui/Modal';
@@ -244,30 +245,45 @@ export function MaintenancePage() {
     const value=Number(readingSnapshot);if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
     setEvidenceSaving(true);
     try{
-      const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
-      if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
-      const ext=photoSnapshot.file.type.includes('png')?'png':photoSnapshot.file.type.includes('webp')?'webp':'jpg';
-      const path=`${projectId}/production/${meter}/interruption/${interruptionSnapshot.id}/${crypto.randomUUID()}.${ext}`;
-      const up=await supabase.storage.from('meter-readings').upload(path,photoSnapshot.file,{contentType:photoSnapshot.file.type||'image/jpeg',upsert:false});
-      if(up.error)throw up.error;
-      const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
-        if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
-        navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+      await completeInterruptionEvidence({
+        phase: phaseSnapshot,
+        readState: async () => {
+          const {data,error}=await supabase.from('service_interruptions')
+            .select('status,stop_reading_id,restart_reading_id')
+            .eq('id',interruptionSnapshot.id)
+            .single();
+          if(error)throw error;
+          return data as InterruptionEvidenceState;
+        },
+        capture: async () => {
+          const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
+          if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
+          const ext=photoSnapshot.file.type.includes('png')?'png':photoSnapshot.file.type.includes('webp')?'webp':'jpg';
+          const path=`${projectId}/production/${meter}/interruption/${interruptionSnapshot.id}/${crypto.randomUUID()}.${ext}`;
+          const up=await supabase.storage.from('meter-readings').upload(path,photoSnapshot.file,{contentType:photoSnapshot.file.type||'image/jpeg',upsert:false});
+          if(up.error)throw up.error;
+          const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
+            if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
+            navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+          });
+          const {data,error}=await supabase.rpc('mizan_capture_interruption_meter_reading',{
+            p_interruption_id:interruptionSnapshot.id,p_reading_value:value,p_captured_at:new Date().toISOString(),
+            p_image_url:path,p_gps_lat:gps.lat,p_gps_lng:gps.lng,p_gps_accuracy:gps.accuracy,p_notes:null,p_evidence_phase:phaseSnapshot,
+            p_detected_serial_number:serialSnapshot,p_ai_confidence:confidenceSnapshot,p_ai_model:'local-tesseract'
+          });
+          if(error)throw error;
+          if(!data?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
+          return {reading_id:data.reading_id as string};
+        },
+        restore: async (readingId) => {
+          const {error}=await supabase.rpc('mizan_restore_service_interruption',{
+            p_interruption_id:interruptionSnapshot.id,
+            p_restart_reading_id:readingId,
+            p_coverage_benchmark_lpd:interruptionSnapshot.coverage_benchmark_lpd
+          });
+          if(error)throw error;
+        }
       });
-      const {data,error:e}=await supabase.rpc('mizan_capture_interruption_meter_reading',{
-        p_interruption_id:interruptionSnapshot.id,p_reading_value:value,p_captured_at:new Date().toISOString(),
-        p_image_url:path,p_gps_lat:gps.lat,p_gps_lng:gps.lng,p_gps_accuracy:gps.accuracy,p_notes:null,p_evidence_phase:phaseSnapshot,
-        p_detected_serial_number:serialSnapshot,p_ai_confidence:confidenceSnapshot,p_ai_model:'local-tesseract'
-      });
-      if(e)throw e;
-      if(phaseSnapshot==='restart'){
-        const {error:restoreError}=await supabase.rpc('mizan_restore_service_interruption',{
-          p_interruption_id:interruptionSnapshot.id,
-          p_restart_reading_id:data.reading_id,
-          p_coverage_benchmark_lpd:interruptionSnapshot.coverage_benchmark_lpd
-        });
-        if(restoreError)throw restoreError;
-      }
       if (isCurrent()) { setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
     }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
     finally{if (isCurrent()) setEvidenceSaving(false);}

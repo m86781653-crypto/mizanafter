@@ -31,13 +31,37 @@ export async function completeInterruptionEvidence({
 
   if (phase === "stop") {
     if (state.stop_reading_id) return;
-    await capture();
+    try {
+      await capture();
+    } catch (error) {
+      const reconciled = await readState();
+      if (reconciled.stop_reading_id) return;
+      throw error;
+    }
     return;
   }
 
   if (state.status === "restored") return;
 
-  const captured = await capture();
-  if (!captured.reading_id) throw new Error("INTERRUPTION_RESTART_READING_ID_MISSING");
-  await restore(captured.reading_id);
+  let readingId = state.restart_reading_id;
+  if (!readingId) {
+    try {
+      const captured = await capture();
+      readingId = captured.reading_id;
+    } catch (error) {
+      const reconciled = await readState();
+      if (reconciled.status === "restored") return;
+      readingId = reconciled.restart_reading_id;
+      if (!readingId) throw error;
+    }
+  }
+
+  if (!readingId) throw new Error("INTERRUPTION_RESTART_READING_ID_MISSING");
+
+  try {
+    await restore(readingId);
+  } catch (error) {
+    const reconciled = await readState();
+    if (reconciled.status !== "restored") throw error;
+  }
 }
