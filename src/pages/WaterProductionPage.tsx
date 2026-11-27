@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { MeterCamera } from '@/components/MeterCamera';
 import { Modal } from '@/components/ui/Modal';
 import { formatNumber } from '@/lib/utils';
+import { reconcileAfterRPCError } from '@/lib/water-production-reconcile';
 import type { Pump, Well } from '@/types';
 
 type ProductionMeter = {
@@ -224,7 +225,8 @@ export function WaterProductionPage() {
     setSaving(true);
     setError(null);
     let imagePath: string | null = null;
-    let readingCommitted = false;
+    let deleteEvidenceOnCaptureFailure = false;
+    let serverWriteConfirmed = false;
     try {
       imagePath = await uploadEvidence(projectId, meterSnapshot.id, photoSnapshot.file);
       const gps = await new Promise<{ lat: number | null; lng: number | null; accuracy: number | null }>((resolve) => {
@@ -235,7 +237,8 @@ export function WaterProductionPage() {
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
         );
       });
-      const { data: readingId, error: captureError } = await supabase.rpc('mizan_capture_water_production_reading', {
+
+      const captureResponse = await supabase.rpc('mizan_capture_water_production_reading', {
         p_production_meter_id: meterSnapshot.id,
         p_reading_value: value,
         p_captured_at: new Date().toISOString(),
@@ -249,8 +252,39 @@ export function WaterProductionPage() {
         p_ai_confidence: confidenceSnapshot,
         p_ai_model: 'local-tesseract',
       });
-      if (captureError) throw captureError;
-      readingCommitted = true;
+
+      let readingId = captureResponse.data;
+      if (captureResponse.error) {
+        const reconciliation = await reconcileAfterRPCError({
+          rpcType: 'capture',
+          error: captureResponse.error,
+          fetchServerState: async () => {
+            const { data, error: queryError } = await supabase
+              .from('water_production_readings')
+              .select('id')
+              .eq('project_id', projectId)
+              .eq('production_meter_id', meterSnapshot.id)
+              .eq('capture_phase', phaseSnapshot)
+              .eq('image_url', imagePath)
+              .maybeSingle();
+            if (queryError) throw queryError;
+            return data ? { kind: 'reading' as const, readingId: data.id } : null;
+          },
+        });
+        if (reconciliation.action === 'treat-as-success' && reconciliation.state.kind === 'reading') {
+          readingId = reconciliation.state.readingId;
+          serverWriteConfirmed = true;
+        } else if (reconciliation.action === 'treat-as-failure') {
+          deleteEvidenceOnCaptureFailure = true;
+          throw captureResponse.error;
+        } else {
+          throw new Error('حالة حفظ قراءة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+        }
+      } else {
+        serverWriteConfirmed = true;
+      }
+
+      if (!readingId) throw new Error('لم يُرجع الخادم معرّف قراءة إنتاج صالحاً.');
 
       if (phaseSnapshot === 'start') {
         const { error: startError } = await supabase.rpc('mizan_start_pump_operation_cycle', {
@@ -259,16 +293,68 @@ export function WaterProductionPage() {
           p_started_at: new Date().toISOString(),
           p_notes: null,
         });
-        if (startError) throw startError;
+        if (startError) {
+          const reconciliation = await reconcileAfterRPCError({
+            rpcType: 'start',
+            error: startError,
+            fetchServerState: async () => {
+              const { data, error: queryError } = await supabase
+                .from('pump_operation_cycles')
+                .select('id,status')
+                .eq('project_id', projectId)
+                .eq('start_reading_id', readingId)
+                .maybeSingle();
+              if (queryError) throw queryError;
+              return data
+                ? { kind: 'cycle' as const, cycleId: data.id, status: data.status as 'running' | 'completed' | 'cancelled' | 'review_required' }
+                : null;
+            },
+          });
+          if (reconciliation.action === 'treat-as-success') {
+            serverWriteConfirmed = true;
+          } else if (reconciliation.action === 'treat-as-failure') {
+            throw startError;
+          } else {
+            throw new Error('حالة بدء دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+          }
+        } else {
+          serverWriteConfirmed = true;
+        }
       } else {
         if (!cycleSnapshot) throw new Error('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
         const { error: stopError } = await supabase.rpc('mizan_stop_pump_operation_cycle', {
-          p_cycle_id: cycleSnapshot?.id,
+          p_cycle_id: cycleSnapshot.id,
           p_reading_id: readingId,
           p_stopped_at: new Date().toISOString(),
           p_notes: null,
         });
-        if (stopError) throw stopError;
+        if (stopError) {
+          const reconciliation = await reconcileAfterRPCError({
+            rpcType: 'stop',
+            error: stopError,
+            fetchServerState: async () => {
+              const { data, error: queryError } = await supabase
+                .from('pump_operation_cycles')
+                .select('id,status')
+                .eq('project_id', projectId)
+                .eq('id', cycleSnapshot.id)
+                .maybeSingle();
+              if (queryError) throw queryError;
+              return data
+                ? { kind: 'cycle' as const, cycleId: data.id, status: data.status as 'running' | 'completed' | 'cancelled' | 'review_required' }
+                : null;
+            },
+          });
+          if (reconciliation.action === 'treat-as-success') {
+            serverWriteConfirmed = true;
+          } else if (reconciliation.action === 'treat-as-failure') {
+            throw stopError;
+          } else {
+            throw new Error('حالة إيقاف دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+          }
+        } else {
+          serverWriteConfirmed = true;
+        }
       }
 
       if (isCurrent()) {
@@ -279,8 +365,13 @@ export function WaterProductionPage() {
         await load();
       }
     } catch (e) {
-      if (imagePath && !readingCommitted) await supabase.storage.from('meter-readings').remove([imagePath]);
-      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
+      if (imagePath && deleteEvidenceOnCaptureFailure) {
+        await supabase.storage.from('meter-readings').remove([imagePath]);
+      }
+      if (isCurrent()) {
+        if (serverWriteConfirmed) await load();
+        setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
+      }
     } finally {
       if (isCurrent()) setSaving(false);
     }
