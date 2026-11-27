@@ -34,17 +34,17 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
 
   test("resumes an existing restart reading after the application is reopened", async () => {
     let captureCalls = 0;
-    let restoredWith: string | null = null;
+    const restoredWith: string[] = [];
 
     await completeInterruptionEvidence({
       phase: "restart",
       readState: async () => state({ restart_reading_id: "reading-existing" }),
       capture: async () => { captureCalls += 1; return { reading_id: "unexpected" }; },
-      restore: async (readingId) => { restoredWith = readingId; },
+      restore: async (readingId) => { restoredWith.push(readingId); },
     });
 
     expect(captureCalls).toBe(0);
-    expect(restoredWith).toBe("reading-existing");
+    expect(restoredWith).toEqual(["reading-existing"]);
   });
 
   test("does not recapture stop evidence already committed by the server", async () => {
