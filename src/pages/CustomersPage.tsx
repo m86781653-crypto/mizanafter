@@ -38,6 +38,7 @@ export function CustomersPage() {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
     activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
     setCustomers([]);
     setMeters([]);
@@ -128,7 +129,7 @@ export function CustomersPage() {
         if (!formSnapshot.customer_id) throw new Error('اختر المشترك أولاً');
         if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
         const { error: rpcError } = await supabase.rpc('mizan_add_meter_to_customer', {
-          p_project_id: currentProject.id,
+          p_project_id: projectId,
           p_customer_id: formSnapshot.customer_id,
           p_meter_serial_number: formSnapshot.meter_serial_number || null,
           p_meter_type: formSnapshot.meter_type || 'mechanical',

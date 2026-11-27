@@ -70,6 +70,7 @@ export function MaintenancePage() {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
     activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
     setFaults([]);
     setInterruptions([]);
@@ -287,11 +288,11 @@ export function MaintenancePage() {
     const executionSnapshot = { ...executionForm };
     const isCurrent = beginWrite('recordExecution', projectId);
     const {error:e}=await supabase.rpc('mizan_record_work_order_execution',{
-      p_work_order_id:executionOrder.id,
-      p_downtime_hours:executionSnapshot.downtime_hours===''?null:Number(executionForm.downtime_hours||0),
-      p_parts_used:executionForm.parts_used||null,
-      p_cost:Number(executionForm.cost||0),
-      p_notes:executionForm.notes||null,
+      p_work_order_id:orderId,
+      p_downtime_hours:executionSnapshot.downtime_hours===''?null:Number(executionSnapshot.downtime_hours||0),
+      p_parts_used:executionSnapshot.parts_used||null,
+      p_cost:Number(executionSnapshot.cost||0),
+      p_notes:executionSnapshot.notes||null,
     });
     if(e){if(isCurrent())setError(e.message);return;}
     if (isCurrent()) { setExecutionOrder(null);setExecutionForm({});await load(); }
@@ -372,10 +373,10 @@ export function MaintenancePage() {
       {executionOrder&&<div className="space-y-4">
         <div className="rounded-xl bg-neutral-50 p-4 text-sm"><b>{executionOrder.work_order_number}</b><div className="text-neutral-500 mt-1">{executionOrder.description||'—'}</div></div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div><label className="label-field">مدة التوقف الفعلية (ساعات)</label><input className="input-field" type="number" min="0" step="0.01" value={executionForm.downtime_hours||''} onChange={e=>setExecutionForm({...executionForm,downtime_hours:e.target.value})}/></div>
-          <div><label className="label-field">تكلفة الصيانة</label><input className="input-field" type="number" min="0" step="0.01" value={executionForm.cost||'0'} onChange={e=>setExecutionForm({...executionForm,cost:e.target.value})}/></div>
-          <div className="md:col-span-2"><label className="label-field">الأجزاء/المواد المستخدمة</label><textarea className="input-field min-h-20" value={executionForm.parts_used||''} onChange={e=>setExecutionForm({...executionForm,parts_used:e.target.value})}/></div>
-          <div className="md:col-span-2"><label className="label-field">نتيجة التنفيذ والملاحظات</label><textarea className="input-field min-h-24" value={executionForm.notes||''} onChange={e=>setExecutionForm({...executionForm,notes:e.target.value})}/></div>
+          <div><label className="label-field">مدة التوقف الفعلية (ساعات)</label><input className="input-field" type="number" min="0" step="0.01" value={executionSnapshot.downtime_hours||''} onChange={e=>setExecutionForm({...executionForm,downtime_hours:e.target.value})}/></div>
+          <div><label className="label-field">تكلفة الصيانة</label><input className="input-field" type="number" min="0" step="0.01" value={executionSnapshot.cost||'0'} onChange={e=>setExecutionForm({...executionForm,cost:e.target.value})}/></div>
+          <div className="md:col-span-2"><label className="label-field">الأجزاء/المواد المستخدمة</label><textarea className="input-field min-h-20" value={executionSnapshot.parts_used||''} onChange={e=>setExecutionForm({...executionForm,parts_used:e.target.value})}/></div>
+          <div className="md:col-span-2"><label className="label-field">نتيجة التنفيذ والملاحظات</label><textarea className="input-field min-h-24" value={executionSnapshot.notes||''} onChange={e=>setExecutionForm({...executionForm,notes:e.target.value})}/></div>
         </div>
         <div className="text-xs text-neutral-500">هذه الحقول تمثل حقائق ميدانية لا يستطيع النظام استنتاجها بأمان. الحسابات والتحقق من القيم السالبة يتمان داخل قاعدة البيانات.</div>
         <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setExecutionOrder(null)}>إلغاء</button><button className="btn-primary flex-1" onClick={recordExecution}>اعتماد التنفيذ وإرساله للإغلاق</button></div>

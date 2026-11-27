@@ -37,6 +37,7 @@ export function InfrastructurePage() {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
     activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
     setWells([]);
     setPumps([]);

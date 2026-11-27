@@ -71,6 +71,7 @@ export function WaterProductionPage() {
     if (activeProjectId.current === projectId) return;
     activeProjectId.current = projectId;
     lastLoadedProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
     setMeters([]);
     setPumps([]);

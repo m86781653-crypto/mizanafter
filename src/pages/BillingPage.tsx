@@ -58,6 +58,7 @@ export function BillingPage() {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
     activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
     setInvoices([]);
     setPayments([]);
@@ -307,7 +308,7 @@ export function BillingPage() {
       if (isDefinitivePaymentRejection(e)) {
         try {
           sessionStorage.removeItem(storageKey);
-          setPaymentRetryLocked(false);
+          if (isCurrent()) setPaymentRetryLocked(false);
         } catch {
           // Retain the lock if the durable operation record cannot be cleared.
         }
@@ -334,7 +335,7 @@ export function BillingPage() {
   };
 
   const saveTariff=async()=>{
-    if(!currentProject||!tariffInput.name_ar.trim()){setFormError('اسم التعرفة مطلوب');return;}
+    if(!currentProject||!tariffForm.name_ar.trim()){setFormError('اسم التعرفة مطلوب');return;}
     const projectId = currentProject.id;
     const tariffInput = { ...tariffForm, tiers: tariffInput.tiers.map(t => ({ ...t })) };
     const isCurrent = beginWrite('saveTariff', projectId);
