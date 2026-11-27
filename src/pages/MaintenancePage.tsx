@@ -60,6 +60,12 @@ export function MaintenancePage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
   useLayoutEffect(() => {
     const projectId = currentProject?.id;
     if (activeProjectId.current === projectId) return;
@@ -185,15 +191,18 @@ export function MaintenancePage() {
   };
 
   const save=async()=>{
+    const projectId = currentProject?.id;
+    const tabSnapshot = tab;
+    const isCurrent = beginWrite('save', projectId);
     setSaving(true);setFormError(null);
     try{
-      if(tab==='faults')await createFault();
-      else if(tab==='workorders')await createWorkOrder();
-      else if(tab==='assets')await createAsset();
+      if(tabSnapshot==='faults')await createFault();
+      else if(tabSnapshot==='workorders')await createWorkOrder();
+      else if(tabSnapshot==='assets')await createAsset();
       else throw new Error('اختر نوع العملية');
-      setShow(false);setForm({});await load();
-    }catch(e){setFormError(e instanceof Error?e.message:'تعذر حفظ العملية');}
-    finally{setSaving(false);}
+      if (isCurrent()) { setShow(false);setForm({});await load(); }
+    }catch(e){if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر حفظ العملية');}
+    finally{if (isCurrent()) setSaving(false);}
   };
 
   const openEvidence=(x:Interruption,phase:'stop'|'restart')=>{
@@ -201,96 +210,123 @@ export function MaintenancePage() {
   };
 
   const captureInterruptionEvidence=async(file:File,previewUrl:string)=>{
+    const projectId = currentProject?.id;
+    const isCurrent = beginWrite('captureInterruptionEvidence', projectId);
+    const interruptionSnapshot = evidenceInterruption ? { ...evidenceInterruption } : null;
     setEvidencePhoto({file,previewUrl});setEvidenceReading('');setEvidenceProcessing(true);setError(null);
     try{
-      const meter=productionMeters.find((m:any)=>m.id===evidenceInterruption?.production_meter_id);
+      const meter=productionMeters.find((m:any)=>m.id===interruptionSnapshot?.production_meter_id);
       const {recognizeMeterImage}=await import('@/lib/meter-ocr');
       const result=await recognizeMeterImage(file,{knownMeterNumber:meter?.serial_number||meter?.meter_number});
       if(result.readingValue==null||result.readingAmbiguous)throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
-      setEvidenceReading(String(result.readingValue));
-      setEvidenceOcrSerial(result.detectedMeterSerialNumber || meter?.serial_number || null);
-      setEvidenceOcrConfidence(result.readingConfidence);
-    }catch(e){setError(e instanceof Error?e.message:'تعذر تحليل صورة عداد الإنتاج.');}
-    finally{setEvidenceProcessing(false);}
+      if (isCurrent()) {
+        setEvidenceReading(String(result.readingValue));
+        setEvidenceOcrSerial(result.detectedMeterSerialNumber || meter?.serial_number || null);
+        setEvidenceOcrConfidence(result.readingConfidence);
+      }
+    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر تحليل صورة عداد الإنتاج.');}
+    finally{if (isCurrent()) setEvidenceProcessing(false);}
   };
 
   const saveInterruptionEvidence=async()=>{
     if(!currentProject||!evidenceInterruption||!evidencePhoto)throw new Error('صورة عداد الإنتاج مطلوبة.');
-    const value=Number(evidenceReading);if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
+    const projectId = currentProject.id;
+    const interruptionSnapshot = { ...evidenceInterruption };
+    const photoSnapshot = evidencePhoto;
+    const phaseSnapshot = evidencePhase;
+    const readingSnapshot = evidenceReading;
+    const serialSnapshot = evidenceOcrSerial;
+    const confidenceSnapshot = evidenceOcrConfidence;
+    const isCurrent = beginWrite('saveInterruptionEvidence', projectId);
+    const value=Number(readingSnapshot);if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
     setEvidenceSaving(true);
     try{
-      const meter=evidenceInterruption.production_meter_id || productionMeters.find((m:any)=>m.pump_id===evidenceInterruption.pump_id)?.id;
+      const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
       if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
-      const ext=evidencePhoto.file.type.includes('png')?'png':evidencePhoto.file.type.includes('webp')?'webp':'jpg';
-      const path=`${currentProject.id}/production/${meter}/interruption/${evidenceInterruption.id}/${crypto.randomUUID()}.${ext}`;
-      const up=await supabase.storage.from('meter-readings').upload(path,evidencePhoto.file,{contentType:evidencePhoto.file.type||'image/jpeg',upsert:false});
+      const ext=photoSnapshot.file.type.includes('png')?'png':photoSnapshot.file.type.includes('webp')?'webp':'jpg';
+      const path=`${projectId}/production/${meter}/interruption/${interruptionSnapshot.id}/${crypto.randomUUID()}.${ext}`;
+      const up=await supabase.storage.from('meter-readings').upload(path,photoSnapshot.file,{contentType:photoSnapshot.file.type||'image/jpeg',upsert:false});
       if(up.error)throw up.error;
       const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
         if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
         navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
       });
       const {data,error:e}=await supabase.rpc('mizan_capture_interruption_meter_reading',{
-        p_interruption_id:evidenceInterruption.id,p_reading_value:value,p_captured_at:new Date().toISOString(),
-        p_image_url:path,p_gps_lat:gps.lat,p_gps_lng:gps.lng,p_gps_accuracy:gps.accuracy,p_notes:null,p_evidence_phase:evidencePhase,
-        p_detected_serial_number:evidenceOcrSerial,p_ai_confidence:evidenceOcrConfidence,p_ai_model:'local-tesseract'
+        p_interruption_id:interruptionSnapshot.id,p_reading_value:value,p_captured_at:new Date().toISOString(),
+        p_image_url:path,p_gps_lat:gps.lat,p_gps_lng:gps.lng,p_gps_accuracy:gps.accuracy,p_notes:null,p_evidence_phase:phaseSnapshot,
+        p_detected_serial_number:serialSnapshot,p_ai_confidence:confidenceSnapshot,p_ai_model:'local-tesseract'
       });
       if(e)throw e;
-      if(evidencePhase==='restart'){
+      if(phaseSnapshot==='restart'){
         const {error:restoreError}=await supabase.rpc('mizan_restore_service_interruption',{
-          p_interruption_id:evidenceInterruption.id,
+          p_interruption_id:interruptionSnapshot.id,
           p_restart_reading_id:data.reading_id,
-          p_coverage_benchmark_lpd:evidenceInterruption.coverage_benchmark_lpd
+          p_coverage_benchmark_lpd:interruptionSnapshot.coverage_benchmark_lpd
         });
         if(restoreError)throw restoreError;
       }
-      setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load();
-    }catch(e){setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
-    finally{setEvidenceSaving(false);}
+      if (isCurrent()) { setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
+    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
+    finally{if (isCurrent()) setEvidenceSaving(false);}
   };
 
   const assignOrder=async(wo:WorkOrder)=>{
+    const projectId = currentProject?.id;
+    const orderId = wo.id;
+    const isCurrent = beginWrite('assignOrder', projectId);
     const name=window.prompt('اسم الشخص الذي سيجري الصيانة',wo.assigned_to||'');
     if(!name?.trim())return;
-    const {error:e}=await supabase.rpc('mizan_assign_work_order',{p_work_order_id:wo.id,p_assigned_to:name.trim(),p_scheduled_date:wo.scheduled_date||null});
-    if(e)setError(e.message);else await load();
+    const {error:e}=await supabase.rpc('mizan_assign_work_order',{p_work_order_id:orderId,p_assigned_to:name.trim(),p_scheduled_date:wo.scheduled_date||null});
+    if(e){if(isCurrent())setError(e.message);}else if(isCurrent())await load();
   };
 
   const recordExecution=async()=>{
     if(!executionOrder)return;
+    const projectId = currentProject?.id;
+    const orderId = executionOrder.id;
+    const executionSnapshot = { ...executionForm };
+    const isCurrent = beginWrite('recordExecution', projectId);
     const {error:e}=await supabase.rpc('mizan_record_work_order_execution',{
       p_work_order_id:executionOrder.id,
-      p_downtime_hours:executionForm.downtime_hours===''?null:Number(executionForm.downtime_hours||0),
+      p_downtime_hours:executionSnapshot.downtime_hours===''?null:Number(executionForm.downtime_hours||0),
       p_parts_used:executionForm.parts_used||null,
       p_cost:Number(executionForm.cost||0),
       p_notes:executionForm.notes||null,
     });
-    if(e){setError(e.message);return;}
-    setExecutionOrder(null);setExecutionForm({});await load();
+    if(e){if(isCurrent())setError(e.message);return;}
+    if (isCurrent()) { setExecutionOrder(null);setExecutionForm({});await load(); }
   };
 
   const closeOrder=async(wo:WorkOrder)=>{
+    const projectId = currentProject?.id;
+    const orderId = wo.id;
+    const isCurrent = beginWrite('closeOrder', projectId);
     const notes=window.prompt('ملاحظات الإغلاق (اختياري)',wo.notes||'');
     if(notes===null)return;
-    const {error:e}=await supabase.rpc('mizan_close_work_order',{p_work_order_id:wo.id,p_notes:notes||null});
-    if(e)setError(e.message);else await load();
+    const {error:e}=await supabase.rpc('mizan_close_work_order',{p_work_order_id:orderId,p_notes:notes||null});
+    if(e){if(isCurrent())setError(e.message);}else if(isCurrent())await load();
   };
 
   const printMemo=async(wo:WorkOrder)=>{
     if(!currentProject)return;
+    const projectId = currentProject.id;
+    const orderId = wo.id;
+    const projectName = currentProject.name_ar;
+    const isCurrent = beginWrite('printMemo', projectId);
     const linkedFault=faults.find(f=>f.id===wo.fault_id);
     const issuedAt=new Date().toLocaleString('ar-YE');
     const w=window.open('','_blank','noopener,noreferrer');
-    if(!w){setError('تعذر فتح نافذة المذكرة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');return;}
+    if(!w){if(isCurrent())setError('تعذر فتح نافذة المذكرة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');return;}
     w.document.write('<html dir="rtl"><head><title>مذكرة صيانة '+wo.work_order_number+'</title><style>body{font-family:Arial,sans-serif;padding:36px;color:#111}h1{text-align:center;font-size:22px;margin-bottom:4px}h2{font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px;margin-top:26px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f7f7f7;padding:14px;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #ddd;padding:8px;text-align:right}.sign{margin-top:60px;display:flex;justify-content:space-between}small{color:#666}</style></head><body>');
-    w.document.write('<h1>مذكرة صيانة</h1><div style="text-align:center">'+currentProject.name_ar+'</div>');
+    w.document.write('<h1>مذكرة صيانة</h1><div style="text-align:center">'+projectName+'</div>');
     w.document.write('<h2>بيانات أمر الصيانة</h2><div class="meta"><div><b>رقم الأمر:</b> '+wo.work_order_number+'</div><div><b>النوع:</b> '+wo.type+'</div><div><b>الأولوية:</b> '+wo.priority+'</div><div><b>الحالة:</b> '+(workOrderStatusLabels[wo.status]||wo.status)+'</div><div><b>المنفذ:</b> '+(wo.assigned_to||'لم يخصص بعد')+'</div><div><b>التاريخ المجدول:</b> '+(wo.scheduled_date||'—')+'</div></div>');
     w.document.write('<h2>وصف العمل</h2><p>'+((wo.description||'').replace(/</g,'&lt;'))+'</p>');
     if(linkedFault)w.document.write('<h2>العطل المرتبط</h2><p><b>'+linkedFault.fault_number+'</b> — '+(linkedFault.description||linkedFault.fault_type||'عطل مسجل')+'</p>');
     w.document.write('<h2>نتيجة التنفيذ</h2><p>يُستكمل هذا القسم عند انتهاء العمل، مع تسجيل الأجزاء المستخدمة والتكلفة ومدة التوقف والملاحظات في النظام.</p>');
     w.document.write('<div class="sign"><div>مدير المشروع: __________________</div><div>منفذ الصيانة: __________________</div></div><p><small>تاريخ إصدار المذكرة: '+issuedAt+' · MIZAN AI</small></p></body></html>');
     w.document.close();w.focus();w.print();
-    const {error:e}=await supabase.rpc('mizan_mark_work_order_memo_issued',{p_work_order_id:wo.id});
-    if(!e)await load();
+    const {error:e}=await supabase.rpc('mizan_mark_work_order_memo_issued',{p_work_order_id:orderId});
+    if(!e&&isCurrent())await load();
   };
 
   if(!currentProject)return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
