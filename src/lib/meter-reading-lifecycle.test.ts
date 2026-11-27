@@ -88,6 +88,10 @@ mock.module("@/lib/supabase", () => ({
         data: { session: { user: { id: "owner-1" }, access_token: "test-access-token" } },
         error: null,
       }),
+      getUser: async (jwt?: string) => ({
+        data: { user: { id: jwt === "test-access-token" ? "owner-1" : "owner-1" } },
+        error: null,
+      }),
     },
   },
 }));
