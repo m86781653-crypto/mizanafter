@@ -76,7 +76,7 @@ async function createUserBoundClient(ownerUserId: string): Promise<UserBoundClie
     accessToken: async () => session.access_token,
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  const { data: verified, error: verifyError } = await client.auth.getUser();
+  const { data: verified, error: verifyError } = await supabase.auth.getUser(session.access_token);
   if (verifyError) throw verifyError;
   if (verified.user?.id !== ownerUserId) throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
   return client;
