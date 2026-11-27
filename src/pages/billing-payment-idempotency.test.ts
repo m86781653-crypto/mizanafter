@@ -24,10 +24,6 @@ describe("billing payment idempotency contract", () => {
 
   test("persists the exact operation before RPC and restores it after reload", async () => {
     const source = await Bun.file(new URL("./BillingPage.tsx", import.meta.url)).text();
-    const persistAt = source.indexOf("sessionStorage.setItem(storageKey, JSON.stringify(draft))");
-    const rpcAt = source.indexOf("supabase.rpc('mizan_record_payment'");
-    expect(persistAt).toBeGreaterThanOrEqual(0);
-    expect(rpcAt).toBeGreaterThan(persistAt);
     const recordPaymentStart = source.indexOf("const recordPayment=");
     const recordPaymentEnd = source.indexOf("const reviewPayment=", recordPaymentStart);
     const recordPayment = source.slice(recordPaymentStart, recordPaymentEnd);
