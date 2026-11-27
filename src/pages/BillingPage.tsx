@@ -58,6 +58,9 @@ export function BillingPage() {
     setTariffs([]);
     setTiers({});
     setTenantName('');
+    setShowTariffForm(false);
+    setTariffForm({name_ar:'',customer_type:'residential',fixed_fee:'0',base_liters_per_person_per_day:'50',base_price_per_m3:'0',reference_period_days:'30',tiers:[{from_m3:'0',to_m3:'',price_per_m3:''}]});
+    setFormError(null);
     setLoading(Boolean(projectId));
     setError(null);
   }, [currentProject?.id]);

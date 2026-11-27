@@ -77,6 +77,8 @@ export function WaterProductionPage() {
     setDetectedSerial(null);
     setOcrConfidence(null);
     setPhase('start');
+    setShowMeterForm(false);
+    setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
     setError(null);
   }, [currentProject?.id]);
   const lastLoadedProjectId = useRef(currentProject?.id);

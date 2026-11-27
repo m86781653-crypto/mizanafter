@@ -72,6 +72,16 @@ export function MaintenancePage() {
     setWells([]);
     setPumps([]);
     setProductionMeters([]);
+    setShow(false);
+    setForm({});
+    setFormError(null);
+    setEvidenceInterruption(null);
+    setEvidencePhoto(null);
+    setEvidenceReading('');
+    setEvidenceOcrSerial(null);
+    setEvidenceOcrConfidence(null);
+    setExecutionOrder(null);
+    setExecutionForm({});
     setLoading(Boolean(projectId));
     setError(null);
   }, [currentProject?.id]);

@@ -35,6 +35,9 @@ export function InfrastructurePage() {
     setWells([]);
     setPumps([]);
     setTanks([]);
+    setShowForm(false);
+    setForm({});
+    setFormError(null);
     setLoading(Boolean(projectId));
     setError(null);
   }, [currentProject?.id]);

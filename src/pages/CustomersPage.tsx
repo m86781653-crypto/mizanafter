@@ -35,6 +35,10 @@ export function CustomersPage() {
     loadGeneration.current += 1;
     setCustomers([]);
     setMeters([]);
+    setShowForm(false);
+    setMode('customer-meter');
+    setForm({});
+    setFormError(null);
     setLoading(Boolean(projectId));
     setError(null);
   }, [currentProject?.id]);
