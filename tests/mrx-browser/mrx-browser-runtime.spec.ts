@@ -498,7 +498,7 @@ test("PendingReading queue isolates users and preserves legacy rows without assi
     { id: "legacy-unowned-reading", owner: null, status: "pending" },
     { id: result.userAId, owner: "user-a", status: "pending" },
     { id: result.userBId, owner: "user-b", status: "synced" },
-  ]);
+  ].sort((a, b) => a.id.localeCompare(b.id)));
 
   await page.evaluate(async () => {
     const api = (window as Window & { mrxTest: { setTestUser: (id: string) => Promise<void>; sync: (force: boolean) => Promise<unknown> } }).mrxTest;
