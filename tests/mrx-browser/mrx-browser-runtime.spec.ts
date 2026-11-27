@@ -387,6 +387,7 @@ test('online reconnection automatically retries the durable capture with the sam
 });
 
 test('real browser IndexedDB abort rolls back queue and photo as one transaction', async ({ page }) => {
+  await installBackend(page);
   await openHarness(page);
   const result = await page.evaluate(() => (window as Window & { mrxTest: { queueWithInjectedTransactionAbort: () => Promise<{ rejected: boolean; message: string }> } }).mrxTest.queueWithInjectedTransactionAbort());
   expect(result.rejected).toBe(true);
@@ -396,6 +397,7 @@ test('real browser IndexedDB abort rolls back queue and photo as one transaction
 
 
 test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates new captures by authenticated user', async ({ page }) => {
+  await installBackend(page);
   await openHarness(page);
   const result = await page.evaluate(async () => {
     const api = (window as Window & { mrxTest: {
