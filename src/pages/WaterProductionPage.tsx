@@ -95,7 +95,7 @@ export function WaterProductionPage() {
     const requestId=++loadGeneration.current;
     const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
     if(!pid){
-      lastLoadedProjectId.current=null;
+      lastLoadedProjectId.current=undefined;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
       setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);return;
     }
@@ -191,10 +191,10 @@ export function WaterProductionPage() {
 
   const uploadEvidence = async (projectId: string, meterId: string, file: File) => {
     const id = crypto.randomUUID();
-    const extension = photo.file.type.includes('png') ? 'png' : photo.file.type.includes('webp') ? 'webp' : 'jpg';
+    const extension = file.type.includes('png') ? 'png' : file.type.includes('webp') ? 'webp' : 'jpg';
     const path = `${projectId}/production/${meterId}/${id}.${extension}`;
     const result = await supabase.storage.from('meter-readings').upload(path, file, {
-      contentType: photo.file.type || 'image/jpeg',
+      contentType: file.type || 'image/jpeg',
       upsert: false,
     });
     if (result.error) throw new Error(`تعذر حفظ صورة عداد الإنتاج: ${result.error.message}`);
