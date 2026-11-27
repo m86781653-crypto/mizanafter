@@ -3,6 +3,7 @@
  * رقم العداد هو هوية: لا يُقبل إلا التطابق التام بعد التطبيع الآمن للتنسيق.
  */
 import { assertMeterImageQuality } from "./meter-image-quality";
+import { createSerialDeadlineQueue } from "./meter-ocr-queue";
 import { createMeterReadingDeadline, MeterReadingTimeoutError, withMeterReadingDeadline } from "./meter-reading-deadline";
 import { normalizeMeterReadingCandidate, type MeterReadingProfile } from "./meter-reading-profile";
 
@@ -27,7 +28,7 @@ const LOCAL_TESSERACT_ASSETS = [
 
 let prewarmed: Promise<boolean> | null = null;
 let localWorkerPromise: Promise<Awaited<ReturnType<typeof import("tesseract.js").createWorker>>> | null = null;
-let localWorkerQueue = Promise.resolve();
+const runLocalWorkerTask = createSerialDeadlineQueue();
 
 export function prewarmOcrAssets(): Promise<boolean> {
   if (typeof window === "undefined") return Promise.resolve(false);
@@ -164,52 +165,48 @@ export async function recognizeMeterImage(image: Blob | File | string, options: 
   if (typeof window === "undefined") throw new Error("OCR متاح في المتصفح فقط");
   const deadline = createMeterReadingDeadline();
   if (typeof image !== "string") await withMeterReadingDeadline(assertMeterImageQuality(image), deadline);
-  const previousRun = localWorkerQueue;
-  let releaseQueue: (() => void) | undefined;
-  localWorkerQueue = new Promise<void>((resolve) => { releaseQueue = resolve; });
-  await withMeterReadingDeadline(previousRun, deadline);
-  let worker: Awaited<ReturnType<typeof import("tesseract.js").createWorker>> | null = null;
-  try {
-    worker = await getLocalWorker(deadline);
-    const run = async () => {
-      const input = await preprocess(image); deadline.assertWithinDeadline();
-      const general = await worker!.recognize(input as never, {}, { text: true, blocks: true } as never);
-      const rawText = general.data.text ?? "";
-      const cleaned = flattenWords(general.data).filter((w) => w.text.length > 0);
-      const known = options.knownMeterNumber ? normalizeSerial(options.knownMeterNumber) : "";
-      const profile = options.profile ?? { displayType: null, integerDigits: null, decimalDigits: null, decimalSeparator: null, registerSemantics: null } satisfies MeterReadingProfile;
-      const fallback = !cleaned.length ? rawText.split(/\s+/).filter(Boolean).map((t) => ({ text: t.trim(), confidence: 0, height: 0 })) : [];
-      const allWords = [...cleaned, ...fallback];
-      const excluded = new Set((options.excludeNumbers ?? []).filter((v) => v != null && String(v).trim() !== "").map((v) => normalizeSerial(String(v))));
-      const serialProven = !known || allWords.some((w) => normalizeSerial(w.text) === known) || serialFoundInOcrText(rawText, known);
-      const decimalLike = allWords.some((w) => /\d[.,]\d/.test(normalizeDigits(w.text)));
-      const candidates = allWords.map((w) => ({ ...w, shape: readingShape(w.text, profile) })).filter((w) => w.shape.ok && w.shape.value != null && w.shape.value >= 0 && normalizeSerial(w.text) !== known && !excluded.has(normalizeSerial(w.text)) && !UNIT_RE.test(w.text.trim()) && !DATE_RE.test(normalizeDigits(w.text.trim())));
-      const prev = options.previousReading ?? null;
-      const scored = candidates.map((c) => { const digitLen = normalizeDigits(c.text).replace(/\D/g, "").length; let score = c.height * 2 + c.confidence + digitLen * 8; if (prev != null && c.shape.value != null) { if (c.shape.value >= prev) score += 25; if (Math.abs(c.shape.value - prev) <= Math.max(50, prev * 0.5)) score += 25; } return { ...c, score }; }).sort((a, b) => b.score - a.score);
-      const filteredPrev = scored.filter((c) => prev == null || c.shape.value !== prev); const seen = new Set<number>(); const usable = filteredPrev.filter((c) => { const v = c.shape.value as number; if (seen.has(v)) return false; seen.add(v); return true; }); const best = usable[0] ?? null; const second = usable[1] ?? null; const readingAmbiguous = (!!best && !!second && second.score >= best.score * 0.97) || (profile.decimalDigits == null && decimalLike);
-      const tokens: OcrToken[] = allWords.map((w) => ({ text: w.text, confidence: Math.round(w.confidence), height: Math.round(w.height), kind: classify(w.text, known, best ? w.text === best.text : false) }));
-      const matchedSerialToken = known ? allWords.find((w) => normalizeSerial(w.text) === known) : null;
-      const meterNumberMatch = serialProven ? (options.knownMeterNumber ?? null) : null;
-      const detectedMeterSerialNumber = matchedSerialToken?.text ?? null;
-      if (known && !serialProven) throw new Error(`عذراً، تعذر إثبات رقم العداد المرتبط (${options.knownMeterNumber}). أعد تصوير الرقم كاملاً وبوضوح.`);
-      if (readingAmbiguous) return { rawText, tokens, meterNumberMatch, detectedMeterSerialNumber, readingCandidate: null, readingValue: null, readingConfidence: 0, readingAmbiguous: true, otherTokens: tokens.filter((t) => t.kind !== "reading") };
-      deadline.assertWithinDeadline();
-      return { rawText, tokens, meterNumberMatch, detectedMeterSerialNumber, readingCandidate: best?.text ?? null, readingValue: best?.shape.value ?? null, readingConfidence: best ? Math.round(best.confidence) : 0, readingAmbiguous: false, otherTokens: tokens.filter((t) => t.kind !== "reading") };
-    };
+  return runLocalWorkerTask(deadline, async () => {
+    let worker: Awaited<ReturnType<typeof import("tesseract.js").createWorker>> | null = null;
     try {
-      return await withMeterReadingDeadline(run(), deadline);
+      worker = await getLocalWorker(deadline);
+      const run = async () => {
+        const input = await preprocess(image); deadline.assertWithinDeadline();
+        const general = await worker!.recognize(input as never, {}, { text: true, blocks: true } as never);
+        const rawText = general.data.text ?? "";
+        const cleaned = flattenWords(general.data).filter((w) => w.text.length > 0);
+        const known = options.knownMeterNumber ? normalizeSerial(options.knownMeterNumber) : "";
+        const profile = options.profile ?? { displayType: null, integerDigits: null, decimalDigits: null, decimalSeparator: null, registerSemantics: null } satisfies MeterReadingProfile;
+        const fallback = !cleaned.length ? rawText.split(/\s+/).filter(Boolean).map((t) => ({ text: t.trim(), confidence: 0, height: 0 })) : [];
+        const allWords = [...cleaned, ...fallback];
+        const excluded = new Set((options.excludeNumbers ?? []).filter((v) => v != null && String(v).trim() !== "").map((v) => normalizeSerial(String(v))));
+        const serialProven = !known || allWords.some((w) => normalizeSerial(w.text) === known) || serialFoundInOcrText(rawText, known);
+        const decimalLike = allWords.some((w) => /\d[.,]\d/.test(normalizeDigits(w.text)));
+        const candidates = allWords.map((w) => ({ ...w, shape: readingShape(w.text, profile) })).filter((w) => w.shape.ok && w.shape.value != null && w.shape.value >= 0 && normalizeSerial(w.text) !== known && !excluded.has(normalizeSerial(w.text)) && !UNIT_RE.test(w.text.trim()) && !DATE_RE.test(normalizeDigits(w.text.trim())));
+        const prev = options.previousReading ?? null;
+        const scored = candidates.map((c) => { const digitLen = normalizeDigits(c.text).replace(/\D/g, "").length; let score = c.height * 2 + c.confidence + digitLen * 8; if (prev != null && c.shape.value != null) { if (c.shape.value >= prev) score += 25; if (Math.abs(c.shape.value - prev) <= Math.max(50, prev * 0.5)) score += 25; } return { ...c, score }; }).sort((a, b) => b.score - a.score);
+        const filteredPrev = scored.filter((c) => prev == null || c.shape.value !== prev); const seen = new Set<number>(); const usable = filteredPrev.filter((c) => { const v = c.shape.value as number; if (seen.has(v)) return false; seen.add(v); return true; }); const best = usable[0] ?? null; const second = usable[1] ?? null; const readingAmbiguous = (!!best && !!second && second.score >= best.score * 0.97) || (profile.decimalDigits == null && decimalLike);
+        const tokens: OcrToken[] = allWords.map((w) => ({ text: w.text, confidence: Math.round(w.confidence), height: Math.round(w.height), kind: classify(w.text, known, best ? w.text === best.text : false) }));
+        const matchedSerialToken = known ? allWords.find((w) => normalizeSerial(w.text) === known) : null;
+        const meterNumberMatch = serialProven ? (options.knownMeterNumber ?? null) : null;
+        const detectedMeterSerialNumber = matchedSerialToken?.text ?? null;
+        if (known && !serialProven) throw new Error(`عذراً، تعذر إثبات رقم العداد المرتبط (${options.knownMeterNumber}). أعد تصوير الرقم كاملاً وبوضوح.`);
+        if (readingAmbiguous) return { rawText, tokens, meterNumberMatch, detectedMeterSerialNumber, readingCandidate: null, readingValue: null, readingConfidence: 0, readingAmbiguous: true, otherTokens: tokens.filter((t) => t.kind !== "reading") };
+        deadline.assertWithinDeadline();
+        return { rawText, tokens, meterNumberMatch, detectedMeterSerialNumber, readingCandidate: best?.text ?? null, readingValue: best?.shape.value ?? null, readingConfidence: best ? Math.round(best.confidence) : 0, readingAmbiguous: false, otherTokens: tokens.filter((t) => t.kind !== "reading") };
+      };
+      try {
+        return await withMeterReadingDeadline(run(), deadline);
+      } catch (error) {
+        if (error instanceof MeterReadingTimeoutError) throw error;
+        throw error;
+      }
     } catch (error) {
+      if (worker && localWorkerPromise) {
+        localWorkerPromise = null;
+        try { await worker.terminate(); } catch { /* best-effort worker recovery */ }
+      }
       if (error instanceof MeterReadingTimeoutError) throw error;
       throw error;
-    }
-  } catch (error) {
-    if (worker && localWorkerPromise) {
-      localWorkerPromise = null;
-      try { await worker.terminate(); } catch { /* best-effort worker recovery */ }
-    }
-    if (error instanceof MeterReadingTimeoutError) throw error;
-    throw error;
-  } finally {
-    releaseQueue?.();
-  }
+  
+  });
 }
