@@ -337,7 +337,7 @@ export function BillingPage() {
   const saveTariff=async()=>{
     if(!currentProject||!tariffForm.name_ar.trim()){setFormError('اسم التعرفة مطلوب');return;}
     const projectId = currentProject.id;
-    const tariffInput = { ...tariffForm, tiers: tariffInput.tiers.map(t => ({ ...t })) };
+    const tariffInput = { ...tariffForm, tiers: tariffForm.tiers.map(t => ({ ...t })) };
     const isCurrent = beginWrite('saveTariff', projectId);
     const baseLiters=Number(tariffInput.base_liters_per_person_per_day);
     const basePrice=Number(tariffInput.base_price_per_m3);
