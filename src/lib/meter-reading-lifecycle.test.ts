@@ -254,7 +254,8 @@ describe("meter reading lifecycle contracts", () => {
 
   test("readings page releases the meter sync scheduler on unmount and identity change", async () => {
     const page = await readPageSource();
-    const effectStart = page.indexOf("useEffect(() => {\\n    return startMeterReadingSync();");
+    const schedulerCall = page.indexOf("return startMeterReadingSync();");
+    const effectStart = page.lastIndexOf("useEffect(() => {", schedulerCall);
     const effectEnd = page.indexOf("}, [user?.id]);", effectStart);
     expect(effectStart).toBeGreaterThanOrEqual(0);
     expect(effectEnd).toBeGreaterThan(effectStart);
