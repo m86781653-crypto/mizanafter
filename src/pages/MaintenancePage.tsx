@@ -282,6 +282,7 @@ export function MaintenancePage() {
               if(error)throw error;
             },
             create: async () => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               if(!photoSnapshot)throw new Error('صورة عداد الإنتاج مطلوبة لإثبات القراءة الجديدة.');
               const value=Number(readingSnapshot);
               if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
@@ -313,10 +314,12 @@ export function MaintenancePage() {
               return intent;
             },
             markStarted: async (id) => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               const {error}=await supabase.rpc('mizan_mark_interruption_evidence_upload_started',{p_intent_id:id});
               if(error)throw error;
             },
             upload: async (objectPath,file) => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               const {error}=await supabase.storage.from('meter-readings').upload(objectPath,file,{
                 contentType:file.type||'image/jpeg',
                 upsert:false
