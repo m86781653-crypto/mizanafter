@@ -24,10 +24,11 @@ Current implementation deliberately preserves these boundaries:
 |---|---|
 | Repository | `m86781653-crypto/mizanafter` |
 | Work branch | `delivery/isolated-engineering-fixes-20261126` |
-| Current branch HEAD | `3ecb0fb6ee23b89768c92421f6ecb86f0069e995` |
+| Source and migration snapshot SHA | `3ecb0fb6ee23b89768c92421f6ecb86f0069e995` |
+| Documentation update commit | `955d195f64502cbfa8656aa4017accf8a5795fe4` |
 | Main SHA | `14c83a06ccf477253f6b2d1e2435d6e1c9d1af46` |
-| Compare | 136 commits ahead, 0 behind |
-| Application CI | Run `46153125103`, push, completed/success on exact current HEAD SHA |
+| Compare at source snapshot | 136 commits ahead, 0 behind; one subsequent documentation-only commit is recorded above |
+| Application CI | Run `46153125103`, push, completed/success on exact source/migration snapshot SHA `3ecb0fb6ee23b89768c92421f6ecb86f0069e995`; subsequent change is documentation-only |
 | Evidence date | 2026-11-28 |
 | Environment | GitHub source and CI only; no production access |
 
