@@ -121,6 +121,42 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     expect(calls).toEqual(["get", "cancel:intent-1", "create", "mark:intent-2", "upload"]);
   });
 
+  test("retries the same in-flight upload to its original path after an ambiguous mark response", async () => {
+    const calls: string[] = [];
+    const file = { size: 123, type: "image/jpeg" } as File;
+    const intentId = await prepareInterruptionEvidenceUpload({
+      getPending: async () => { calls.push("get"); return pending({ object_exists: false, object_valid: false }); },
+      cancel: async () => { calls.push("cancel"); },
+      create: async () => { calls.push("create"); return { id: "new", object_path: "new/path" }; },
+      markStarted: async (id) => { calls.push("mark:" + id); },
+      upload: async (path, uploadedFile) => {
+        expect(path).toBe("project/production/meter/interruption/outage/_staged/intent-1/evidence.jpg");
+        expect(uploadedFile).toBe(file);
+        calls.push("upload");
+      },
+      file,
+      reusablePendingFile: { intentId: "intent-1", file },
+    });
+    expect(intentId).toBe("intent-1");
+    expect(calls).toEqual(["get", "mark:intent-1", "upload"]);
+  });
+
+  test("reuses the same verified upload after an ambiguous upload response", async () => {
+    const calls: string[] = [];
+    const file = { size: 123, type: "image/jpeg" } as File;
+    const intentId = await prepareInterruptionEvidenceUpload({
+      getPending: async () => { calls.push("get"); return pending(); },
+      cancel: async () => { calls.push("cancel"); },
+      create: async () => { calls.push("create"); return { id: "new", object_path: "new/path" }; },
+      markStarted: async () => { calls.push("mark"); },
+      upload: async () => { calls.push("upload"); },
+      file,
+      reusablePendingFile: { intentId: "intent-1", file },
+    });
+    expect(intentId).toBe("intent-1");
+    expect(calls).toEqual(["get"]);
+  });
+
   test("does not cancel a pending intent when no replacement photo exists", async () => {
     const calls: string[] = [];
     await expect(prepareInterruptionEvidenceUpload({
