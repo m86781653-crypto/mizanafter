@@ -24,11 +24,10 @@ Current implementation deliberately preserves these boundaries:
 |---|---|
 | Repository | `m86781653-crypto/mizanafter` |
 | Work branch | `delivery/isolated-engineering-fixes-20261126` |
-| Implementation CI snapshot SHA | `6f32630b38ad778e4451b4b0dc9a9d60281bf368` |
-| Current branch HEAD at this update | `830bc04bff8071498da7a2a95de090a5748c526f` |
+| Current branch HEAD | `3ecb0fb6ee23b89768c92421f6ecb86f0069e995` |
 | Main SHA | `14c83a06ccf477253f6b2d1e2435d6e1c9d1af46` |
-| Compare | 126 commits ahead, 0 behind |
-| Application CI | Run `46152048395`, push, completed/success on implementation snapshot SHA `6f32630b38ad778e4451b4b0dc9a9d60281bf368`; newer run on current HEAD is pending at this update |
+| Compare | 136 commits ahead, 0 behind |
+| Application CI | Run `46153125103`, push, completed/success on exact current HEAD SHA |
 | Evidence date | 2026-11-28 |
 | Environment | GitHub source and CI only; no production access |
 
@@ -112,6 +111,9 @@ Added migration sequence:
 - `20261128220000_make_cleanup_claim_retry_idempotent.sql`
 - `20261128230000_add_owned_evidence_intent_lookup.sql`
 - `20261128240000_recheck_references_at_storage_delete.sql`
+- `20261128250000_block_multiversion_staged_cleanup.sql`
+- `20261128260000_preserve_intent_audit_without_operational_delete_fks.sql`
+- `20261128270000_revalidate_interruption_before_staged_upload.sql`
 
 Key controls:
 - Intent rows are not directly readable or writable by `authenticated`; access is through scoped RPCs.
@@ -120,7 +122,8 @@ Key controls:
 - The capture trigger requires a transaction-local marker set only by the governed interruption capture RPC. The interruption row/link update and intent commit occur in that same transaction.
 - Storage metadata lookup handles schemas with and without `archived_at`, selecting the current object version.
 - Storage metadata is read-only; object deletion is only through the Storage API.
-- Storage DELETE is denied unless a valid cleanup claim exists and no known database reference exists at policy evaluation time.
+- Storage DELETE is denied unless a valid cleanup claim exists, exactly one Storage metadata version exists, and no known database reference exists at policy evaluation time.
+- Intent audit rows do not add foreign-key delete blockers to core project/interruption/meter/reading/profile records; governed RPCs validate those relationships, and the Storage upload policy revalidates the live interruption and active meter.
 - No retention value is assigned; `expires_at` remains NULL.
 
 ### E02-2 — Maintenance client
@@ -138,7 +141,7 @@ Key controls:
 - Added explicit `verify_jwt = true` in `supabase/config.toml`.
 - The worker accepts only an intent ID; the path comes from the database claim.
 - It uses the authenticated user's Storage API permissions; no `service_role` key/path.
-- It calls Storage `info` and deletes only the exact current version ID when versioning is enabled. It refuses a current delete marker.
+- It calls Storage `info` and deletes only the exact current version ID when versioning is enabled. It refuses a current delete marker and fails closed when the versioning state cannot be confirmed.
 - The claim and Storage DELETE policy require exactly one Storage metadata version and recheck database references. Multi-version paths are blocked for manual review; no prior version is deleted by the worker.
 - No schedule or trigger invokes the worker.
 - Since `expires_at` remains NULL, all current intents are ineligible for cleanup.
@@ -171,7 +174,7 @@ Public references:
 
 ### Database contract tests
 
-- `supabase/tests/032_maintenance_lifecycle_final_contract.test.sql` now contains 54 assertions for the intent table, RLS/ACLs, triggers, staged Storage policies, retention default, cleanup RPC ACLs, version-aware metadata helper, and delete-time reference guard.
+- `supabase/tests/032_maintenance_lifecycle_final_contract.test.sql` now contains 56 assertions for the intent table, RLS/ACLs, triggers, staged Storage policies, retention default, cleanup RPC ACLs, version-aware metadata helper, and delete-time reference guard.
 - **Execution status:** Not run.
 - The existing `.github/workflows/database-contract.yml` supports manual `workflow_dispatch`; it does not run on pushes to this isolated delivery branch.
 - No workflow changes were made to force execution.
