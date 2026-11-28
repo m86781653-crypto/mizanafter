@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AlertTriangle, Activity, Wrench, Boxes, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { completeInterruptionEvidence, type InterruptionEvidenceState } from '@/lib/interruption-evidence-lifecycle';
+import { prepareInterruptionEvidenceUpload } from '@/lib/interruption-evidence-upload';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { Modal } from '@/components/ui/Modal';
@@ -255,27 +256,70 @@ export function MaintenancePage() {
           return data as InterruptionEvidenceState;
         },
         capture: async () => {
-          if(!photoSnapshot)throw new Error('صورة عداد الإنتاج مطلوبة لإثبات القراءة الجديدة.');
-          const value=Number(readingSnapshot);
-          if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
-          const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
-          if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
-          const ext=photoSnapshot.file.type.includes('png')?'png':photoSnapshot.file.type.includes('webp')?'webp':'jpg';
-          const path=`${projectId}/production/${meter}/interruption/${interruptionSnapshot.id}/${crypto.randomUUID()}.${ext}`;
-          const up=await supabase.storage.from('meter-readings').upload(path,photoSnapshot.file,{contentType:photoSnapshot.file.type||'image/jpeg',upsert:false});
-          if(up.error)throw up.error;
-          const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
-            if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
-            navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+          const intentId = await prepareInterruptionEvidenceUpload({
+            getPending: async () => {
+              const {data,error}=await supabase.rpc('mizan_get_pending_interruption_evidence_upload',{
+                p_interruption_id:interruptionSnapshot.id,
+                p_evidence_phase:phaseSnapshot
+              });
+              if(error)throw error;
+              return data as {
+                intent:{id:string;object_path:string};
+                object_exists:boolean;
+                object_valid:boolean;
+              } | null;
+            },
+            cancel: async (id) => {
+              const {error}=await supabase.rpc('mizan_cancel_interruption_evidence_upload_intent',{p_intent_id:id});
+              if(error)throw error;
+            },
+            create: async () => {
+              if(!photoSnapshot)throw new Error('صورة عداد الإنتاج مطلوبة لإثبات القراءة الجديدة.');
+              const value=Number(readingSnapshot);
+              if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
+              const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
+              if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
+              const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
+                if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
+                navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+              });
+              const {data,error}=await supabase.rpc('mizan_create_interruption_evidence_upload_intent',{
+                p_interruption_id:interruptionSnapshot.id,
+                p_evidence_phase:phaseSnapshot,
+                p_idempotency_key:crypto.randomUUID(),
+                p_expected_size:photoSnapshot.file.size,
+                p_expected_content_type:photoSnapshot.file.type||'image/jpeg',
+                p_reading_value:value,
+                p_detected_serial_number:serialSnapshot||productionMeters.find((m:any)=>m.id===meter)?.serial_number||'',
+                p_ai_confidence:confidenceSnapshot,
+                p_ai_model:'local-tesseract',
+                p_gps_lat:gps.lat,
+                p_gps_lng:gps.lng,
+                p_gps_accuracy:gps.accuracy
+              });
+              if(error)throw error;
+              const intent=data as {id:string;object_path:string}|null;
+              if(!intent?.id||!intent.object_path)throw new Error('INTERRUPTION_EVIDENCE_INTENT_INVALID');
+              return intent;
+            },
+            markStarted: async (id) => {
+              const {error}=await supabase.rpc('mizan_mark_interruption_evidence_upload_started',{p_intent_id:id});
+              if(error)throw error;
+            },
+            upload: async (objectPath,file) => {
+              const {error}=await supabase.storage.from('meter-readings').upload(objectPath,file,{
+                contentType:file.type||'image/jpeg',
+                upsert:false
+              });
+              if(error)throw error;
+            },
+            file:photoSnapshot?.file||null
           });
-          const {data,error}=await supabase.rpc('mizan_capture_interruption_meter_reading',{
-            p_interruption_id:interruptionSnapshot.id,p_reading_value:value,p_captured_at:new Date().toISOString(),
-            p_image_url:path,p_gps_lat:gps.lat,p_gps_lng:gps.lng,p_gps_accuracy:gps.accuracy,p_notes:null,p_evidence_phase:phaseSnapshot,
-            p_detected_serial_number:serialSnapshot,p_ai_confidence:confidenceSnapshot,p_ai_model:'local-tesseract'
-          });
+          const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intentId});
           if(error)throw error;
-          if(!data?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
-          return {reading_id:data.reading_id as string};
+          const finalized=data as {reading_id?:string}|null;
+          if(!finalized?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
+          return {reading_id:finalized.reading_id};
         },
         restore: async (readingId) => {
           const {error}=await supabase.rpc('mizan_restore_service_interruption',{
@@ -410,9 +454,9 @@ export function MaintenancePage() {
           : <>
               <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
               <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
-              <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب.</div>
+              <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب. إذا اكتمل رفع دليل في محاولة سابقة، يمكن استعادته دون إعادة رفعه؛ ولا يُحذف الملف عند غموض نتيجة الحفظ.</div>
             </>}
-        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing||(evidencePhase==='stop'&&!evidenceReading)} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'استكمال إعادة الخدمة':'التحقق والحفظ وإعادة الخدمة'):'حفظ دليل التوقف'}</button></div>
+        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'استكمال إعادة الخدمة':'التحقق والحفظ وإعادة الخدمة'):'حفظ دليل التوقف'}</button></div>
       </div>}
     </Modal>
     <Modal open={show} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">
