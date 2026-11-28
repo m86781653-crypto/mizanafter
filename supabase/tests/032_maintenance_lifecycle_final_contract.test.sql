@@ -1,5 +1,5 @@
 begin;
-select plan(51);
+select plan(52);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -201,6 +201,12 @@ select is(
   has_function_privilege('service_role','public.mizan_get_interruption_evidence_upload_intent(uuid)','EXECUTE'),
   false,
   'intent recovery does not grant service_role execution'
+);
+
+select ok(
+  position('water_production_readings' in pg_get_functiondef('private.mizan_interruption_evidence_cleanup_allowed(text)'::regprocedure)) > 0
+  and position('service_interruptions' in pg_get_functiondef('private.mizan_interruption_evidence_cleanup_allowed(text)'::regprocedure)) > 0,
+  'Storage delete guard rechecks live database references at delete time'
 );
 
 select * from finish();
