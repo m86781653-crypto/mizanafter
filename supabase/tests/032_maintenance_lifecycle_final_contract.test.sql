@@ -1,5 +1,5 @@
 begin;
-select plan(38);
+select plan(41);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -130,6 +130,23 @@ select is(
    where n.nspname='private' and p.proname='mizan_commit_interruption_evidence_intent'),
   1,
   'staged evidence trigger routine is private'
+);
+
+
+select is(
+  (select count(*)::integer from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+   where n.nspname='private' and p.proname='mizan_interruption_evidence_object_metadata'),
+  1,
+  'current Storage metadata resolver exists as a private read-only helper'
+);
+select is(
+  has_function_privilege('authenticated','private.mizan_interruption_evidence_object_metadata(text)','EXECUTE'),
+  false,
+  'authenticated users cannot call the internal Storage metadata resolver directly'
+);
+select ok(
+  position('archived_at' in pg_get_functiondef('private.mizan_interruption_evidence_object_metadata(text)'::regprocedure)) > 0,
+  'Storage metadata resolver accounts for versioned objects when archived_at is available'
 );
 
 select * from finish();
