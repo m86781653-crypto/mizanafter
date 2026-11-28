@@ -63,6 +63,8 @@ export function MaintenancePage() {
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
   const writeSequence = useRef<Record<string, number>>({});
+  const evidencePendingIntentIdRef = useRef<string|null>(null);
+  const evidencePendingFileRef = useRef<File|null>(null);
   const beginWrite = (key: string, projectId: string | undefined) => {
     const token = (writeSequence.current[key] || 0) + 1;
     writeSequence.current[key] = token;
@@ -89,6 +91,8 @@ export function MaintenancePage() {
     setEvidenceReading('');
     setEvidenceOcrSerial(null);
     setEvidenceOcrConfidence(null);
+    evidencePendingIntentIdRef.current = null;
+    evidencePendingFileRef.current = null;
     setExecutionOrder(null);
     setExecutionForm({});
     setLoading(Boolean(projectId));
@@ -211,6 +215,8 @@ export function MaintenancePage() {
   };
 
   const openEvidence=(x:Interruption,phase:'stop'|'restart')=>{
+    evidencePendingIntentIdRef.current = null;
+    evidencePendingFileRef.current = null;
     setEvidenceInterruption(x);setEvidencePhase(phase);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);setError(null);
   };
 
@@ -300,6 +306,8 @@ export function MaintenancePage() {
               if(error)throw error;
               const intent=data as {id:string;object_path:string}|null;
               if(!intent?.id||!intent.object_path)throw new Error('INTERRUPTION_EVIDENCE_INTENT_INVALID');
+              evidencePendingIntentIdRef.current = intent.id;
+              evidencePendingFileRef.current = photoSnapshot.file;
               return intent;
             },
             markStarted: async (id) => {
@@ -313,7 +321,10 @@ export function MaintenancePage() {
               });
               if(error)throw error;
             },
-            file:photoSnapshot?.file||null
+            file:photoSnapshot?.file||null,
+            reusablePendingFile:evidencePendingIntentIdRef.current&&evidencePendingFileRef.current
+              ? {intentId:evidencePendingIntentIdRef.current,file:evidencePendingFileRef.current}
+              : null
           });
           const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intentId});
           if(error)throw error;
@@ -330,7 +341,7 @@ export function MaintenancePage() {
           if(error)throw error;
         }
       });
-      if (isCurrent()) { setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
+      if (isCurrent()) { evidencePendingIntentIdRef.current=null;evidencePendingFileRef.current=null;setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
     }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
     finally{if (isCurrent()) setEvidenceSaving(false);}
   };
