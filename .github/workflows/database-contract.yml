@@ -246,6 +246,9 @@ jobs:
           fi
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY" node supabase/tests/runtime_interruption_evidence.integration.mjs
 
+      - name: Run operational numbering trigger dispatch regression contract
+        run: supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
+
       - name: Run authorization security contract
         run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
 
