@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(38);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -19,6 +19,118 @@ select is((select count(*)::integer from information_schema.columns where table_
 select is((select count(*)::integer from pg_trigger where tgname='mizan_fault_create_work_order' and tgrelid='public.faults'::regclass),1,'fault trigger automatically creates work order');
 select is(has_function_privilege('authenticated','public.mizan_update_work_order_status(uuid,text,text)','EXECUTE'),false,'legacy work-order status transition RPC remains retired');
 select is(has_function_privilege('service_role','public.mizan_maintenance_report(uuid,date,date)','EXECUTE'),false,'service_role is not used for reporting');
+
+
+select is(
+  (select count(*)::integer from information_schema.tables where table_schema='public' and table_name='interruption_evidence_upload_intents'),
+  1,
+  'durable interruption evidence intent table exists'
+);
+
+select is(
+  (select relrowsecurity from pg_class where oid='public.interruption_evidence_upload_intents'::regclass),
+  true,
+  'durable interruption evidence intent table enforces RLS'
+);
+
+select is(has_table_privilege('authenticated','public.interruption_evidence_upload_intents','SELECT'),false,'authenticated cannot read intent rows directly');
+select is(has_table_privilege('authenticated','public.interruption_evidence_upload_intents','INSERT'),false,'authenticated cannot insert intent rows directly');
+select is(has_table_privilege('authenticated','public.interruption_evidence_upload_intents','UPDATE'),false,'authenticated cannot update intent rows directly');
+select is(has_table_privilege('authenticated','public.interruption_evidence_upload_intents','DELETE'),false,'authenticated cannot delete intent rows directly');
+
+select is(
+  has_function_privilege('authenticated','public.mizan_create_interruption_evidence_upload_intent(uuid,text,uuid,bigint,text,numeric,text,numeric,text,numeric,numeric,numeric)','EXECUTE'),
+  true,
+  'authenticated can create intents only through the governed RPC'
+);
+select is(
+  has_function_privilege('anon','public.mizan_create_interruption_evidence_upload_intent(uuid,text,uuid,bigint,text,numeric,text,numeric,text,numeric,numeric,numeric)','EXECUTE'),
+  false,
+  'anonymous users cannot create interruption evidence intents'
+);
+select is(
+  has_function_privilege('authenticated','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  true,
+  'authenticated can finalize intents through the governed RPC'
+);
+select is(
+  has_function_privilege('anon','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  false,
+  'anonymous users cannot finalize interruption evidence intents'
+);
+select is(
+  has_function_privilege('service_role','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  false,
+  'the application finalization path does not grant service_role execution'
+);
+
+select is(
+  (select count(*)::integer from pg_trigger where tgname='trg_mizan_commit_interruption_evidence_intent' and tgrelid='public.water_production_readings'::regclass),
+  1,
+  'staged evidence insert has a transaction-bound intent validation trigger'
+);
+
+select is(
+  (select count(*)::integer from pg_policies
+   where schemaname='storage' and tablename='objects'
+     and policyname in (
+       'mizan_interruption_evidence_staged_insert_guard',
+       'mizan_interruption_evidence_staged_update_guard',
+       'mizan_interruption_evidence_staged_delete',
+       'mizan_interruption_evidence_staged_delete_guard'
+     )),
+  4,
+  'all four staged-object Storage policy guards exist'
+);
+
+select is(
+  (select count(*)::integer from pg_policies
+   where schemaname='storage' and tablename='objects'
+     and policyname in (
+       'mizan_interruption_evidence_staged_insert_guard',
+       'mizan_interruption_evidence_staged_update_guard',
+       'mizan_interruption_evidence_staged_delete_guard'
+     )
+     and permissive='RESTRICTIVE'),
+  3,
+  'staged-object insert, update, and delete restrictions are restrictive policies'
+);
+
+select is(
+  (select is_nullable from information_schema.columns
+   where table_schema='public' and table_name='interruption_evidence_upload_intents' and column_name='expires_at'),
+  'YES',
+  'intent expiry remains nullable until the owner approves retention'
+);
+select is(
+  (select column_default from information_schema.columns
+   where table_schema='public' and table_name='interruption_evidence_upload_intents' and column_name='expires_at'),
+  null::text,
+  'no default retention period is silently assigned'
+);
+
+select is(
+  has_function_privilege('authenticated','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE'),
+  true,
+  'legacy interruption capture RPC remains available to authenticated clients'
+);
+select is(
+  has_function_privilege('anon','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE'),
+  false,
+  'anonymous clients cannot capture interruption evidence'
+);
+select is(
+  has_function_privilege('service_role','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE'),
+  false,
+  'interruption capture does not add a service_role application path'
+);
+
+select is(
+  (select count(*)::integer from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+   where n.nspname='private' and p.proname='mizan_commit_interruption_evidence_intent'),
+  1,
+  'staged evidence trigger routine is private'
+);
 
 select * from finish();
 rollback;
