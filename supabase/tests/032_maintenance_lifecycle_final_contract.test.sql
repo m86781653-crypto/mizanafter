@@ -1,5 +1,5 @@
 begin;
-select plan(52);
+select plan(54);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -207,6 +207,17 @@ select ok(
   position('water_production_readings' in pg_get_functiondef('private.mizan_interruption_evidence_cleanup_allowed(text)'::regprocedure)) > 0
   and position('service_interruptions' in pg_get_functiondef('private.mizan_interruption_evidence_cleanup_allowed(text)'::regprocedure)) > 0,
   'Storage delete guard rechecks live database references at delete time'
+);
+
+select is(
+  (select count(*)::integer from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+   where n.nspname='private' and p.proname='mizan_interruption_evidence_object_version_count'),
+  1,
+  'Storage version-count helper exists privately'
+);
+select ok(
+  position('mizan_interruption_evidence_object_version_count' in pg_get_functiondef('private.mizan_interruption_evidence_cleanup_allowed(text)'::regprocedure)) > 0,
+  'cleanup Storage delete guard requires a single version and blocks implicit historical deletion'
 );
 
 select * from finish();
