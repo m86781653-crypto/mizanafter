@@ -97,13 +97,13 @@ select is(
 );
 
 select is(
-  (select is_nullable from information_schema.columns
+  (select is_nullable::text from information_schema.columns
    where table_schema='public' and table_name='interruption_evidence_upload_intents' and column_name='expires_at'),
   'YES',
   'intent expiry remains nullable until the owner approves retention'
 );
 select is(
-  (select column_default from information_schema.columns
+  (select column_default::text from information_schema.columns
    where table_schema='public' and table_name='interruption_evidence_upload_intents' and column_name='expires_at'),
   null::text,
   'no default retention period is silently assigned'
