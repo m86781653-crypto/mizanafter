@@ -233,7 +233,7 @@ export function MaintenancePage() {
   };
 
   const saveInterruptionEvidence=async()=>{
-    if(!currentProject||!evidenceInterruption||!evidencePhoto)throw new Error('صورة عداد الإنتاج مطلوبة.');
+    if(!currentProject||!evidenceInterruption)throw new Error('بيانات التوقف غير متاحة.');
     const projectId = currentProject.id;
     const interruptionSnapshot = { ...evidenceInterruption };
     const photoSnapshot = evidencePhoto;
@@ -242,7 +242,6 @@ export function MaintenancePage() {
     const serialSnapshot = evidenceOcrSerial;
     const confidenceSnapshot = evidenceOcrConfidence;
     const isCurrent = beginWrite('saveInterruptionEvidence', projectId);
-    const value=Number(readingSnapshot);if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
     setEvidenceSaving(true);
     try{
       await completeInterruptionEvidence({
@@ -256,6 +255,9 @@ export function MaintenancePage() {
           return data as InterruptionEvidenceState;
         },
         capture: async () => {
+          if(!photoSnapshot)throw new Error('صورة عداد الإنتاج مطلوبة لإثبات القراءة الجديدة.');
+          const value=Number(readingSnapshot);
+          if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
           const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
           if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
           const ext=photoSnapshot.file.type.includes('png')?'png':photoSnapshot.file.type.includes('webp')?'webp':'jpg';
@@ -403,10 +405,14 @@ export function MaintenancePage() {
     <Modal open={!!evidenceInterruption} onClose={()=>setEvidenceInterruption(null)} title={evidencePhase==='stop'?'توثيق قراءة عداد عند التوقف':'توثيق قراءة عداد عند إعادة التشغيل'} size="lg">
       {evidenceInterruption&&<div className="space-y-4">
         <div className="rounded-xl bg-neutral-50 p-4 text-sm"><b>{evidenceInterruption.interruption_number}</b><div className="text-neutral-500 mt-1">الصورة والقراءة والوقت والموقع تحفظ كدليل ميداني مرتبط بالتوقف.</div></div>
-        <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
-        <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
-        <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب.</div>
-        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing||!evidenceReading} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?'حفظ وإعادة الخدمة':'حفظ دليل التوقف'}</button></div>
+        {evidencePhase==='restart'&&evidenceInterruption.restart_reading_id
+          ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">يوجد دليل إعادة تشغيل محفوظ بالفعل. سيُستكمل إجراء إعادة الخدمة بالاعتماد على الدليل المسجل دون إعادة التقاط الصورة أو إنشاء قراءة مكررة.</div>
+          : <>
+              <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
+              <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
+              <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب.</div>
+            </>}
+        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing||(evidencePhase==='stop'&&!evidenceReading)} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'استكمال إعادة الخدمة':'التحقق والحفظ وإعادة الخدمة'):'حفظ دليل التوقف'}</button></div>
       </div>}
     </Modal>
     <Modal open={show} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">
