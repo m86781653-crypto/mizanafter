@@ -197,6 +197,34 @@ jobs:
           ORDER BY creation_source_class;
           SQL
 
+      - name: Run authenticated interruption evidence runtime integration (isolated local Supabase)
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL}"
+          : "${ANON_KEY:?Missing local ANON_KEY}"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_interruption_evidence_fixture.sql
+          supabase functions serve mizan-interruption-evidence-cleanup --no-verify-jwt > "$RUNNER_TEMP/mizan-interruption-evidence-edge.log" 2>&1 &
+          edge_pid=$!
+          trap 'kill "$edge_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 60); do
+            status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+              -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
+              --data '{}' "$API_URL/functions/v1/mizan-interruption-evidence-cleanup" || true)"
+            if [[ "$status" != "000" ]]; then ready=1; break; fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            cat "$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
+            echo "Local Edge Function did not become reachable." >&2
+            exit 1
+          fi
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$ANON_KEY" node supabase/tests/runtime_interruption_evidence.integration.mjs
+
       - name: Run authorization security contract
         run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
 
