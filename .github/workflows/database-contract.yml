@@ -204,7 +204,7 @@ jobs:
           set -euo pipefail
           status_env="$(supabase status -o env)"
           # Report exported variable NAMES only; never print local credentials.
-          printf '%s\\n' "$status_env" | sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/supabase status exported: \\1=<redacted>/p'
+          printf '%s\n' "$status_env" | sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/supabase status exported: \1=<redacted>/p'
           eval "$status_env"
           : "${DB_URL:?Missing local DB_URL}"
           API_URL="${API_URL:-http://127.0.0.1:54321}"
