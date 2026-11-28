@@ -278,6 +278,7 @@ export function MaintenancePage() {
               } | null;
             },
             cancel: async (id) => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               const {error}=await supabase.rpc('mizan_cancel_interruption_evidence_upload_intent',{p_intent_id:id});
               if(error)throw error;
             },
