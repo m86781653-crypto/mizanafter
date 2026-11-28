@@ -1,6 +1,8 @@
 export interface InterruptionEvidenceUploadIntent {
   id: string;
   object_path: string;
+  expected_size: number;
+  expected_content_type: string;
 }
 
 export interface PendingInterruptionEvidenceUpload {
@@ -26,7 +28,7 @@ export interface PrepareInterruptionEvidenceUploadInput {
 
 export async function prepareInterruptionEvidenceUpload(
   input: PrepareInterruptionEvidenceUploadInput,
-): Promise<string> {
+): Promise<InterruptionEvidenceUploadIntent> {
   const pending = await input.getPending();
   const samePendingFile = Boolean(
     pending &&
@@ -36,13 +38,13 @@ export async function prepareInterruptionEvidenceUpload(
   );
 
   if (pending?.object_exists && pending.object_valid && (!input.file || samePendingFile)) {
-    return pending.intent.id;
+    return pending.intent;
   }
 
   if (pending && input.file && samePendingFile && !pending.object_exists) {
     await input.markStarted(pending.intent.id);
     await input.upload(pending.intent.object_path, input.file);
-    return pending.intent.id;
+    return pending.intent;
   }
 
   if (!input.file) {
@@ -60,5 +62,5 @@ export async function prepareInterruptionEvidenceUpload(
 
   await input.markStarted(intent.id);
   await input.upload(intent.object_path, input.file);
-  return intent.id;
+  return intent;
 }
