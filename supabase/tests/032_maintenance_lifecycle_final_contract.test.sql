@@ -1,5 +1,5 @@
 begin;
-select plan(56);
+select plan(66);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -65,6 +65,31 @@ select is(
 );
 
 select is(
+  NOT EXISTS (
+    SELECT 1
+    FROM pg_default_acl d
+    JOIN pg_namespace n ON n.oid=d.defaclnamespace
+    CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+    JOIN pg_roles gr ON gr.oid=a.grantee
+    WHERE d.defaclrole='postgres'::regrole
+      AND d.defaclobjtype='f'
+      AND n.nspname='public'
+      AND gr.rolname='service_role'
+      AND a.privilege_type='EXECUTE'
+  ),
+  true,
+  'postgres public-schema default function privileges do not grant service_role execution'
+);
+
+select is(has_function_privilege('service_role','public.mizan_create_interruption_evidence_upload_intent(uuid,text,uuid,bigint,text,numeric,text,numeric,text,numeric,numeric,numeric)','EXECUTE'),false,'service_role cannot create interruption evidence intents');
+select is(has_function_privilege('authenticated','public.mizan_mark_interruption_evidence_upload_started(uuid)','EXECUTE'),true,'authenticated can mark the staged upload as started');
+select is(has_function_privilege('service_role','public.mizan_mark_interruption_evidence_upload_started(uuid)','EXECUTE'),false,'service_role cannot mark staged uploads as started');
+select is(has_function_privilege('authenticated','public.mizan_get_pending_interruption_evidence_upload(uuid,text)','EXECUTE'),true,'authenticated can retrieve its pending staged upload');
+select is(has_function_privilege('service_role','public.mizan_get_pending_interruption_evidence_upload(uuid,text)','EXECUTE'),false,'service_role cannot retrieve pending staged uploads');
+select is(has_function_privilege('authenticated','public.mizan_cancel_interruption_evidence_upload_intent(uuid)','EXECUTE'),true,'authenticated can cancel its interruption evidence intent');
+select is(has_function_privilege('service_role','public.mizan_cancel_interruption_evidence_upload_intent(uuid)','EXECUTE'),false,'service_role cannot cancel interruption evidence intents');
+
+select is(
   (select count(*)::integer from pg_trigger where tgname='trg_mizan_commit_interruption_evidence_intent' and tgrelid='public.water_production_readings'::regclass),
   1,
   'staged evidence insert has a transaction-bound intent validation trigger'
@@ -123,6 +148,17 @@ select is(
   has_function_privilege('service_role','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE'),
   false,
   'interruption capture does not add a service_role application path'
+);
+
+select is(
+  has_function_privilege('authenticated','public.mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)','EXECUTE'),
+  true,
+  'staged interruption capture retains the authenticated water-production RPC path'
+);
+select is(
+  has_function_privilege('service_role','public.mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)','EXECUTE'),
+  false,
+  'staged interruption capture does not expose the water-production RPC to service_role'
 );
 
 select is(
