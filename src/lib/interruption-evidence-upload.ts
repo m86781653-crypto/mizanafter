@@ -9,6 +9,11 @@ export interface PendingInterruptionEvidenceUpload {
   object_valid: boolean;
 }
 
+export interface ReusableInterruptionEvidenceFile {
+  intentId: string;
+  file: File;
+}
+
 export interface PrepareInterruptionEvidenceUploadInput {
   getPending: () => Promise<PendingInterruptionEvidenceUpload | null>;
   cancel: (intentId: string) => Promise<void>;
@@ -16,14 +21,27 @@ export interface PrepareInterruptionEvidenceUploadInput {
   markStarted: (intentId: string) => Promise<void>;
   upload: (objectPath: string, file: File) => Promise<void>;
   file: File | null;
+  reusablePendingFile?: ReusableInterruptionEvidenceFile | null;
 }
 
 export async function prepareInterruptionEvidenceUpload(
   input: PrepareInterruptionEvidenceUploadInput,
 ): Promise<string> {
   const pending = await input.getPending();
+  const samePendingFile = Boolean(
+    pending &&
+    input.file &&
+    input.reusablePendingFile?.intentId === pending.intent.id &&
+    input.reusablePendingFile.file === input.file,
+  );
 
-  if (pending?.object_exists && pending.object_valid && !input.file) {
+  if (pending?.object_exists && pending.object_valid && (!input.file || samePendingFile)) {
+    return pending.intent.id;
+  }
+
+  if (pending && input.file && samePendingFile && !pending.object_exists) {
+    await input.markStarted(pending.intent.id);
+    await input.upload(pending.intent.object_path, input.file);
     return pending.intent.id;
   }
 
