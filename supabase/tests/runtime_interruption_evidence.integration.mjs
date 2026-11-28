@@ -180,7 +180,31 @@ const restartIntent = await rpc('mizan_create_interruption_evidence_upload_inten
 }, token);
 assert(restartIntent?.id && restartIntent?.status === 'prepared', 'Restart intent fixture was not created');
 await rpc('mizan_mark_interruption_evidence_upload_started', { p_intent_id: restartIntent.id }, token);
+
+// Independent transport-failure path: fail the first POST before it reaches
+// Storage, then retry the exact same intent/object path with an ordinary request.
+const retryUrl = objectUrl(restartIntent.object_path);
+const fetchBeforeRetryFailure = globalThis.fetch;
+let injectedUploadFailure = false;
+globalThis.fetch = async (input, options) => {
+  if (!injectedUploadFailure && String(input) === retryUrl && options?.method === 'POST') {
+    injectedUploadFailure = true;
+    throw new TypeError('SIMULATED_UPLOAD_TRANSPORT_FAILURE_BEFORE_STORAGE_REQUEST');
+  }
+  return fetchBeforeRetryFailure(input, options);
+};
+try {
+  await assert.rejects(
+    () => upload(restartIntent.object_path, token, false),
+    /SIMULATED_UPLOAD_TRANSPORT_FAILURE_BEFORE_STORAGE_REQUEST/,
+  );
+} finally {
+  globalThis.fetch = fetchBeforeRetryFailure;
+}
+assert(injectedUploadFailure, 'The pre-Storage upload failure was not injected');
 await upload(restartIntent.object_path, token, false);
+assert.deepEqual(await download(restartIntent.object_path, token), png, 'Retried upload did not persist expected object bytes');
+console.log('PASS: upload failed after upload-start before Storage acceptance; retry of the same intent/object path succeeded');
 
 const edgeUrl = `${base}/functions/v1/mizan-interruption-evidence-cleanup`;
 const unauthenticatedEdge = await fetch(edgeUrl, {

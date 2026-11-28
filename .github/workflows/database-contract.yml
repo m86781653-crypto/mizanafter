@@ -202,10 +202,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          eval "$(supabase status -o env)"
+          status_env="$(supabase status -o env)"
+          # Report exported variable NAMES only; never print local credentials.
+          printf '%s\\n' "$status_env" | sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/supabase status exported: \\1=<redacted>/p'
+          eval "$status_env"
           : "${DB_URL:?Missing local DB_URL}"
           API_URL="${API_URL:-http://127.0.0.1:54321}"
-          : "${ANON_KEY:?Missing local ANON_KEY}"
+          # Supabase CLI versions expose the public API key under different names.
+          # Accept only public/anonymous key variables; never fall back to service_role.
+          ANON_KEY="${ANON_KEY:-${SUPABASE_ANON_KEY:-${PUBLISHABLE_KEY:-${SUPABASE_PUBLISHABLE_KEY:-}}}}"
+          : "${ANON_KEY:?Missing local anonymous/publishable API key (see redacted exported variable names above)}"
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_interruption_evidence_fixture.sql
           supabase functions serve mizan-interruption-evidence-cleanup --no-verify-jwt > "$RUNNER_TEMP/mizan-interruption-evidence-edge.log" 2>&1 &
           edge_pid=$!
