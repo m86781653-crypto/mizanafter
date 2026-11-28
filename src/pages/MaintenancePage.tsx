@@ -262,7 +262,7 @@ export function MaintenancePage() {
           return data as InterruptionEvidenceState;
         },
         capture: async () => {
-          const intentId = await prepareInterruptionEvidenceUpload({
+          const intent = await prepareInterruptionEvidenceUpload({
             getPending: async () => {
               const {data,error}=await supabase.rpc('mizan_get_pending_interruption_evidence_upload',{
                 p_interruption_id:interruptionSnapshot.id,
@@ -270,7 +270,7 @@ export function MaintenancePage() {
               });
               if(error)throw error;
               return data as {
-                intent:{id:string;object_path:string};
+                intent:{id:string;object_path:string;expected_size:number;expected_content_type:string};
                 object_exists:boolean;
                 object_valid:boolean;
               } | null;
@@ -304,7 +304,7 @@ export function MaintenancePage() {
                 p_gps_accuracy:gps.accuracy
               });
               if(error)throw error;
-              const intent=data as {id:string;object_path:string}|null;
+              const intent=data as {id:string;object_path:string;expected_size:number;expected_content_type:string}|null;
               if(!intent?.id||!intent.object_path)throw new Error('INTERRUPTION_EVIDENCE_INTENT_INVALID');
               evidencePendingIntentIdRef.current = intent.id;
               evidencePendingFileRef.current = photoSnapshot.file;
@@ -326,7 +326,10 @@ export function MaintenancePage() {
               ? {intentId:evidencePendingIntentIdRef.current,file:evidencePendingFileRef.current}
               : null
           });
-          const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intentId});
+          const {data:objectInfo,error:objectInfoError}=await supabase.storage.from('meter-readings').info(intent.object_path);
+          if(objectInfoError)throw objectInfoError;
+          if(!objectInfo||Number(objectInfo.size)!==intent.expected_size)throw new Error('EVIDENCE_STORAGE_OBJECT_SIZE_MISMATCH');
+          const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intent.id});
           if(error)throw error;
           const finalized=data as {reading_id?:string}|null;
           if(!finalized?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
