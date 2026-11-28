@@ -328,9 +328,11 @@ export function MaintenancePage() {
               ? {intentId:evidencePendingIntentIdRef.current,file:evidencePendingFileRef.current}
               : null
           });
+          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
           const {data:objectInfo,error:objectInfoError}=await supabase.storage.from('meter-readings').info(intent.object_path);
           if(objectInfoError)throw objectInfoError;
           if(!objectInfo||Number(objectInfo.size)!==intent.expected_size||(objectInfo.contentType&&objectInfo.contentType!==intent.expected_content_type))throw new Error('EVIDENCE_STORAGE_OBJECT_METADATA_MISMATCH');
+          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
           const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intent.id});
           if(error)throw error;
           const finalized=data as {reading_id?:string}|null;
