@@ -1,5 +1,5 @@
 begin;
-select plan(48);
+select plan(51);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -184,6 +184,23 @@ select is(
   has_function_privilege('anon','public.mizan_fail_interruption_evidence_upload_cleanup(uuid,uuid,text)','EXECUTE'),
   false,
   'anonymous users cannot mutate cleanup failure state'
+);
+
+
+select is(
+  has_function_privilege('authenticated','public.mizan_get_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  true,
+  'authenticated actors can recover their own pending intent by id'
+);
+select is(
+  has_function_privilege('anon','public.mizan_get_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  false,
+  'anonymous users cannot recover interruption evidence intents'
+);
+select is(
+  has_function_privilege('service_role','public.mizan_get_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  false,
+  'intent recovery does not grant service_role execution'
 );
 
 select * from finish();
