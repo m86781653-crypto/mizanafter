@@ -264,12 +264,14 @@ export function MaintenancePage() {
         capture: async () => {
           const intent = await prepareInterruptionEvidenceUpload({
             getPending: async () => {
-              const {data,error}=await supabase.rpc('mizan_get_pending_interruption_evidence_upload',{
-                p_interruption_id:interruptionSnapshot.id,
-                p_evidence_phase:phaseSnapshot
-              });
-              if(error)throw error;
-              return data as {
+              const pendingResult = evidencePendingIntentIdRef.current
+                ? await supabase.rpc('mizan_get_interruption_evidence_upload_intent',{p_intent_id:evidencePendingIntentIdRef.current})
+                : await supabase.rpc('mizan_get_pending_interruption_evidence_upload',{
+                    p_interruption_id:interruptionSnapshot.id,
+                    p_evidence_phase:phaseSnapshot
+                  });
+              if(pendingResult.error)throw pendingResult.error;
+              return pendingResult.data as {
                 intent:{id:string;object_path:string;expected_size:number;expected_content_type:string};
                 object_exists:boolean;
                 object_valid:boolean;
