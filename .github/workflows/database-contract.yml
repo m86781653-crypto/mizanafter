@@ -21,6 +21,7 @@ on:
     branches:
       - main
       - integration/reference-mirror-sync-complete-v2
+      - delivery/isolated-engineering-fixes-20261126
 
 concurrency:
   group: database-contract-${{ github.workflow }}-${{ github.ref }}
@@ -97,6 +98,80 @@ jobs:
           done
           echo "::error::Local Supabase failed to start after 4 attempts." >&2
           exit 1
+
+      - name: Diagnose service_role function ACL provenance (isolated local database)
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          if [[ -z "${DB_URL:-}" ]]; then
+            echo "Supabase local DB_URL was not provided by supabase status." >&2
+            exit 1
+          fi
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off <<'SQL'
+          SELECT 'DEFAULT_FUNCTION_ACL' AS section,
+                 pg_get_userbyid(d.defaclrole) AS owner_role,
+                 CASE WHEN d.defaclnamespace = 0 THEN '<global>' ELSE n.nspname END AS schema_name,
+                 d.defaclobjtype,
+                 d.defaclacl
+          FROM pg_default_acl d
+          LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+          WHERE d.defaclobjtype = 'f'
+          ORDER BY owner_role, schema_name;
+
+          SELECT 'ROLE_ATTRIBUTES' AS section, r.rolname, r.rolsuper, r.rolinherit,
+                 r.rolcreaterole, r.rolcreatedb, r.rolcanlogin, r.rolreplication, r.rolbypassrls
+          FROM pg_roles r
+          WHERE r.rolname IN ('service_role','authenticated','anon','postgres','authenticator','supabase_admin')
+          ORDER BY r.rolname;
+
+          SELECT 'ROLE_MEMBERSHIP' AS section,
+                 member_role.rolname AS member_role,
+                 granted_role.rolname AS granted_role,
+                 m.admin_option
+          FROM pg_auth_members m
+          JOIN pg_roles member_role ON member_role.oid = m.member
+          JOIN pg_roles granted_role ON granted_role.oid = m.roleid
+          WHERE member_role.rolname IN ('service_role','authenticated','anon')
+             OR granted_role.rolname IN ('service_role','authenticated','anon')
+          ORDER BY member_role.rolname, granted_role.rolname;
+
+          SELECT 'FUNCTION_EFFECTIVE_ACL' AS section,
+                 n.nspname AS schema_name,
+                 p.oid::regprocedure::text AS function_signature,
+                 pg_get_userbyid(p.proowner) AS owner_role,
+                 p.proacl AS stored_proacl,
+                 has_function_privilege('service_role',p.oid,'EXECUTE') AS service_role_execute,
+                 has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
+                 has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
+                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                   'grantee', CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE gr.rolname END,
+                   'privilege', x.privilege_type,
+                   'grantable', x.is_grantable
+                 ) ORDER BY x.grantee, x.privilege_type)
+                 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) x
+                 LEFT JOIN pg_roles gr ON gr.oid=x.grantee), '[]'::jsonb) AS effective_acl_entries
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname IN ('public','private')
+            AND p.proname IN (
+              'mizan_create_interruption_evidence_upload_intent',
+              'mizan_mark_interruption_evidence_upload_started',
+              'mizan_get_pending_interruption_evidence_upload',
+              'mizan_cancel_interruption_evidence_upload_intent',
+              'mizan_finalize_interruption_evidence_upload_intent',
+              'mizan_capture_interruption_meter_reading',
+              'mizan_capture_water_production_reading',
+              'mizan_interruption_evidence_upload_allowed',
+              'mizan_interruption_evidence_cleanup_allowed',
+              'mizan_commit_interruption_evidence_intent',
+              'mizan_claim_interruption_evidence_upload_cleanup',
+              'mizan_complete_interruption_evidence_upload_cleanup',
+              'mizan_fail_interruption_evidence_upload_cleanup',
+              'mizan_get_interruption_evidence_upload_intent'
+            )
+          ORDER BY n.nspname,p.proname,p.oid::regprocedure::text;
+          SQL
 
       - name: Run authorization security contract
         run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
