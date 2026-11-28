@@ -43,10 +43,40 @@ export default {
     }
 
     // The database claim is the only source of the object path. The caller cannot supply a path.
-    // Storage deletion uses the authenticated user's JWT and the claim-scoped Storage RLS policy.
+    // Inspect the current version first; when versioning is enabled, remove only that exact version.
+    const { data: objectInfo, error: infoError } = await ctx.supabase.storage
+      .from('meter-readings')
+      .info(claim.object_path);
+
+    if (infoError || !objectInfo) {
+      await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
+        p_intent_id: intentId,
+        p_claim_token: claim.claim_token,
+        p_error: infoError?.message ?? 'STORAGE_OBJECT_INFO_UNAVAILABLE',
+      });
+      return json({ error: 'تعذر التحقق من إصدار الملف الحالي؛ لم يُنفذ الحذف' }, 502);
+    }
+
+    const versionInfo = objectInfo as { version?: string; isDeleteMarker?: boolean };
+    if (versionInfo.isDeleteMarker) {
+      await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
+        p_intent_id: intentId,
+        p_claim_token: claim.claim_token,
+        p_error: 'CURRENT_STORAGE_VERSION_IS_DELETE_MARKER',
+      });
+      return json({ error: 'الإصدار الحالي علامة حذف؛ يلزم فحص الإصدارات السابقة يدوياً' }, 409);
+    }
+
+    // With versioning enabled, deleting by path would add a marker and retain the prior version.
+    // Delete only the identified current version; if an older version becomes current, the
+    // database completion check will fail closed and require a separate review.
+    const removeTarget = versionInfo.version
+      ? [{ path: claim.object_path, versionId: versionInfo.version }]
+      : [claim.object_path];
+
     const { error: removeError } = await ctx.supabase.storage
       .from('meter-readings')
-      .remove([claim.object_path]);
+      .remove(removeTarget);
 
     if (removeError) {
       await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
@@ -54,7 +84,7 @@ export default {
         p_claim_token: claim.claim_token,
         p_error: removeError.message,
       });
-      return json({ error: 'تعذر حذف الملف عبر Storage API؛ سُجلت محاولة التنظيف للفحص أو الإعادة' }, 502);
+      return json({ error: 'تعذر حذف الإصدار المحدد عبر Storage API؛ سُجلت محاولة التنظيف للفحص أو الإعادة' }, 502);
     }
 
     const { data: completed, error: completeError } = await ctx.supabase.rpc(
