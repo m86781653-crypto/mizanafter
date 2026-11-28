@@ -1,5 +1,5 @@
 begin;
-select plan(54);
+select plan(55);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -218,6 +218,13 @@ select is(
 select ok(
   position('mizan_interruption_evidence_object_version_count' in pg_get_functiondef('private.mizan_interruption_evidence_cleanup_allowed(text)'::regprocedure)) > 0,
   'cleanup Storage delete guard requires a single version and blocks implicit historical deletion'
+);
+
+select is(
+  (select count(*)::integer from pg_constraint
+   where conrelid='public.interruption_evidence_upload_intents'::regclass and contype='f'),
+  0,
+  'intent audit rows do not add foreign-key delete blockers to core operational entities'
 );
 
 select * from finish();
