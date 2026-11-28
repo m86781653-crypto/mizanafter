@@ -1,5 +1,5 @@
 begin;
-select plan(55);
+select plan(56);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -225,6 +225,12 @@ select is(
    where conrelid='public.interruption_evidence_upload_intents'::regclass and contype='f'),
   0,
   'intent audit rows do not add foreign-key delete blockers to core operational entities'
+);
+
+select ok(
+  position('service_interruptions' in pg_get_functiondef('private.mizan_interruption_evidence_upload_allowed(text)'::regprocedure)) > 0
+  and position('water_production_meters' in pg_get_functiondef('private.mizan_interruption_evidence_upload_allowed(text)'::regprocedure)) > 0,
+  'staged upload policy revalidates the live interruption and active production meter'
 );
 
 select * from finish();
