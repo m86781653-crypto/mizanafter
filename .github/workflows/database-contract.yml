@@ -171,6 +171,30 @@ jobs:
               'mizan_get_interruption_evidence_upload_intent'
             )
           ORDER BY n.nspname,p.proname,p.oid::regprocedure::text;
+
+          WITH supabase_admin_public_functions AS (
+            SELECT p.oid,
+                   p.oid::regprocedure::text AS function_signature,
+                   e.extname AS owning_extension
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            LEFT JOIN pg_depend d
+              ON d.classid = 'pg_proc'::regclass
+             AND d.objid = p.oid
+             AND d.refclassid = 'pg_extension'::regclass
+             AND d.deptype = 'e'
+            LEFT JOIN pg_extension e ON e.oid = d.refobjid
+            WHERE n.nspname = 'public'
+              AND p.proowner = 'supabase_admin'::regrole
+          )
+          SELECT 'SUPABASE_ADMIN_PUBLIC_FUNCTION_OWNERSHIP' AS section,
+                 COALESCE(owning_extension, '<not extension member>') AS creation_source_class,
+                 count(*)::integer AS function_count,
+                 count(*) FILTER (WHERE owning_extension IS NULL)::integer AS non_extension_function_count,
+                 (array_agg(function_signature ORDER BY function_signature))[1:20] AS sample_signatures
+          FROM supabase_admin_public_functions
+          GROUP BY owning_extension
+          ORDER BY creation_source_class;
           SQL
 
       - name: Run authorization security contract
