@@ -25,3 +25,7 @@ entrypoint = "./functions/admin-bootstrap-project-user/index.ts"
 [functions.admin-manage-project-user]
 verify_jwt = true
 entrypoint = "./functions/admin-manage-project-user/index.ts"
+
+[functions.mizan-interruption-evidence-cleanup]
+verify_jwt = true
+entrypoint = "./functions/mizan-interruption-evidence-cleanup/index.ts"
