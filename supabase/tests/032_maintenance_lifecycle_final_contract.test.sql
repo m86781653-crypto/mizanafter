@@ -1,5 +1,5 @@
 begin;
-select plan(41);
+select plan(48);
 
 select is(has_function_privilege('authenticated','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),true,'authenticated can assign through governed RPC');
 select is(has_function_privilege('anon','public.mizan_assign_work_order(uuid,text,date)','EXECUTE'),false,'anon cannot assign');
@@ -147,6 +147,43 @@ select is(
 select ok(
   position('archived_at' in pg_get_functiondef('private.mizan_interruption_evidence_object_metadata(text)'::regprocedure)) > 0,
   'Storage metadata resolver accounts for versioned objects when archived_at is available'
+);
+
+
+select is(
+  has_function_privilege('authenticated','public.mizan_claim_interruption_evidence_upload_cleanup(uuid)','EXECUTE'),
+  true,
+  'authenticated maintenance operators can claim eligible staged intents'
+);
+select is(
+  has_function_privilege('anon','public.mizan_claim_interruption_evidence_upload_cleanup(uuid)','EXECUTE'),
+  false,
+  'anonymous users cannot claim staged evidence cleanup'
+);
+select is(
+  has_function_privilege('service_role','public.mizan_claim_interruption_evidence_upload_cleanup(uuid)','EXECUTE'),
+  false,
+  'staged cleanup does not grant service_role execution'
+);
+select is(
+  has_function_privilege('authenticated','public.mizan_complete_interruption_evidence_upload_cleanup(uuid,uuid)','EXECUTE'),
+  true,
+  'authenticated claimants can complete cleanup reconciliation'
+);
+select is(
+  has_function_privilege('anon','public.mizan_complete_interruption_evidence_upload_cleanup(uuid,uuid)','EXECUTE'),
+  false,
+  'anonymous users cannot complete cleanup reconciliation'
+);
+select is(
+  has_function_privilege('authenticated','public.mizan_fail_interruption_evidence_upload_cleanup(uuid,uuid,text)','EXECUTE'),
+  true,
+  'authenticated claimants can record cleanup failures for retry'
+);
+select is(
+  has_function_privilege('anon','public.mizan_fail_interruption_evidence_upload_cleanup(uuid,uuid,text)','EXECUTE'),
+  false,
+  'anonymous users cannot mutate cleanup failure state'
 );
 
 select * from finish();
