@@ -1,8 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { completeInterruptionEvidence, type InterruptionEvidenceState } from "./interruption-evidence-lifecycle";
+import { prepareInterruptionEvidenceUpload, type PendingInterruptionEvidenceUpload } from "./interruption-evidence-upload";
 
 function state(overrides: Partial<InterruptionEvidenceState> = {}): InterruptionEvidenceState {
   return { status: "open", stop_reading_id: null, restart_reading_id: null, ...overrides };
+}
+
+function pending(overrides: Partial<PendingInterruptionEvidenceUpload> = {}): PendingInterruptionEvidenceUpload {
+  return {
+    intent: { id: "intent-1", object_path: "project/production/meter/interruption/outage/_staged/intent-1/evidence.jpg" },
+    object_exists: true,
+    object_valid: true,
+    ...overrides,
+  };
 }
 
 describe("interruption evidence ambiguous-outcome recovery", () => {
@@ -77,5 +87,64 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
       restore: async () => {},
     });
     expect(captureCalls).toBe(0);
+  });
+  test("resumes a verified uploaded intent after reopening without the local photo", async () => {
+    const calls: string[] = [];
+    const intentId = await prepareInterruptionEvidenceUpload({
+      getPending: async () => { calls.push("get"); return pending(); },
+      cancel: async () => { calls.push("cancel"); },
+      create: async () => { calls.push("create"); return { id: "new", object_path: "new/path" }; },
+      markStarted: async () => { calls.push("mark"); },
+      upload: async () => { calls.push("upload"); },
+      file: null,
+    });
+    expect(intentId).toBe("intent-1");
+    expect(calls).toEqual(["get"]);
+  });
+
+  test("cancels a previous intent before creating and uploading a replacement", async () => {
+    const calls: string[] = [];
+    const file = { size: 123, type: "image/jpeg" } as File;
+    const intentId = await prepareInterruptionEvidenceUpload({
+      getPending: async () => { calls.push("get"); return pending({ object_exists: false, object_valid: false }); },
+      cancel: async (id) => { calls.push("cancel:" + id); },
+      create: async () => { calls.push("create"); return { id: "intent-2", object_path: "new/path" }; },
+      markStarted: async (id) => { calls.push("mark:" + id); },
+      upload: async (path, uploadedFile) => {
+        expect(path).toBe("new/path");
+        expect(uploadedFile).toBe(file);
+        calls.push("upload");
+      },
+      file,
+    });
+    expect(intentId).toBe("intent-2");
+    expect(calls).toEqual(["get", "cancel:intent-1", "create", "mark:intent-2", "upload"]);
+  });
+
+  test("does not cancel a pending intent when no replacement photo exists", async () => {
+    const calls: string[] = [];
+    await expect(prepareInterruptionEvidenceUpload({
+      getPending: async () => { calls.push("get"); return pending({ object_exists: false, object_valid: false }); },
+      cancel: async () => { calls.push("cancel"); },
+      create: async () => { calls.push("create"); return { id: "new", object_path: "new/path" }; },
+      markStarted: async () => { calls.push("mark"); },
+      upload: async () => { calls.push("upload"); },
+      file: null,
+    })).rejects.toThrow("INTERRUPTION_EVIDENCE_CAPTURE_REQUIRED");
+    expect(calls).toEqual(["get"]);
+  });
+
+  test("preserves ambiguous upload outcomes for later reconciliation", async () => {
+    const calls: string[] = [];
+    const file = { size: 123, type: "image/jpeg" } as File;
+    await expect(prepareInterruptionEvidenceUpload({
+      getPending: async () => { calls.push("get"); return null; },
+      cancel: async () => { calls.push("cancel"); },
+      create: async () => { calls.push("create"); return { id: "intent-3", object_path: "new/path" }; },
+      markStarted: async () => { calls.push("mark"); },
+      upload: async () => { calls.push("upload"); throw new Error("upload response lost"); },
+      file,
+    })).rejects.toThrow("upload response lost");
+    expect(calls).toEqual(["get", "create", "mark", "upload"]);
   });
 });
