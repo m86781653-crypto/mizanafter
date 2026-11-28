@@ -57,7 +57,7 @@ export default {
       return json({ error: 'تعذر التحقق من إصدار الملف الحالي؛ لم يُنفذ الحذف' }, 502);
     }
 
-    const versionInfo = objectInfo as { version?: string; isDeleteMarker?: boolean };
+    const versionInfo = objectInfo as unknown as { version?: string; isDeleteMarker?: boolean };
     if (versionInfo.isDeleteMarker) {
       await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
         p_intent_id: intentId,
