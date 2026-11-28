@@ -57,7 +57,7 @@ export default {
       return json({ error: 'تعذر التحقق من إصدار الملف الحالي؛ لم يُنفذ الحذف' }, 502);
     }
 
-    const versionInfo = objectInfo as unknown as { version?: string; isDeleteMarker?: boolean };
+    const versionInfo = objectInfo as unknown as { version?: string; isVersioned?: boolean; isDeleteMarker?: boolean };
     if (versionInfo.isDeleteMarker) {
       await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
         p_intent_id: intentId,
@@ -65,6 +65,14 @@ export default {
         p_error: 'CURRENT_STORAGE_VERSION_IS_DELETE_MARKER',
       });
       return json({ error: 'الإصدار الحالي علامة حذف؛ يلزم فحص الإصدارات السابقة يدوياً' }, 409);
+    }
+    if (!versionInfo.version && versionInfo.isVersioned !== false) {
+      await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
+        p_intent_id: intentId,
+        p_claim_token: claim.claim_token,
+        p_error: 'STORAGE_VERSION_STATE_UNVERIFIED',
+      });
+      return json({ error: 'حالة إصدار Storage غير مؤكدة؛ لم يُنفذ الحذف' }, 409);
     }
 
     // With versioning enabled, deleting by path would add a marker and retain the prior version.
