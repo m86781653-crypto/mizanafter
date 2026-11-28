@@ -47,6 +47,27 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     expect(restoredWith).toEqual(["reading-existing"]);
   });
 
+  test("reconciles a committed stop capture after its response is lost", async () => {
+    let current = state();
+    let captureCalls = 0;
+
+    await completeInterruptionEvidence({
+      phase: "stop",
+      readState: async () => current,
+      capture: async () => {
+        captureCalls += 1;
+        current = { ...current, stop_reading_id: "stop-reading-1" };
+        throw new Error("capture response lost");
+      },
+      restore: async () => {
+        throw new Error("restore must not run for stop evidence");
+      },
+    });
+
+    expect(captureCalls).toBe(1);
+    expect(current.stop_reading_id).toBe("stop-reading-1");
+  });
+
   test("does not recapture stop evidence already committed by the server", async () => {
     let captureCalls = 0;
     await completeInterruptionEvidence({
