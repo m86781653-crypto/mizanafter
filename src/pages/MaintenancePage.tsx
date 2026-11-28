@@ -344,6 +344,7 @@ export function MaintenancePage() {
           return {reading_id:finalized.reading_id};
         },
         restore: async (readingId) => {
+          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
           const {error}=await supabase.rpc('mizan_restore_service_interruption',{
             p_interruption_id:interruptionSnapshot.id,
             p_restart_reading_id:readingId,
