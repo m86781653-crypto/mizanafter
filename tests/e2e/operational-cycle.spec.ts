@@ -151,7 +151,8 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await page.getByRole('button', { name: /تسجيل إيقاف المضخة وحساب الإنتاج/ }).click();
   cycleManualActionCount += 1;
   await expect(page.getByText('آخر دورات التشغيل')).toBeVisible();
-  await expect(page.locator('body')).toContainText(/125\s*م³/, { timeout: 45_000 }); // A-AUTO-03.
+  const productionLabel = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(125) + ' م³';
+  await expect(page.locator('body')).toContainText(productionLabel, { timeout: 45_000 }); // A-AUTO-03.
 
   const cycles = await restGet(request, alphaToken, `pump_operation_cycles?project_id=eq.${ids.alphaProject}&select=id,status,production_m3,started_at,stopped_at,started_by,stopped_by&order=started_at.desc`);
   expect(cycles).toHaveLength(1);
@@ -178,13 +179,13 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // D — On-Load dashboard check and Realtime observation; neither failure triggers app-code changes.
   await page.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(page.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
-  const dashboardOnLoad = /125\s*م³/.test(await page.locator('body').innerText());
+  const dashboardOnLoad = (await page.locator('body').innerText()).includes(productionLabel);
   if (!dashboardOnLoad) {
     console.log('A3_OBSERVATION D-DASHBOARD-ONLOAD: dashboard did not show 125 m3 on initial load; no application code or assertion was relaxed.');
   }
 
   await page.waitForTimeout(5_000);
-  const realtimeUpdated = /125\s*م³/.test(await realtimePage.locator('body').innerText());
+  const realtimeUpdated = (await realtimePage.locator('body').innerText()).includes(productionLabel);
   if (!realtimeUpdated) {
     console.log('A3_OBSERVATION D-REALTIME: dashboard card did not update automatically during the observation window.');
   }
