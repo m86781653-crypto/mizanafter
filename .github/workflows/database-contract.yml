@@ -33,7 +33,7 @@ permissions:
 
 jobs:
   postgres-contract:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Checkout
@@ -589,8 +589,6 @@ jobs:
       - name: Run operational cycle browser E2E (isolated local Supabase)
         if: steps.local_supabase.outcome == 'success'
         shell: bash
-        env:
-          MIZAN_A3_TEST_PASSWORD: MizanA3Fixture#2026
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"

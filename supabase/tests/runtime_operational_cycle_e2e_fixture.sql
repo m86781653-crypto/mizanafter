@@ -19,7 +19,7 @@ values
 -- Only real Auth password-grant sessions from these users are used for authorization assertions.
 DO $fixture$
 DECLARE
-  v_password CONSTANT text := 'MizanA3Fixture#2026';
+  v_password CONSTANT text := 'A3IsolatedOnly#Run463165#2026';
   v_user record;
   v_password_hash text;
 BEGIN

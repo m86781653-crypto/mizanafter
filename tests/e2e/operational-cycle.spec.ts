@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 
 const apiUrl = process.env.MIZAN_A3_SUPABASE_URL;
 const anonKey = process.env.MIZAN_A3_SUPABASE_ANON_KEY;
-const password = process.env.MIZAN_A3_TEST_PASSWORD;
+const password = 'A3IsolatedOnly#Run463165#2026';
 
 const ids = {
   alphaProject: '00000000-0000-4000-8000-000000000924',
@@ -20,7 +20,7 @@ const users = {
 };
 
 function requireRuntimeConfig(): asserts apiUrl is string {
-  if (!apiUrl || !anonKey || !password) {
+  if (!apiUrl || !anonKey) {
     throw new Error('A3 isolated Supabase runtime configuration is incomplete');
   }
 }
