@@ -236,6 +236,7 @@ jobs:
             u.email,
             u.instance_id,
             (u.email_confirmed_at IS NOT NULL) AS email_confirmed,
+            left(u.encrypted_password, 7) AS password_hash_prefix_and_cost,
             (u.encrypted_password = extensions.crypt(
               'MizanRuntimeTest#2026',
               u.encrypted_password
@@ -248,7 +249,17 @@ jobs:
               FROM auth.identities i
               WHERE i.user_id = u.id
                 AND i.provider = 'email'
-            ) AS email_identity_exists
+            ) AS email_identity_exists,
+            EXISTS (
+              SELECT 1
+              FROM auth.identities i
+              WHERE i.user_id = u.id
+                AND i.provider = 'email'
+                AND i.provider_id = u.id::text
+                AND i.identity_data ->> 'sub' = u.id::text
+                AND i.identity_data ->> 'email' = u.email
+                AND i.identity_data ->> 'email_verified' = 'true'
+            ) AS email_identity_matches_user
           FROM auth.users u
           WHERE u.id = '00000000-0000-4000-8000-000000000904'
             AND u.email = 'dbv-runtime-user@test.invalid';

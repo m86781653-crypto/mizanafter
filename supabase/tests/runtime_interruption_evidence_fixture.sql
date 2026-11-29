@@ -10,19 +10,90 @@ values ('00000000-0000-4000-8000-000000000903','DBV Runtime Project','00000000-0
 
 -- GoTrue password lookup scopes users to uuid.Nil; auth.users.instance_id is nullable
 -- and has no default, so this isolated user must explicitly use the default instance.
-insert into auth.users(
- id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,
- raw_app_meta_data,raw_user_meta_data,created_at,updated_at
-) values (
-'00000000-0000-4000-8000-000000000904',
- '00000000-0000-0000-0000-000000000000',
- 'authenticated','authenticated','dbv-runtime-user@test.invalid',
- extensions.crypt('MizanRuntimeTest#2026',extensions.gen_salt('bf')),
- now(),
- '{"provider":"email","providers":["email"]}'::jsonb,
- '{"full_name":"DBV Runtime User","role":"operations_maintenance","must_change_password":false}'::jsonb,
- now(),now()
+-- GoTrue's current password implementation uses bcrypt.DefaultCost (10).
+-- Generate the bcrypt hash with pgcrypto crypt/gen_salt at the same cost and verify
+-- it before inserting so a non-compatible hash fails the fixture immediately.
+DO $fixture$
+DECLARE
+  v_password CONSTANT text := 'MizanRuntimeTest#2026';
+  v_password_hash text;
+BEGIN
+  v_password_hash := extensions.crypt(v_password, extensions.gen_salt('bf', 10));
+
+  IF v_password_hash IS NULL
+     OR v_password_hash <> extensions.crypt(v_password, v_password_hash) THEN
+    RAISE EXCEPTION 'DBV runtime fixture bcrypt hash self-verification failed';
+  END IF;
+
+  INSERT INTO auth.users(
+    id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,
+    raw_app_meta_data,raw_user_meta_data,created_at,updated_at
+  ) VALUES (
+    '00000000-0000-4000-8000-000000000904',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated','authenticated','dbv-runtime-user@test.invalid',
+    v_password_hash,
+    now(),
+    '{"provider":"email","providers":["email"]}'::jsonb,
+    '{"full_name":"DBV Runtime User","role":"operations_maintenance","must_change_password":false}'::jsonb,
+    now(),now()
+  );
+END
+$fixture$;
+
+-- A direct auth.users insert bypasses GoTrue's identity creation path.
+-- Email identity provider_id is the auth.users UUID string; identity_data.sub
+-- carries the same value, and email_verified reflects the confirmed fixture email.
+-- auth.identities.id is a separate UUID primary key with a database default.
+INSERT INTO auth.identities(
+  provider_id,user_id,identity_data,provider,created_at,updated_at
+) VALUES (
+  '00000000-0000-4000-8000-000000000904',
+  '00000000-0000-4000-8000-000000000904',
+  jsonb_build_object(
+    'sub','00000000-0000-4000-8000-000000000904',
+    'email','dbv-runtime-user@test.invalid',
+    'email_verified',true
+  ),
+  'email',
+  now(),now()
 );
+
+-- Fail at fixture setup if GoTrue-compatible credentials or email identity
+-- were not persisted exactly as required by the runtime integration.
+DO $fixture_assert$
+DECLARE
+  v_user_id CONSTANT uuid := '00000000-0000-4000-8000-000000000904';
+  v_password CONSTANT text := 'MizanRuntimeTest#2026';
+  v_password_hash text;
+  v_identity_count integer;
+BEGIN
+  SELECT encrypted_password
+    INTO v_password_hash
+  FROM auth.users
+  WHERE id = v_user_id
+    AND email = 'dbv-runtime-user@test.invalid';
+
+  IF v_password_hash IS NULL
+     OR v_password_hash <> extensions.crypt(v_password, v_password_hash) THEN
+    RAISE EXCEPTION 'DBV runtime fixture stored bcrypt hash does not match test password';
+  END IF;
+
+  SELECT count(*)::integer
+    INTO v_identity_count
+  FROM auth.identities
+  WHERE user_id = v_user_id
+    AND provider = 'email'
+    AND provider_id = v_user_id::text
+    AND identity_data ->> 'sub' = v_user_id::text
+    AND identity_data ->> 'email' = 'dbv-runtime-user@test.invalid'
+    AND identity_data ->> 'email_verified' = 'true';
+
+  IF v_identity_count <> 1 THEN
+    RAISE EXCEPTION 'DBV runtime fixture expected exactly one matching email identity; found %', v_identity_count;
+  END IF;
+END
+$fixture_assert$;
 
 -- Seed the operational profile required by this isolated runtime fixture.
 -- The prior clean-chain CI run inserted auth.users successfully but found no
