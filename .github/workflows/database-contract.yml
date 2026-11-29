@@ -268,25 +268,41 @@ jobs:
           edge_pid=$!
           trap 'kill "$edge_pid" 2>/dev/null || true' EXIT
           ready=0
+          last_status="000"
           for attempt in $(seq 1 60); do
-            status="$(curl -sS -o /dev/null -w '%{http_code}' -X POST \
+            # Kong can accept the TCP connection and still return 502 while the
+            # Edge Runtime container is starting. A non-000 status is not readiness.
+            # This unauthenticated request must reach the function wrapper and return
+            # its expected 401 before the runtime is considered available.
+            last_status="$(curl -sS -o "$RUNNER_TEMP/mizan-edge-readiness-body.txt" -w '%{http_code}' -X POST \
               -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
               --data '{}' "$API_URL/functions/v1/mizan-interruption-evidence-cleanup" || true)"
-            if [[ "$status" != "000" ]]; then ready=1; break; fi
+            if [[ "$last_status" == "401" ]]; then ready=1; break; fi
             sleep 2
           done
           if [[ "$ready" != "1" ]]; then
             cat "$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
-            echo "Local Edge Function did not become reachable." >&2
+            echo "::error::Local Edge Function did not reach its expected unauthenticated 401 response (last HTTP status: $last_status)." >&2
             exit 1
           fi
           # Verify actual container delivery without printing SUPABASE_JWKS.
-          edge_container="$(docker ps --format '{{.ID}} {{.Names}}' | awk '$2 ~ /edge_runtime/ {print $1; exit}')"
-          if [[ -z "$edge_container" ]]; then
-            echo "::error::Edge Runtime container was not found after readiness."
+          # The runtime can be recreated during startup; retry the inspect rather
+          # than failing on a stale ID returned by a concurrent docker ps snapshot.
+          inspected=0
+          for attempt in $(seq 1 10); do
+            edge_container="$(docker ps --format '{{.ID}} {{.Names}}' | awk '$2 ~ /edge_runtime/ {print $1; exit}')"
+            if [[ -n "$edge_container" ]] && \
+              docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$edge_container" \
+                > "$RUNNER_TEMP/mizan-edge-runtime.env" 2>/dev/null; then
+              inspected=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$inspected" != "1" ]]; then
+            echo "::error::Edge Runtime container could not be inspected after the function returned its expected 401 response." >&2
             exit 1
           fi
-          docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$edge_container" > "$RUNNER_TEMP/mizan-edge-runtime.env"
           python3 - "$jwks_file" "$RUNNER_TEMP/mizan-edge-runtime.env" <<'PY' > "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
           import hashlib
           import json
