@@ -49,7 +49,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v2
         with:
-          version: 2.54.1
+          version: 3.4.0
 
       - name: Validate migration ordering
         shell: bash
@@ -89,10 +89,15 @@ jobs:
           # not only PostgreSQL. CLI status exports API_URL and public auth keys only
           # for services that are actually running. Never use a remote project.
           cli_version="$(supabase --version)"
-          if [[ "$cli_version" != *"2.54.1"* ]]; then
-            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 2.54.1)." >&2
+          if [[ "$cli_version" != *"3.4.0"* ]]; then
+            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.4.0)." >&2
             exit 1
           fi
+          # Generate a fresh ES256 key for this isolated CI stack only. The private
+          # JWK is stored under RUNNER_TEMP and is never committed or printed.
+          export SUPABASE_AUTH_SIGNING_KEYS_PATH="$RUNNER_TEMP/mizan-local-auth-signing-keys.json"
+          printf '[]\n' > "$SUPABASE_AUTH_SIGNING_KEYS_PATH"
+          supabase gen signing-key --algorithm ES256 --append
           for attempt in 1 2 3 4; do
             if supabase start; then
               exit 0
@@ -214,7 +219,7 @@ jobs:
           eval "$status_env"
           : "${DB_URL:?Missing local DB_URL}"
           : "${API_URL:?Missing local API_URL exported by Supabase CLI}"
-          # Supabase CLI v2.54.1 derives these values from local config and running
+          # Supabase CLI v3.4.0 derives these values from local config and running
           # services: PUBLISHABLE_KEY is current; ANON_KEY is the legacy public key.
           # Do not accept SECRET_KEY or SERVICE_ROLE_KEY under any circumstances.
           LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
@@ -280,7 +285,16 @@ jobs:
           const segments = body.access_token.split('.');
           if (segments.length !== 3) throw new Error('Local Auth diagnostic access token is not a compact JWT');
           const header = JSON.parse(Buffer.from(segments[0], 'base64url').toString('utf8'));
-          console.log(`Local Auth JWT protected header metadata: alg=${typeof header.alg === 'string' ? header.alg : '<missing>'}, kid=${typeof header.kid === 'string' ? header.kid : '<missing>'}`);
+          const metadata = {
+            alg: typeof header.alg === 'string' ? header.alg : '',
+            kid: typeof header.kid === 'string' ? header.kid : '',
+          };
+          console.log(`Local Auth JWT protected header metadata: alg=${metadata.alg || '<missing>'}, kid=${metadata.kid || '<missing>'}`);
+          require('node:fs').writeFileSync(
+            `${process.env.RUNNER_TEMP}/mizan-local-auth-jwt-header.json`,
+            JSON.stringify(metadata),
+            { mode: 0o600 },
+          );
           NODE
 
           # Resolve the local Auth signing public keys from the running stack.
@@ -298,6 +312,7 @@ jobs:
           node - "$jwks_file" <<'NODE'
           const fs = require('node:fs');
           const jwks = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const header = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/mizan-local-auth-jwt-header.json`, 'utf8'));
           if (!jwks || !Array.isArray(jwks.keys)) {
             throw new Error('Local Auth JWKS response does not contain a keys array');
           }
@@ -312,8 +327,15 @@ jobs:
           if (signingKeys.length === 0) {
             throw new Error('Local Auth JWKS contains no usable asymmetric public signing keys');
           }
+          if (!header.alg || !header.kid) {
+            throw new Error('Local Auth JWT protected header is missing alg or kid');
+          }
+          const matchingKeys = signingKeys.filter((key) => key.kid === header.kid && key.alg === header.alg);
+          if (matchingKeys.length !== 1) {
+            throw new Error(`Local Auth JWT header has no unique matching public JWKS key (alg=${header.alg}, kid_present=${Boolean(header.kid)}, matches=${matchingKeys.length})`);
+          }
           const algorithms = [...new Set(signingKeys.map((key) => key.alg || 'unspecified'))].sort();
-          console.log(`Local Auth JWKS validated: total_keys=${jwks.keys.length}, signing_keys=${signingKeys.length}, algorithms=${algorithms.join(',')}`);
+          console.log(`Local Auth JWKS validated: total_keys=${jwks.keys.length}, signing_keys=${signingKeys.length}, algorithms=${algorithms.join(',')}, jwt_key_match=1`);
           NODE
           export SUPABASE_JWKS="$(cat "$jwks_file")"
           supabase functions serve mizan-interruption-evidence-cleanup --no-verify-jwt > "$RUNNER_TEMP/mizan-interruption-evidence-edge.log" 2>&1 &
