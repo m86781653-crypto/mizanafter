@@ -373,6 +373,37 @@ jobs:
             echo "::warning::Edge Function runtime log file was not found: $edge_log"
           fi
 
+          # A gateway 502 can originate below the CLI process. Inspect only local
+          # Edge Runtime/Kong container state and sanitized diagnostic log lines.
+          mapfile -t runtime_containers < <(
+            docker ps -a --format '{{.Names}}' |
+              grep -E '(^|_)(edge_runtime|kong)(_|$)' || true
+          )
+          if [[ ${#runtime_containers[@]} -eq 0 ]]; then
+            echo "No Edge Runtime/Kong containers were present for diagnostics."
+          fi
+          for container in "${runtime_containers[@]}"; do
+            docker inspect --format='container={{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$container" 2>/dev/null || true
+            raw_log="$RUNNER_TEMP/${container##*/}.log"
+            docker logs --tail 200 "$container" > "$raw_log" 2>&1 || true
+            python3 - "$raw_log" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          patterns = re.compile(r'error|fatal|panic|exception|failed|uncaught|listen|runtime|module', re.I)
+          sensitive = re.compile(r'authorization|bearer|api.?key|access.?token|refresh.?token|password|secret|private.?key|jwks', re.I)
+          jwt = re.compile(r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
+          for line in path.read_text(errors='replace').splitlines():
+              if not patterns.search(line) or sensitive.search(line):
+                  continue
+              line = jwt.sub('[JWT_REDACTED]', line)
+              line = re.sub(r'(?i)(bearer\s+)[^\s,;]+', r'\1[REDACTED]', line)
+              print(line[:1000])
+          PY
+          done
+
       - name: Run operational numbering trigger dispatch regression contract
         run: supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
 
