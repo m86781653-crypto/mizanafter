@@ -93,10 +93,10 @@ jobs:
             echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.4.0)." >&2
             exit 1
           fi
-          # Generate a fresh ES256 key for this isolated CI stack only. The private
-          # JWK is stored under RUNNER_TEMP and is never committed or printed.
-          export SUPABASE_AUTH_SIGNING_KEYS_PATH="$RUNNER_TEMP/mizan-local-auth-signing-keys.json"
-          printf '[]\n' > "$SUPABASE_AUTH_SIGNING_KEYS_PATH"
+          # Generate a fresh ES256 key for this isolated CI stack only.
+          # Supabase CLI resolves auth.signing_keys_path relative to supabase/.
+          # The generated private JWK is ignored by Git and never printed.
+          printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append
           for attempt in 1 2 3 4; do
             if supabase start; then
