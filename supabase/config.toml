@@ -1,5 +1,5 @@
 [auth]
-signing_keys_path = "env(SUPABASE_AUTH_SIGNING_KEYS_PATH)"
+signing_keys_path = "./signing_keys.json"
 
 [functions.create-project]
 verify_jwt = true
