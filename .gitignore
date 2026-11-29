@@ -21,3 +21,6 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# Ephemeral local Supabase Auth signing key (generated in CI only)
+/supabase/signing_keys.json
