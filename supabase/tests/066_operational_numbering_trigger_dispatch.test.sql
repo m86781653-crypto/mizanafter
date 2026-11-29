@@ -42,7 +42,7 @@ WITH inserted AS (
 )
 SELECT ok((SELECT customer_number ~ '^CUS-[0-9]{6}$' FROM inserted), 'customer number is generated with the established CUS prefix and six-digit sequence');
 WITH inserted AS (
-  INSERT INTO public.meters(id,project_id,meter_number) VALUES ('00000000-0000-4000-8000-000000000914','00000000-0000-4000-8000-000000000903',null) RETURNING meter_number
+  INSERT INTO public.meters(id,project_id,meter_number,serial_number) VALUES ('00000000-0000-4000-8000-000000000914','00000000-0000-4000-8000-000000000903',null,'DBV-METER-SERIAL-066') RETURNING meter_number
 )
 SELECT ok((SELECT meter_number ~ '^MTR-[0-9]{6}$' FROM inserted), 'meter number is generated with the established MTR prefix and six-digit sequence');
 WITH inserted AS (
