@@ -18,6 +18,10 @@ const headers = (token) => ({
   'Content-Type': 'application/json',
 });
 const fail = (message) => { throw new Error(message); };
+function logHttpFailure(method, path, status, responseBody) {
+  console.error(`[HTTP FAILURE] ${method} ${path} returned ${status}`);
+  console.error(`[HTTP RESPONSE BODY] ${responseBody || '<empty response body>'}`);
+}
 
 async function jsonRequest(path, init = {}, token = null) {
   const response = await fetch(`${base}${path}`, {
@@ -27,7 +31,10 @@ async function jsonRequest(path, init = {}, token = null) {
   const raw = await response.text();
   let body;
   try { body = raw ? JSON.parse(raw) : null; } catch { body = raw; }
-  if (!response.ok) fail(`${init.method || 'GET'} ${path} failed (${response.status}): ${raw}`);
+  if (!response.ok) {
+    logHttpFailure(init.method || 'GET', path, response.status, raw);
+    fail(`${init.method || 'GET'} ${path} failed (${response.status}): ${raw}`);
+  }
   return body;
 }
 async function rpc(name, args, token) {
@@ -50,6 +57,7 @@ async function upload(path, token, loseResponse = false) {
   if (!loseResponse) {
     const response = await fetch(url, init);
     const raw = await response.text();
+    if (!response.ok) logHttpFailure('POST', '/storage/v1/object/meter-readings/[redacted-path]', response.status, raw);
     assert(response.ok, `Storage upload failed (${response.status}): ${raw}`);
     return;
   }
@@ -76,7 +84,11 @@ async function download(path, token) {
   const response = await fetch(`${base}/storage/v1/object/authenticated/meter-readings/${path.split('/').map(encodeURIComponent).join('/')}`, {
     headers: { apikey: anonKey, Authorization: `Bearer ${token}` },
   });
-  assert(response.ok, `Storage object is not readable after lifecycle step: ${response.status} ${await response.text()}`);
+  if (!response.ok) {
+    const raw = await response.text();
+    logHttpFailure('GET', '/storage/v1/object/authenticated/meter-readings/[redacted-path]', response.status, raw);
+    fail(`Storage object is not readable after lifecycle step: ${response.status} ${raw}`);
+  }
   return Buffer.from(await response.arrayBuffer());
 }
 
@@ -219,7 +231,12 @@ const edgeResponse = await fetch(edgeUrl, {
   headers: { apikey: anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   body: JSON.stringify({ intent_id: restartIntent.id }),
 });
-const edgeBody = await edgeResponse.json();
+const edgeRaw = await edgeResponse.text();
+let edgeBody;
+try { edgeBody = edgeRaw ? JSON.parse(edgeRaw) : null; } catch { edgeBody = edgeRaw; }
+if (!edgeResponse.ok || edgeBody?.status !== 'not_eligible') {
+  logHttpFailure('POST', '/functions/v1/mizan-interruption-evidence-cleanup', edgeResponse.status, edgeRaw);
+}
 assert(edgeResponse.ok && edgeBody?.status === 'not_eligible', `Non-eligible cleanup path unexpected: ${edgeResponse.status} ${JSON.stringify(edgeBody)}`);
 assert.deepEqual(await download(restartIntent.object_path, token), png, 'Edge Function removed an object for a non-eligible intent');
 console.log('PASS: Edge Function rejected unauthenticated call and returned not_eligible for NULL-expiry intent; object remained present');

@@ -228,6 +228,31 @@ jobs:
           ' "$API_URL"
           echo "Local API endpoint validated as loopback; public key source validated without printing its value."
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_interruption_evidence_fixture.sql
+          echo "Read-only GoTrue fixture diagnostics (no passwords or password hashes are printed)."
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off <<'SQL'
+          SELECT
+            'AUTH_USER_DIAGNOSTICS' AS section,
+            u.id,
+            u.email,
+            u.instance_id,
+            (u.email_confirmed_at IS NOT NULL) AS email_confirmed,
+            (u.encrypted_password = extensions.crypt(
+              'MizanRuntimeTest#2026',
+              u.encrypted_password
+            )) AS password_hash_matches,
+            (SELECT count(*)::integer
+             FROM auth.identities i
+             WHERE i.user_id = u.id) AS identity_count,
+            EXISTS (
+              SELECT 1
+              FROM auth.identities i
+              WHERE i.user_id = u.id
+                AND i.provider = 'email'
+            ) AS email_identity_exists
+          FROM auth.users u
+          WHERE u.id = '00000000-0000-4000-8000-000000000904'
+            AND u.email = 'dbv-runtime-user@test.invalid';
+          SQL
           supabase functions serve mizan-interruption-evidence-cleanup --no-verify-jwt > "$RUNNER_TEMP/mizan-interruption-evidence-edge.log" 2>&1 &
           edge_pid=$!
           trap 'kill "$edge_pid" 2>/dev/null || true' EXIT
