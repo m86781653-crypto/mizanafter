@@ -219,6 +219,9 @@ jobs:
           # Do not accept SECRET_KEY or SERVICE_ROLE_KEY under any circumstances.
           LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
           : "${LOCAL_PUBLIC_API_KEY:?Missing local PUBLISHABLE_KEY/ANON_KEY from Supabase CLI}"
+          # Pass the validated local endpoint and public key to Node diagnostics only.
+          # These are intentionally exported after sourcing the CLI's local status output.
+          export API_URL LOCAL_PUBLIC_API_KEY
           node -e '
             const u = new URL(process.argv[1]);
             if (!["127.0.0.1", "localhost", "::1"].includes(u.hostname) ||
