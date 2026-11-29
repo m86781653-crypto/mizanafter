@@ -282,6 +282,20 @@ jobs:
           fi
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY" node supabase/tests/runtime_interruption_evidence.integration.mjs
 
+      - name: Emit Edge Function runtime logs when integration fails
+        if: failure() && steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          edge_log="$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
+          if [[ -f "$edge_log" ]]; then
+            echo "::group::mizan-interruption-evidence-cleanup Edge Function runtime log"
+            cat "$edge_log"
+            echo "::endgroup::"
+          else
+            echo "::warning::Edge Function runtime log file was not found: $edge_log"
+          fi
+
       - name: Run operational numbering trigger dispatch regression contract
         run: supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
 

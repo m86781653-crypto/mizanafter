@@ -219,25 +219,61 @@ assert.deepEqual(await download(restartIntent.object_path, token), png, 'Retried
 console.log('PASS: upload failed after upload-start before Storage acceptance; retry of the same intent/object path succeeded');
 
 const edgeUrl = `${base}/functions/v1/mizan-interruption-evidence-cleanup`;
-const unauthenticatedEdge = await fetch(edgeUrl, {
-  method: 'POST',
-  headers: { apikey: anonKey, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ intent_id: restartIntent.id }),
-});
-assert(unauthenticatedEdge.status === 401, `Unauthenticated Edge Function call expected 401, got ${unauthenticatedEdge.status}`);
 
-const edgeResponse = await fetch(edgeUrl, {
-  method: 'POST',
-  headers: { apikey: anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ intent_id: restartIntent.id }),
-});
-const edgeRaw = await edgeResponse.text();
-let edgeBody;
-try { edgeBody = edgeRaw ? JSON.parse(edgeRaw) : null; } catch { edgeBody = edgeRaw; }
-if (!edgeResponse.ok || edgeBody?.status !== 'not_eligible') {
-  logHttpFailure('POST', '/functions/v1/mizan-interruption-evidence-cleanup', edgeResponse.status, edgeRaw);
+// Capture the unauthenticated response before asserting. A failing response must
+// not prevent the authenticated, non-eligible path from running independently.
+let unauthenticatedStatus = null;
+let unauthenticatedRaw = '';
+let unauthenticatedError = null;
+try {
+  const unauthenticatedEdge = await fetch(edgeUrl, {
+    method: 'POST',
+    headers: { apikey: anonKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intent_id: restartIntent.id }),
+  });
+  unauthenticatedStatus = unauthenticatedEdge.status;
+  unauthenticatedRaw = await unauthenticatedEdge.text();
+  console.error(`[EDGE UNAUTHENTICATED RESPONSE] status=${unauthenticatedStatus}`);
+  console.error(`[EDGE UNAUTHENTICATED RESPONSE BODY] ${unauthenticatedRaw || '<empty response body>'}`);
+} catch (error) {
+  unauthenticatedError = error instanceof Error ? error.message : String(error);
+  console.error(`[EDGE UNAUTHENTICATED TRANSPORT ERROR] ${unauthenticatedError}`);
 }
-assert(edgeResponse.ok && edgeBody?.status === 'not_eligible', `Non-eligible cleanup path unexpected: ${edgeResponse.status} ${JSON.stringify(edgeBody)}`);
+
+// Always attempt the authenticated request even if the unauthenticated call
+// returned an unexpected status or failed at the transport layer.
+let edgeStatus = null;
+let edgeRaw = '';
+let edgeBody = null;
+let edgeError = null;
+try {
+  const edgeResponse = await fetch(edgeUrl, {
+    method: 'POST',
+    headers: { apikey: anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ intent_id: restartIntent.id }),
+  });
+  edgeStatus = edgeResponse.status;
+  edgeRaw = await edgeResponse.text();
+  try { edgeBody = edgeRaw ? JSON.parse(edgeRaw) : null; } catch { edgeBody = edgeRaw; }
+  if (!edgeResponse.ok || edgeBody?.status !== 'not_eligible') {
+    logHttpFailure('POST', '/functions/v1/mizan-interruption-evidence-cleanup [authenticated]', edgeStatus, edgeRaw);
+  }
+} catch (error) {
+  edgeError = error instanceof Error ? error.message : String(error);
+  console.error(`[EDGE AUTHENTICATED TRANSPORT ERROR] ${edgeError}`);
+}
+
+assert.equal(unauthenticatedError, null, `Unauthenticated Edge request transport error: ${unauthenticatedError}`);
+assert.equal(
+  unauthenticatedStatus,
+  401,
+  `Unauthenticated Edge Function call expected 401, got ${unauthenticatedStatus}; body=${unauthenticatedRaw || '<empty response body>'}`,
+);
+assert.equal(edgeError, null, `Authenticated Edge request transport error: ${edgeError}`);
+assert(
+  edgeStatus !== null && edgeStatus >= 200 && edgeStatus < 300 && edgeBody?.status === 'not_eligible',
+  `Non-eligible cleanup path unexpected: ${edgeStatus} ${JSON.stringify(edgeBody)}`,
+);
 assert.deepEqual(await download(restartIntent.object_path, token), png, 'Edge Function removed an object for a non-eligible intent');
 console.log('PASS: Edge Function rejected unauthenticated call and returned not_eligible for NULL-expiry intent; object remained present');
 console.log('PASS: DBV-FIX-03B authenticated Storage/RPC/Edge integration assertions completed');
