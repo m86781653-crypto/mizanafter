@@ -1,3 +1,6 @@
+[auth]
+signing_keys_path = "env(SUPABASE_AUTH_SIGNING_KEYS_PATH)"
+
 [functions.create-project]
 verify_jwt = true
 entrypoint = "./functions/create-project/index.ts"
