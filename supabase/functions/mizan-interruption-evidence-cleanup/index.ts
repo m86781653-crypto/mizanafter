@@ -23,7 +23,7 @@ export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
     if (req.method !== 'POST') return json({ error: 'POST required' }, 405);
-    if (!ctx.userClaims?.sub) return json({ error: 'المصادقة مطلوبة' }, 401);
+    if (!ctx.userClaims?.id) return json({ error: 'المصادقة مطلوبة' }, 401);
 
     const body = await req.json().catch(() => ({}));
     if (typeof body.intent_id !== 'string' || !body.intent_id.trim()) {
