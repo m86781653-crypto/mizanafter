@@ -99,10 +99,12 @@ jobs:
           printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append
           for attempt in 1 2 3 4; do
-            if supabase start; then
+            # Supabase CLI startup output includes ephemeral local API/Storage credentials.
+            # Keep the full output runner-local; never expose it in GitHub Actions logs.
+            if supabase start > "$RUNNER_TEMP/mizan-supabase-start.log" 2>&1; then
               exit 0
             fi
-            supabase stop --no-backup || true
+            supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
               sleep "$((attempt * 15))"
             fi
@@ -290,7 +292,8 @@ jobs:
             kid: typeof header.kid === 'string' ? header.kid : '',
           };
           console.log(`Local Auth JWT protected header metadata: alg=${metadata.alg || '<missing>'}, kid=${metadata.kid || '<missing>'}`);
-          require('node:fs').writeFileSync(
+          const { writeFileSync } = await import('node:fs');
+          writeFileSync(
             `${process.env.RUNNER_TEMP}/mizan-local-auth-jwt-header.json`,
             JSON.stringify(metadata),
             { mode: 0o600 },
