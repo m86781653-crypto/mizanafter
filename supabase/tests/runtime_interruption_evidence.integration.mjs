@@ -99,6 +99,28 @@ const auth = await jsonRequest('/auth/v1/token?grant_type=password', {
 });
 assert(auth.access_token && auth.user?.id, 'Real Auth password session was not issued');
 const token = auth.access_token;
+const jwtSegments = token.split('.');
+assert.equal(jwtSegments.length, 3, 'Local Auth access token is not a compact JWT');
+const jwtHeader = JSON.parse(Buffer.from(jwtSegments[0], 'base64url').toString('utf8'));
+const jwtClaims = JSON.parse(Buffer.from(jwtSegments[1], 'base64url').toString('utf8'));
+assert(jwtHeader.alg && jwtHeader.kid, 'Local Auth JWT is missing alg or kid');
+assert.equal(jwtClaims.sub, auth.user.id, 'Local Auth JWT sub does not match the authenticated user');
+const jwksResponse = await fetch(`${base}/auth/v1/.well-known/jwks.json`);
+assert(jwksResponse.ok, `Local Auth JWKS endpoint failed (${jwksResponse.status})`);
+const jwks = await jwksResponse.json();
+assert(Array.isArray(jwks.keys), 'Local Auth JWKS response has no keys array');
+const privateMembers = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+const publicSigningKeys = jwks.keys.filter((key) =>
+  key && key.use !== 'enc' &&
+  (!Array.isArray(key.key_ops) || key.key_ops.includes('verify')) &&
+  typeof key.kid === 'string' && typeof key.kty === 'string' && key.kty !== 'oct' &&
+  !privateMembers.some((member) => Object.hasOwn(key, member))
+);
+const matchingSigningKeys = publicSigningKeys.filter((key) =>
+  key.kid === jwtHeader.kid && key.alg === jwtHeader.alg
+);
+assert.equal(matchingSigningKeys.length, 1, 'Local Auth JWT has no unique matching public JWKS key');
+console.log(`PASS: local Auth JWT metadata and public JWKS match (alg=${jwtHeader.alg}, kid_present=true, sub_matches_user=true)`);
 console.log('PASS: authenticated user session issued by local Auth');
 
 const firstArgs = {
