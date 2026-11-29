@@ -594,10 +594,10 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
-          : "\${DB_URL:?Missing local DB_URL}"
-          : "\${API_URL:?Missing local API_URL}"
-          LOCAL_PUBLIC_API_KEY="\${PUBLISHABLE_KEY:-\${ANON_KEY:-}}"
-          : "\${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
           export API_URL LOCAL_PUBLIC_API_KEY
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql
           export MIZAN_A3_SUPABASE_URL="$API_URL"
