@@ -21,43 +21,54 @@ SELECT ok(
   'generic routine dispatches via JSONB and contains no table-specific NEW.field dereference'
 );
 
-SELECT ok((WITH inserted AS (
+WITH inserted AS (
   INSERT INTO public.wells(id,project_id,name_ar) VALUES ('00000000-0000-4000-8000-000000000909','00000000-0000-4000-8000-000000000903','DBV numbering well') RETURNING code
-) SELECT code ~ '^WELL-[0-9]{6}$' FROM inserted), 'well number is generated with the established WELL prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT code ~ '^WELL-[0-9]{6}$' FROM inserted), 'well number is generated with the established WELL prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.pumps(id,project_id,well_id) VALUES ('00000000-0000-4000-8000-000000000910','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000905') RETURNING code
-) SELECT code ~ '^PUMP-[0-9]{6}$' FROM inserted), 'pump number is generated with the established PUMP prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT code ~ '^PUMP-[0-9]{6}$' FROM inserted), 'pump number is generated with the established PUMP prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.tanks(id,project_id,name_ar) VALUES ('00000000-0000-4000-8000-000000000911','00000000-0000-4000-8000-000000000903','DBV numbering tank') RETURNING code
-) SELECT code ~ '^TANK-[0-9]{6}$' FROM inserted), 'tank number is generated with the established TANK prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT code ~ '^TANK-[0-9]{6}$' FROM inserted), 'tank number is generated with the established TANK prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.assets(id,project_id,asset_code,name_ar) VALUES ('00000000-0000-4000-8000-000000000912','00000000-0000-4000-8000-000000000903',null,'DBV numbering asset') RETURNING asset_code
-) SELECT asset_code ~ '^AST-[0-9]{6}$' FROM inserted), 'asset number is generated with the established AST prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT asset_code ~ '^AST-[0-9]{6}$' FROM inserted), 'asset number is generated with the established AST prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.customers(id,project_id,customer_number,name_ar) VALUES ('00000000-0000-4000-8000-000000000913','00000000-0000-4000-8000-000000000903',null,'DBV numbering customer') RETURNING customer_number
-) SELECT customer_number ~ '^CUS-[0-9]{6}$' FROM inserted), 'customer number is generated with the established CUS prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT customer_number ~ '^CUS-[0-9]{6}$' FROM inserted), 'customer number is generated with the established CUS prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.meters(id,project_id,meter_number) VALUES ('00000000-0000-4000-8000-000000000914','00000000-0000-4000-8000-000000000903',null) RETURNING meter_number
-) SELECT meter_number ~ '^MTR-[0-9]{6}$' FROM inserted), 'meter number is generated with the established MTR prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT meter_number ~ '^MTR-[0-9]{6}$' FROM inserted), 'meter number is generated with the established MTR prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.faults(id,project_id,fault_number) VALUES ('00000000-0000-4000-8000-000000000915','00000000-0000-4000-8000-000000000903',null) RETURNING fault_number
-) SELECT fault_number ~ '^FLT-[0-9]{6}$' FROM inserted), 'fault number is generated with the established FLT prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT fault_number ~ '^FLT-[0-9]{6}$' FROM inserted), 'fault number is generated with the established FLT prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.maintenance_work_orders(id,project_id,work_order_number) VALUES ('00000000-0000-4000-8000-000000000916','00000000-0000-4000-8000-000000000903',null) RETURNING work_order_number
-) SELECT work_order_number ~ '^WO-[0-9]{6}$' FROM inserted), 'work-order number is generated with the established WO prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT work_order_number ~ '^WO-[0-9]{6}$' FROM inserted), 'work-order number is generated with the established WO prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.service_interruptions(id,project_id,interruption_number,interruption_type,severity,status,reported_by)
   VALUES ('00000000-0000-4000-8000-000000000917','00000000-0000-4000-8000-000000000903',null,'service_stop','medium','open','00000000-0000-4000-8000-000000000904')
   RETURNING interruption_number
-) SELECT interruption_number ~ '^INT-[0-9]{6}$' FROM inserted), 'service-interruption number is generated without dereferencing absent NEW fields');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT interruption_number ~ '^INT-[0-9]{6}$' FROM inserted), 'service-interruption number is generated without dereferencing absent NEW fields');
+WITH inserted AS (
   INSERT INTO public.field_tasks(id,project_id,task_number) VALUES ('00000000-0000-4000-8000-000000000918','00000000-0000-4000-8000-000000000903',null) RETURNING task_number
-) SELECT task_number ~ '^TASK-[0-9]{6}$' FROM inserted), 'field-task number is generated with the established TASK prefix and six-digit sequence');
-SELECT ok((WITH inserted AS (
+)
+SELECT ok((SELECT task_number ~ '^TASK-[0-9]{6}$' FROM inserted), 'field-task number is generated with the established TASK prefix and six-digit sequence');
+WITH inserted AS (
   INSERT INTO public.invoices(id,project_id,customer_id,invoice_number,billing_period_start,billing_period_end)
   VALUES ('00000000-0000-4000-8000-000000000919','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000913',null,'2026-01-01','2026-01-31')
   RETURNING invoice_number
-) SELECT invoice_number ~ '^INV-[0-9]{6}$' FROM inserted), 'invoice number is generated with the established INV prefix and six-digit sequence');
+)
+SELECT ok((SELECT invoice_number ~ '^INV-[0-9]{6}$' FROM inserted), 'invoice number is generated with the established INV prefix and six-digit sequence');
 
 SELECT * FROM finish();
 ROLLBACK;
