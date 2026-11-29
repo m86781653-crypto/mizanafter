@@ -21,12 +21,29 @@ insert into auth.users(
  now(),now()
 );
 
-update public.profiles
-set tenant_id='00000000-0000-4000-8000-000000000902',
-    project_id='00000000-0000-4000-8000-000000000903',
-    role='operations_maintenance',
-    must_change_password=false
-where id='00000000-0000-4000-8000-000000000904';
+-- Seed the operational profile required by this isolated runtime fixture.
+-- The prior clean-chain CI run inserted auth.users successfully but found no
+-- matching profile row (the former UPDATE affected zero rows). Keep all table
+-- constraints and triggers enabled; ON CONFLICT also supports environments where
+-- an auth-user provisioning trigger has already created the profile.
+insert into public.profiles(
+ id,email,full_name,role,tenant_id,project_id,must_change_password
+) values (
+ '00000000-0000-4000-8000-000000000904',
+ 'dbv-runtime-user@test.invalid',
+ 'DBV Runtime User',
+ 'operations_maintenance',
+ '00000000-0000-4000-8000-000000000902',
+ '00000000-0000-4000-8000-000000000903',
+ false
+)
+on conflict (id) do update set
+ email=excluded.email,
+ full_name=excluded.full_name,
+ role=excluded.role,
+ tenant_id=excluded.tenant_id,
+ project_id=excluded.project_id,
+ must_change_password=excluded.must_change_password;
 
 insert into public.wells(id,project_id,code,name_ar,status)
 values ('00000000-0000-4000-8000-000000000905','00000000-0000-4000-8000-000000000903','DBV-WELL-01','DBV Runtime Well','operational');
