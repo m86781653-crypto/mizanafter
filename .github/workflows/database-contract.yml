@@ -264,6 +264,22 @@ jobs:
           WHERE u.id = '00000000-0000-4000-8000-000000000904'
             AND u.email = 'dbv-runtime-user@test.invalid';
           SQL
+          # Inspect only the protected JWT header metadata; never print the token or claims.
+          node - <<'NODE'
+          const response = await fetch(`${process.env.API_URL}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: process.env.LOCAL_PUBLIC_API_KEY },
+            body: JSON.stringify({ email: 'dbv-runtime-user@test.invalid', password: 'MizanRuntimeTest#2026' }),
+          });
+          if (!response.ok) throw new Error(`Local Auth diagnostic login failed: HTTP ${response.status}`);
+          const body = await response.json();
+          if (typeof body.access_token !== 'string') throw new Error('Local Auth diagnostic session has no access token');
+          const segments = body.access_token.split('.');
+          if (segments.length !== 3) throw new Error('Local Auth diagnostic access token is not a compact JWT');
+          const header = JSON.parse(Buffer.from(segments[0], 'base64url').toString('utf8'));
+          console.log(`Local Auth JWT protected header metadata: alg=${typeof header.alg === 'string' ? header.alg : '<missing>'}, kid=${typeof header.kid === 'string' ? header.kid : '<missing>'}`);
+          NODE
+
           # Resolve the local Auth signing public keys from the running stack.
           # The Edge Runtime is containerized; pass the JWKS inline rather than a
           # loopback URL that would resolve inside the function container itself.
