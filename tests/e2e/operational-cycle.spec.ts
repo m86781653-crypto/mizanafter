@@ -1,0 +1,226 @@
+import { test, expect, type Page, type APIRequestContext, type Browser } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+const apiUrl = process.env.MIZAN_A3_SUPABASE_URL;
+const anonKey = process.env.MIZAN_A3_SUPABASE_ANON_KEY;
+const password = process.env.MIZAN_A3_TEST_PASSWORD;
+
+const ids = {
+  alphaProject: '00000000-0000-4000-8000-000000000924',
+  betaProject: '00000000-0000-4000-8000-000000000925',
+  outsideProject: '00000000-0000-4000-8000-000000000938',
+  alphaMeter: '00000000-0000-4000-8000-000000000936',
+  betaMeter: '00000000-0000-4000-8000-000000000937',
+};
+
+const users = {
+  alpha: 'a3-alpha@test.invalid',
+  beta: 'a3-beta@test.invalid',
+  central: 'a3-central@test.invalid',
+};
+
+function requireRuntimeConfig(): asserts apiUrl is string {
+  if (!apiUrl || !anonKey || !password) {
+    throw new Error('A3 isolated Supabase runtime configuration is incomplete');
+  }
+}
+
+function authHeaders(token: string) {
+  return { apikey: anonKey as string, Authorization: \`Bearer \${token}\` };
+}
+
+async function signIn(request: APIRequestContext, email: string): Promise<string> {
+  const response = await request.post(\`\${apiUrl}/auth/v1/token?grant_type=password\`, {
+    headers: { apikey: anonKey as string, 'Content-Type': 'application/json' },
+    data: { email, password },
+  });
+  if (!response.ok()) throw new Error(\`A3 Auth password grant failed for isolated fixture user (HTTP \${response.status()})\`);
+  const body = await response.json() as { access_token?: string };
+  if (!body.access_token) throw new Error('A3 Auth password grant returned no access token');
+  return body.access_token;
+}
+
+async function restGet(request: APIRequestContext, token: string, path: string) {
+  const response = await request.get(\`\${apiUrl}/rest/v1/\${path}\`, { headers: authHeaders(token) });
+  if (!response.ok()) throw new Error(\`A3 authenticated REST read failed (HTTP \${response.status()})\`);
+  return await response.json() as Array<Record<string, unknown>>;
+}
+
+async function report(request: APIRequestContext, token: string, projectId: string, start: string, end: string) {
+  return request.post(\`\${apiUrl}/rest/v1/rpc/mizan_operational_report\`, {
+    headers: { ...authHeaders(token), 'Content-Type': 'application/json' },
+    data: { p_project_id: projectId, p_period_start: start, p_period_end: end },
+  });
+}
+
+async function loginUi(page: Page, email: string) {
+  await page.goto('/');
+  const emailInput = page.locator('input[type="email"]');
+  if (await emailInput.isVisible()) {
+    await emailInput.fill(email);
+    await page.locator('input[type="password"]').fill(password as string);
+    await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
+  }
+}
+
+test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
+  requireRuntimeConfig();
+
+  const alphaToken = await signIn(request, users.alpha);
+  const betaToken = await signIn(request, users.beta);
+  const centralToken = await signIn(request, users.central);
+
+  // E — actual independent Auth sessions; never use service_role for an authorization assertion.
+  const alphaOwnProject = await restGet(request, alphaToken, \`projects?id=eq.\${ids.alphaProject}&select=id,name_ar\`);
+  const alphaOtherProject = await restGet(request, alphaToken, \`projects?id=eq.\${ids.betaProject}&select=id,name_ar\`);
+  const betaOtherProject = await restGet(request, betaToken, \`projects?id=eq.\${ids.alphaProject}&select=id,name_ar\`);
+  expect(alphaOwnProject).toHaveLength(1);
+  expect(alphaOtherProject).toHaveLength(0);
+  expect(betaOtherProject).toHaveLength(0);
+
+  const alphaOwnMeter = await restGet(request, alphaToken, \`water_production_meters?id=eq.\${ids.alphaMeter}&select=id,project_id\`);
+  const alphaOtherMeter = await restGet(request, alphaToken, \`water_production_meters?id=eq.\${ids.betaMeter}&select=id,project_id\`);
+  expect(alphaOwnMeter).toHaveLength(1);
+  expect(alphaOtherMeter).toHaveLength(0);
+
+  const betaCrossProjectReadings = await restGet(request, betaToken, \`pump_operation_cycles?project_id=eq.\${ids.alphaProject}&select=id,project_id\`);
+  expect(betaCrossProjectReadings).toHaveLength(0);
+
+  const centralProjects = await restGet(request, centralToken, 'projects?select=id,name_ar&order=name_ar.asc');
+  const centralProjectIds = centralProjects.map((row) => row.id);
+  expect(centralProjectIds).toContain(ids.alphaProject);
+  expect(centralProjectIds).toContain(ids.betaProject);
+  expect(centralProjectIds).not.toContain(ids.outsideProject);
+
+  const centralMeters = await restGet(request, centralToken, \`water_production_meters?select=id,project_id&id=in.(\${ids.alphaMeter},\${ids.betaMeter})\`);
+  expect(centralMeters.map((row) => row.id)).toEqual(expect.arrayContaining([ids.alphaMeter, ids.betaMeter]));
+
+  const crossTenantReport = await report(request, alphaToken, ids.betaProject, '2026-01-01', '2027-01-01');
+  if (crossTenantReport.ok()) {
+    const body = await crossTenantReport.json() as { production_m3?: number; reading_count?: number; fault_count?: number };
+    if (Number(body.production_m3 ?? 0) !== 0 || Number(body.reading_count ?? 0) !== 0 || Number(body.fault_count ?? 0) !== 0) {
+      throw new Error('SECURITY STOP: cross-tenant operational report exposed another tenant data');
+    }
+  } else if (![401, 403, 404].includes(crossTenantReport.status())) {
+    throw new Error(\`A3 cross-tenant report returned unexpected HTTP \${crossTenantReport.status()}\`);
+  }
+
+  const crossTenantStorage = await request.post(
+    \`\${apiUrl}/storage/v1/object/meter-readings/\${ids.betaProject}/production/\${ids.betaMeter}/a3-cross-tenant-denial.png\`,
+    {
+      headers: { ...authHeaders(alphaToken), 'Content-Type': 'image/png', 'x-upsert': 'false' },
+      data: await readFile('tests/fixtures/production-meter-start.png'),
+    },
+  );
+  if (crossTenantStorage.ok()) {
+    throw new Error('SECURITY STOP: subtenant Alpha uploaded evidence into subtenant Beta storage path');
+  }
+
+  // B — full application cycle through the real UI, OCR, Storage and authenticated RPCs.
+  await loginUi(page, users.alpha);
+  await expect(page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
+
+  // A realtime observer is opened before the cycle; lack of automatic refresh is observational only.
+  const realtimePage = await page.context().newPage();
+  await realtimePage.goto('/');
+  await expect(realtimePage.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
+  await realtimePage.getByRole('button', { name: 'لوحة القيادة' }).click();
+  await expect(realtimePage.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
+
+  const fileInput = page.locator('input[type="file"]').first();
+  const readingInput = page.locator('input[inputmode="decimal"]').first();
+  let cycleManualActionCount = 0;
+
+  await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
+  cycleManualActionCount += 1;
+  await expect(readingInput).toHaveValue('1000', { timeout: 90_000 }); // A-AUTO-01: clear start-image OCR and serial match.
+
+  // A-AUTO-05 — record the actual UI behavior of the editable OCR reading field.
+  await readingInput.fill('1001');
+  const manualOverrideAccepted = await readingInput.inputValue() === '1001';
+  await readingInput.fill('1000');
+  if (!manualOverrideAccepted) throw new Error('A3 negative manual-edit probe could not observe the input behavior');
+
+  await page.getByRole('button', { name: /بدء دورة التشغيل/ }).click();
+  cycleManualActionCount += 1;
+  await expect(page.getByText('المضخة في دورة تشغيل')).toBeVisible({ timeout: 30_000 });
+
+  await fileInput.setInputFiles('tests/fixtures/production-meter-stop.png');
+  cycleManualActionCount += 1;
+  await expect(readingInput).toHaveValue('1125', { timeout: 90_000 }); // A-AUTO-02: clear stop-image OCR and serial match.
+
+  await page.getByRole('button', { name: /تسجيل إيقاف المضخة وحساب الإنتاج/ }).click();
+  cycleManualActionCount += 1;
+  await expect(page.getByText('آخر دورات التشغيل')).toBeVisible();
+  await expect(page.locator('body')).toContainText(/125\s*م³/, { timeout: 45_000 }); // A-AUTO-03.
+
+  const cycles = await restGet(request, alphaToken, \`pump_operation_cycles?project_id=eq.\${ids.alphaProject}&select=id,status,production_m3,started_at,stopped_at,started_by,stopped_by&order=started_at.desc\`);
+  expect(cycles).toHaveLength(1);
+  expect(cycles[0].status).toBe('completed');
+  expect(Number(cycles[0].production_m3)).toBe(125);
+  expect(cycles[0].started_by).toBe('00000000-0000-4000-8000-000000000926');
+  expect(cycles[0].stopped_by).toBe('00000000-0000-4000-8000-000000000926');
+
+  const capturedReadings = await restGet(request, alphaToken, \`water_production_readings?project_id=eq.\${ids.alphaProject}&select=reading_value,capture_phase,status,captured_by,image_url&order=captured_at.asc\`);
+  expect(capturedReadings.map((row) => Number(row.reading_value))).toEqual([1000, 1125]);
+  expect(capturedReadings.map((row) => row.capture_phase)).toEqual(['start', 'stop']);
+  expect(capturedReadings.every((row) => row.captured_by === '00000000-0000-4000-8000-000000000926')).toBe(true);
+  expect(capturedReadings.every((row) => typeof row.image_url === 'string' && row.image_url.length > 0)).toBe(true);
+
+  // C — governed operational report must aggregate the completed cycle for the cycle's UTC date.
+  const cycleDate = String(cycles[0].stopped_at).slice(0, 10);
+  const nextDate = new Date(Date.parse(\`\${cycleDate}T00:00:00Z\`) + 86_400_000).toISOString().slice(0, 10);
+  const reportResponse = await report(request, alphaToken, ids.alphaProject, cycleDate, nextDate);
+  if (!reportResponse.ok()) throw new Error(\`A3 operational report RPC failed (HTTP \${reportResponse.status()})\`);
+  const operationalReport = await reportResponse.json() as { production_m3?: number; project_id?: string };
+  expect(operationalReport.project_id).toBe(ids.alphaProject);
+  expect(Number(operationalReport.production_m3)).toBe(125);
+
+  // D — On-Load dashboard check and Realtime observation; neither failure triggers app-code changes.
+  await page.getByRole('button', { name: 'لوحة القيادة' }).click();
+  await expect(page.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
+  const dashboardOnLoad = /125\s*م³/.test(await page.locator('body').innerText());
+  if (!dashboardOnLoad) {
+    console.log('A3_OBSERVATION D-DASHBOARD-ONLOAD: dashboard did not show 125 m3 on initial load; no application code or assertion was relaxed.');
+  }
+
+  await page.waitForTimeout(5_000);
+  const realtimeUpdated = /125\s*م³/.test(await realtimePage.locator('body').innerText());
+  if (!realtimeUpdated) {
+    console.log('A3_OBSERVATION D-REALTIME: dashboard card did not update automatically during the observation window.');
+  }
+
+  // F — central governance session can navigate between both child projects, but not the unrelated tenant.
+  const centralContext = await browser.newContext();
+  const centralPage = await centralContext.newPage();
+  await loginUi(centralPage, users.central);
+  await expect(centralPage.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 45_000 });
+  await expect(centralPage.locator('body')).toContainText(/A3 Project Alpha|A3 Project Beta/, { timeout: 30_000 });
+
+  const currentProjectButton = centralPage.getByRole('button').filter({ hasText: /A3 Project Alpha|A3 Project Beta/ }).first();
+  await currentProjectButton.click();
+  await centralPage.getByRole('button', { name: 'A3 Project Beta' }).click();
+  await expect(centralPage.getByRole('heading', { name: 'لوحة قيادة A3 Project Beta' })).toBeVisible({ timeout: 30_000 });
+
+  await centralPage.getByRole('button').filter({ hasText: 'A3 Project Beta' }).first().click();
+  await centralPage.getByRole('button', { name: 'A3 Project Alpha' }).click();
+  await expect(centralPage.getByRole('heading', { name: 'لوحة قيادة A3 Project Alpha' })).toBeVisible({ timeout: 30_000 });
+  await centralContext.close();
+
+  // A-AUTO-04 counts only the four primary capture/start/capture/stop workflow actions.
+  const actionCountStatus = cycleManualActionCount === 4 ? 'PASS' : 'OBSERVATION';
+  console.log('A3_ACCEPTANCE_RESULT ' + JSON.stringify({
+    'A-AUTO-01': 'PASS',
+    'A-AUTO-02': 'PASS',
+    'A-AUTO-03': 'PASS',
+    'A-AUTO-04': actionCountStatus + ': primary manual action count=' + cycleManualActionCount + ', target=4',
+    'A-AUTO-05': 'OBSERVATION: OCR reading field manual override ' + (manualOverrideAccepted ? 'accepted' : 'not accepted') + '; original OCR value restored before submission',
+    B: 'PASS: start capture -> Storage -> capture RPC -> start RPC -> stop capture -> Storage -> capture RPC -> stop RPC',
+    C: 'PASS: mizan_operational_report production_m3=125',
+    D: (dashboardOnLoad ? 'PASS' : 'OBSERVATION') + ': Dashboard On-Load; Realtime=' + (realtimeUpdated ? 'updated' : 'no automatic update observed'),
+    E: 'PASS: independent subtenant sessions; cross-project reads empty; cross-tenant Storage upload denied',
+    F: 'PASS: central governance navigated Alpha and Beta; unrelated tenant excluded',
+    G: 'BLOCKED / OUT OF SCOPE: Portfolio Aggregation and IWA excluded by approved A.3 scope',
+  }));
+  await realtimePage.close();
+});

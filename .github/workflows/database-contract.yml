@@ -39,6 +39,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node.js for operational cycle E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install lockfile-pinned application dependencies
+        run: npm ci --no-audit --no-fund
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -576,6 +585,28 @@ jobs:
       - name: Run reference admin RLS helper contract
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
+
+      - name: Run operational cycle browser E2E (isolated local Supabase)
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        env:
+          MIZAN_A3_TEST_PASSWORD: MizanA3Fixture#2026
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "\${DB_URL:?Missing local DB_URL}"
+          : "\${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="\${PUBLISHABLE_KEY:-\${ANON_KEY:-}}"
+          : "\${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          export API_URL LOCAL_PUBLIC_API_KEY
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql
+          export MIZAN_A3_SUPABASE_URL="$API_URL"
+          export MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          export VITE_SUPABASE_URL="$API_URL"
+          export VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          npm install --no-save --no-package-lock @playwright/test@1.55.0
+          npx playwright install --with-deps chromium
+          npx playwright test --config=playwright.operational-cycle.config.ts
 
       - name: Stop local Supabase
         if: always()
