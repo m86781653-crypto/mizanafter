@@ -44,39 +44,7 @@ SELECT ok((SELECT customer_number ~ '^CUS-[0-9]{6}$' FROM inserted), 'customer n
 WITH inserted AS (
   INSERT INTO public.meters(id,project_id,customer_id,meter_number,serial_number) VALUES ('00000000-0000-4000-8000-000000000914','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000913',null,'DBV-METER-SERIAL-066') RETURNING meter_number
 )
-SELECT ok((SELECT meter_number ~ '^MTR-[0-9]{6}
-WITH inserted AS (
-  INSERT INTO public.faults(id,project_id,fault_number) VALUES ('00000000-0000-4000-8000-000000000915','00000000-0000-4000-8000-000000000903',null) RETURNING fault_number
-)
-SELECT ok((SELECT fault_number ~ '^FLT-[0-9]{6}$' FROM inserted), 'fault number is generated with the established FLT prefix and six-digit sequence');
-WITH inserted AS (
-  INSERT INTO public.maintenance_work_orders(id,project_id,work_order_number) VALUES ('00000000-0000-4000-8000-000000000916','00000000-0000-4000-8000-000000000903',null) RETURNING work_order_number
-)
-SELECT ok((SELECT work_order_number ~ '^WO-[0-9]{6}$' FROM inserted), 'work-order number is generated with the established WO prefix and six-digit sequence');
-WITH inserted AS (
-  INSERT INTO public.service_interruptions(id,project_id,interruption_number,interruption_type,interruption_class,severity,status,reported_by)
-  VALUES ('00000000-0000-4000-8000-000000000917','00000000-0000-4000-8000-000000000903',null,'service_stop','unplanned','medium','open','00000000-0000-4000-8000-000000000904')
-  RETURNING interruption_number
-)
-SELECT ok((SELECT interruption_number ~ '^INT-[0-9]{6}$' FROM inserted), 'service-interruption number is generated without dereferencing absent NEW fields');
-WITH inserted AS (
-  INSERT INTO public.field_tasks(id,project_id,task_number) VALUES ('00000000-0000-4000-8000-000000000918','00000000-0000-4000-8000-000000000903',null) RETURNING task_number
-)
-SELECT ok((SELECT task_number ~ '^TASK-[0-9]{6}$' FROM inserted), 'field-task number is generated with the established TASK prefix and six-digit sequence');
-WITH inserted AS (
-  INSERT INTO public.invoices(id,project_id,customer_id,meter_id,invoice_number,billing_period_start,billing_period_end,current_reading)
-  VALUES ('00000000-0000-4000-8000-000000000919','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000913','00000000-0000-4000-8000-000000000914',null,'2026-01-01','2026-01-31',100)
-  RETURNING invoice_number,source_reading_id
-)
-SELECT ok((
-  SELECT invoice_number ~ '^INV-[0-9]{6}$'
-    AND source_reading_id='00000000-0000-4000-8000-000000000920'
-  FROM inserted
-), 'invoice number is generated and bound to its matching recorded meter-reading source');
-
-SELECT * FROM finish();
-ROLLBACK;
- FROM inserted), 'meter number is generated with the established MTR prefix and six-digit sequence');
+SELECT ok((SELECT meter_number ~ '^MTR-[0-9]{6}$' FROM inserted), 'meter number is generated with the established MTR prefix and six-digit sequence');
 INSERT INTO public.meter_readings(
   id,meter_id,project_id,customer_id,reading_value,previous_reading,consumption,reading_date,reading_method,status
 ) VALUES (
@@ -105,11 +73,15 @@ WITH inserted AS (
 )
 SELECT ok((SELECT task_number ~ '^TASK-[0-9]{6}$' FROM inserted), 'field-task number is generated with the established TASK prefix and six-digit sequence');
 WITH inserted AS (
-  INSERT INTO public.invoices(id,project_id,customer_id,invoice_number,billing_period_start,billing_period_end)
-  VALUES ('00000000-0000-4000-8000-000000000919','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000913',null,'2026-01-01','2026-01-31')
-  RETURNING invoice_number
+  INSERT INTO public.invoices(id,project_id,customer_id,meter_id,invoice_number,billing_period_start,billing_period_end,current_reading)
+  VALUES ('00000000-0000-4000-8000-000000000919','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000913','00000000-0000-4000-8000-000000000914',null,'2026-01-01','2026-01-31',100)
+  RETURNING invoice_number,source_reading_id
 )
-SELECT ok((SELECT invoice_number ~ '^INV-[0-9]{6}$' FROM inserted), 'invoice number is generated with the established INV prefix and six-digit sequence');
+SELECT ok((
+  SELECT invoice_number ~ '^INV-[0-9]{6}$'
+    AND source_reading_id='00000000-0000-4000-8000-000000000920'
+  FROM inserted
+), 'invoice number is generated and bound to its matching recorded meter-reading source');
 
 SELECT * FROM finish();
 ROLLBACK;
