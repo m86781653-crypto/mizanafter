@@ -54,8 +54,8 @@ WITH inserted AS (
 )
 SELECT ok((SELECT work_order_number ~ '^WO-[0-9]{6}$' FROM inserted), 'work-order number is generated with the established WO prefix and six-digit sequence');
 WITH inserted AS (
-  INSERT INTO public.service_interruptions(id,project_id,interruption_number,interruption_type,severity,status,reported_by)
-  VALUES ('00000000-0000-4000-8000-000000000917','00000000-0000-4000-8000-000000000903',null,'service_stop','medium','open','00000000-0000-4000-8000-000000000904')
+  INSERT INTO public.service_interruptions(id,project_id,interruption_number,interruption_type,interruption_class,severity,status,reported_by)
+  VALUES ('00000000-0000-4000-8000-000000000917','00000000-0000-4000-8000-000000000903',null,'service_stop','unplanned','medium','open','00000000-0000-4000-8000-000000000904')
   RETURNING interruption_number
 )
 SELECT ok((SELECT interruption_number ~ '^INT-[0-9]{6}$' FROM inserted), 'service-interruption number is generated without dereferencing absent NEW fields');
