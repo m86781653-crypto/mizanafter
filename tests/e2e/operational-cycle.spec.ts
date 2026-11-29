@@ -72,9 +72,11 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // E — actual independent Auth sessions; never use service_role for an authorization assertion.
   const alphaOwnProject = await restGet(request, alphaToken, `projects?id=eq.${ids.alphaProject}&select=id,name_ar`);
   const alphaOtherProject = await restGet(request, alphaToken, `projects?id=eq.${ids.betaProject}&select=id,name_ar`);
+  const betaOwnProject = await restGet(request, betaToken, `projects?id=eq.${ids.betaProject}&select=id,name_ar`);
   const betaOtherProject = await restGet(request, betaToken, `projects?id=eq.${ids.alphaProject}&select=id,name_ar`);
   expect(alphaOwnProject).toHaveLength(1);
   expect(alphaOtherProject).toHaveLength(0);
+  expect(betaOwnProject).toHaveLength(1);
   expect(betaOtherProject).toHaveLength(0);
 
   const alphaOwnMeter = await restGet(request, alphaToken, `water_production_meters?id=eq.${ids.alphaMeter}&select=id,project_id`);
