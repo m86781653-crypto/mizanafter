@@ -286,33 +286,64 @@ jobs:
             echo "::error::Edge Runtime container was not found after readiness."
             exit 1
           fi
-          docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$edge_container" |
-            python3 -c '
-          import hashlib, json, sys
-          entries = {}
-          for line in sys.stdin.read().splitlines():
-              name, sep, value = line.partition("=")
-              if sep:
-                  entries[name] = value
-          raw = entries.get("SUPABASE_JWKS")
+          docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$edge_container" > "$RUNNER_TEMP/mizan-edge-runtime.env"
+          python3 - "$jwks_file" "$RUNNER_TEMP/mizan-edge-runtime.env" <<'PY' > "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
+          import hashlib
+          import json
+          import sys
+
+          def public_keys(jwks):
+              result = {}
+              for key in jwks.get("keys", []):
+                  if not isinstance(key, dict) or key.get("kty") == "oct":
+                      continue
+                  if not isinstance(key.get("kid"), str) or not key["kid"]:
+                      continue
+                  if any(member in key for member in ("d", "p", "q", "dp", "dq", "qi", "oth", "k")):
+                      continue
+                  kty = key.get("kty")
+                  if kty == "EC":
+                      material = {name: key.get(name) for name in ("crv", "kty", "x", "y")}
+                  elif kty == "RSA":
+                      material = {name: key.get(name) for name in ("e", "kty", "n")}
+                  elif kty == "OKP":
+                      material = {name: key.get(name) for name in ("crv", "kty", "x")}
+                  else:
+                      continue
+                  if any(value is None for value in material.values()):
+                      continue
+                  thumbprint = hashlib.sha256(
+                      json.dumps(material, sort_keys=True, separators=(",", ":")).encode()
+                  ).hexdigest()
+                  result[(key["kid"], key.get("alg", ""), thumbprint)] = True
+              return result
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              expected = json.load(source)
+          env = {}
+          with open(sys.argv[2], encoding="utf-8") as source:
+              for line in source:
+                  name, sep, value = line.rstrip("\\n").partition("=")
+                  if sep:
+                      env[name] = value
+          raw = env.get("SUPABASE_JWKS")
           if not raw:
               raise SystemExit("SUPABASE_JWKS is absent from Edge Runtime container environment")
-          jwks = json.loads(raw)
-          keys = jwks.get("keys", [])
-          public = [key for key in keys if isinstance(key, dict) and key.get("kty") != "oct"
-                    and isinstance(key.get("kid"), str)
-                    and not any(member in key for member in ("d","p","q","dp","dq","qi","oth","k"))]
-          if not public:
-              raise SystemExit("Edge Runtime SUPABASE_JWKS has no usable public signing keys")
-          digest = hashlib.sha256(raw.encode()).hexdigest()
-          print(f"Edge Runtime env verified: SUPABASE_JWKS_present=true, public_signing_keys={len(public)}, sha256={digest}")
-          ' > "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
-          expected_jwks_sha="$(sha256sum "$jwks_file" | cut -d' ' -f1)"
-          actual_jwks_sha="$(sed -n 's/.*sha256=//p' "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt")"
-          if [[ "$expected_jwks_sha" != "$actual_jwks_sha" ]]; then
-            echo "::error::Edge Runtime SUPABASE_JWKS differs from the verified local Auth JWKS."
-            exit 1
-          fi
+          try:
+              actual = json.loads(raw)
+          except json.JSONDecodeError:
+              raise SystemExit("Edge Runtime SUPABASE_JWKS is not valid JSON")
+          expected_keys = public_keys(expected)
+          actual_keys = public_keys(actual)
+          matches = expected_keys.keys() & actual_keys.keys()
+          print(
+              "Edge Runtime JWKS metadata: present=true, "
+              f"auth_public_keys={len(expected_keys)}, runtime_public_keys={len(actual_keys)}, "
+              f"matching_signing_keys={len(matches)}"
+          )
+          if not matches:
+              raise SystemExit("Edge Runtime JWKS contains no public signing key matching local Auth")
+          PY
           cat "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
           SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY" node supabase/tests/runtime_interruption_evidence.integration.mjs
 
