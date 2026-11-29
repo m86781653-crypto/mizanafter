@@ -9,10 +9,11 @@ insert into public.projects(id,name_ar,tenant_id,status)
 values ('00000000-0000-4000-8000-000000000903','DBV Runtime Project','00000000-0000-4000-8000-000000000902','active');
 
 insert into auth.users(
- id,aud,role,email,encrypted_password,email_confirmed_at,
+ id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,
  raw_app_meta_data,raw_user_meta_data,created_at,updated_at
 ) values (
- '00000000-0000-4000-8000-000000000904',
+'00000000-0000-4000-8000-000000000904',
+ '00000000-0000-0000-0000-000000000000',
  'authenticated','authenticated','dbv-runtime-user@test.invalid',
  extensions.crypt('MizanRuntimeTest#2026',extensions.gen_salt('bf')),
  now(),
