@@ -27,6 +27,8 @@ BEGIN
 
   INSERT INTO auth.users(
     id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,
+    confirmation_token,recovery_token,email_change,email_change_token_new,
+    email_change_token_current,phone_change,phone_change_token,reauthentication_token,
     raw_app_meta_data,raw_user_meta_data,created_at,updated_at
   ) VALUES (
     '00000000-0000-4000-8000-000000000904',
@@ -34,6 +36,7 @@ BEGIN
     'authenticated','authenticated','dbv-runtime-user@test.invalid',
     v_password_hash,
     now(),
+    '','','','','','','','',
     '{"provider":"email","providers":["email"]}'::jsonb,
     '{"full_name":"DBV Runtime User","role":"operations_maintenance","must_change_password":false}'::jsonb,
     now(),now()
@@ -46,8 +49,9 @@ $fixture$;
 -- carries the same value, and email_verified reflects the confirmed fixture email.
 -- auth.identities.id is a separate UUID primary key with a database default.
 INSERT INTO auth.identities(
-  provider_id,user_id,identity_data,provider,created_at,updated_at
+  id,provider_id,user_id,identity_data,provider,created_at,updated_at
 ) VALUES (
+  '00000000-0000-4000-8000-000000000909',
   '00000000-0000-4000-8000-000000000904',
   '00000000-0000-4000-8000-000000000904',
   jsonb_build_object(
@@ -67,7 +71,29 @@ DECLARE
   v_password CONSTANT text := 'MizanRuntimeTest#2026';
   v_password_hash text;
   v_identity_count integer;
+  v_null_auth_string_columns integer;
 BEGIN
+  SELECT count(*)::integer
+    INTO v_null_auth_string_columns
+  FROM auth.users
+  WHERE id = v_user_id
+    AND (
+      confirmation_token IS NULL
+      OR recovery_token IS NULL
+      OR email_change IS NULL
+      OR email_change_token_new IS NULL
+      OR email_change_token_current IS NULL
+      OR phone_change IS NULL
+      OR phone_change_token IS NULL
+      OR reauthentication_token IS NULL
+      OR aud IS NULL
+      OR role IS NULL
+    );
+
+  IF v_null_auth_string_columns <> 0 THEN
+    RAISE EXCEPTION 'DBV runtime fixture auth.users contains NULL GoTrue string fields';
+  END IF;
+
   SELECT encrypted_password
     INTO v_password_hash
   FROM auth.users
@@ -91,6 +117,20 @@ BEGIN
 
   IF v_identity_count <> 1 THEN
     RAISE EXCEPTION 'DBV runtime fixture expected exactly one matching email identity; found %', v_identity_count;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM auth.identities
+    WHERE id = '00000000-0000-4000-8000-000000000909'
+      AND id IS NOT NULL
+      AND provider_id = v_user_id::text
+      AND provider_id IS NOT NULL
+      AND user_id = v_user_id
+      AND provider = 'email'
+      AND identity_data IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'DBV runtime fixture email identity primary/provider linkage is incomplete';
   END IF;
 END
 $fixture_assert$;
