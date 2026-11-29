@@ -56,11 +56,10 @@ async function report(request: APIRequestContext, token: string, projectId: stri
 async function loginUi(page: Page, email: string) {
   await page.goto('/');
   const emailInput = page.locator('input[type="email"]');
-  if (await emailInput.isVisible()) {
-    await emailInput.fill(email);
-    await page.locator('input[type="password"]').fill(password as string);
-    await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
-  }
+  await emailInput.waitFor({ state: 'visible', timeout: 45_000 });
+  await emailInput.fill(email);
+  await page.locator('input[type="password"]').fill(password as string);
+  await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
 }
 
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
