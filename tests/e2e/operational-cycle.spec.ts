@@ -1,5 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 
 const apiUrl = process.env.MIZAN_A3_SUPABASE_URL;
 const anonKey = process.env.MIZAN_A3_SUPABASE_ANON_KEY;
@@ -79,7 +79,7 @@ async function safeCount(page: Page, selector: string): Promise<number | 'unavai
 }
 
 async function writeFailureContext(
-  checkpoint: 'A3_LOGIN_UI_FAILURE' | 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE',
+  checkpoint: 'A3_LOGIN_UI_FAILURE' | 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE' | 'A3_TEST_FAILURE_UNCLASSIFIED',
   failureType: FailureType,
   page: Page,
   diagnostics: Record<string, boolean | number | 'unavailable'>,
@@ -157,6 +157,28 @@ async function loginUi(page: Page, email: string) {
     throw error;
   }
 }
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status === testInfo.expectedStatus) return;
+  const outputPath = process.env.MIZAN_A3_FAILURE_CONTEXT_PATH;
+  if (!outputPath) return;
+  try {
+    await access(outputPath);
+    return;
+  } catch {
+    // No prior checkpoint context exists; emit only a generic failure marker.
+  }
+  try {
+    await writeFailureContext(
+      'A3_TEST_FAILURE_UNCLASSIFIED',
+      classifyFailure(testInfo.errors[0]),
+      page,
+      { test_failed: true },
+    );
+  } catch {
+    console.log('A3_FAILURE_CONTEXT_WRITE_FAILED');
+  }
+});
 
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
   requireRuntimeConfig();
