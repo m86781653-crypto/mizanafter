@@ -173,6 +173,194 @@ jobs:
           SQL
 
 
+      - name: Measure application query plans (read-only, isolated local Supabase)
+        id: performance
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "\${DB_URL:?Missing local DB_URL}"
+          python3 - "$DB_URL" "$RUNNER_TEMP/a3-performance-test-infra.json" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
+          import json, math, statistics, subprocess, sys
+          from pathlib import Path
+
+          db_url, output_path, commit_sha, run_id = sys.argv[1:]
+          project = "00000000-0000-4000-8000-000000000924"
+          queries = [
+              ("meters", f"""
+                SELECT m.*, c.name_ar AS customer_name_ar, c.customer_number
+                FROM public.meters AS m
+                LEFT JOIN public.customers AS c
+                  ON c.project_id = m.project_id AND c.id = m.customer_id
+                WHERE m.project_id = '{project}'::uuid
+                ORDER BY m.meter_number
+              """),
+              ("meter_readings", f"""
+                SELECT mr.*
+                FROM public.meter_readings AS mr
+                WHERE mr.project_id = '{project}'::uuid
+                ORDER BY mr.reading_date DESC
+                LIMIT 100
+              """),
+              ("payments", f"""
+                SELECT p.*, c.name_ar AS customer_name_ar, c.customer_number,
+                       i.invoice_number, i.grand_total, i.balance
+                FROM public.payments AS p
+                LEFT JOIN public.customers AS c
+                  ON c.project_id = p.project_id AND c.id = p.customer_id
+                LEFT JOIN public.invoices AS i
+                  ON i.project_id = p.project_id AND i.id = p.invoice_id
+                WHERE p.project_id = '{project}'::uuid
+                ORDER BY p.payment_date DESC
+              """),
+              ("invoices", f"""
+                SELECT i.*, c.name_ar AS customer_name_ar, c.customer_number, c.phone
+                FROM public.invoices AS i
+                LEFT JOIN public.customers AS c
+                  ON c.project_id = i.project_id AND c.id = i.customer_id
+                WHERE i.project_id = '{project}'::uuid
+                ORDER BY i.issue_date DESC
+              """),
+              ("customers", f"""
+                SELECT c.*
+                FROM public.customers AS c
+                WHERE c.project_id = '{project}'::uuid
+                ORDER BY c.customer_number
+              """),
+          ]
+
+          def percentile(values, p):
+              ordered = sorted(values)
+              return ordered[max(0, math.ceil(p * len(ordered)) - 1)]
+
+          def run_explain(sql):
+              command = [
+                  "psql", db_url, "-X", "-v", "ON_ERROR_STOP=1",
+                  "-A", "-t", "-P", "pager=off",
+                  "-c", "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql
+              ]
+              result = subprocess.run(command, capture_output=True, text=True, check=False)
+              if result.returncode != 0:
+                  raise RuntimeError("EXPLAIN ANALYZE failed for an application query; raw database output suppressed")
+              try:
+                  payload = json.loads(result.stdout.strip())
+                  return payload[0]
+              except Exception:
+                  raise RuntimeError("EXPLAIN ANALYZE returned an unexpected JSON plan; raw output suppressed")
+
+          def walk(node):
+              yield node
+              for child in node.get("Plans", []):
+                  yield from walk(child)
+
+          results = []
+          stop_all = False
+          for label, sql in queries:
+              warmups = [run_explain(sql) for _ in range(5)]
+              warmup_exec = [float(x["Execution Time"]) for x in warmups]
+              warmup_median = statistics.median(warmup_exec)
+              samples = []
+              sustained = 0
+              trigger = False
+              last_plan = warmups[-1]
+
+              for _ in range(31):
+                  plan = run_explain(sql)
+                  last_plan = plan
+                  sample = {
+                      "planning_ms": float(plan.get("Planning Time", 0.0)),
+                      "execution_ms": float(plan.get("Execution Time", 0.0)),
+                  }
+                  samples.append(sample)
+                  if sample["execution_ms"] > warmup_median * 1.20:
+                      sustained += 1
+                  else:
+                      sustained = 0
+                  if sustained >= 3:
+                      trigger = True
+                      break
+
+              root = last_plan.get("Plan", {})
+              nodes = list(walk(root))
+              scan_types = {
+                  "Seq Scan", "Index Scan", "Index Only Scan",
+                  "Bitmap Heap Scan", "Bitmap Index Scan", "Tid Scan"
+              }
+              scan_nodes = [
+                  {
+                      "node_type": n.get("Node Type"),
+                      "relation": n.get("Relation Name"),
+                      "actual_rows": n.get("Actual Rows"),
+                      "actual_loops": n.get("Actual Loops"),
+                      "shared_hit_blocks": n.get("Shared Hit Blocks", 0),
+                      "shared_read_blocks": n.get("Shared Read Blocks", 0),
+                  }
+                  for n in nodes if n.get("Node Type") in scan_types
+              ]
+              execution = [x["execution_ms"] for x in samples]
+              planning = [x["planning_ms"] for x in samples]
+              results.append({
+                  "table_query": label,
+                  "status": "STOPPED_SUSTAINED_GT20_PERCENT" if trigger else "MEASURED",
+                  "warmup_count": len(warmups),
+                  "measured_count": len(samples),
+                  "warmup_execution_median_ms": round(warmup_median, 6),
+                  "planning_median_ms": round(statistics.median(planning), 6) if planning else None,
+                  "planning_p95_ms": round(percentile(planning, .95), 6) if len(planning) >= 20 else None,
+                  "execution_median_ms": round(statistics.median(execution), 6) if execution else None,
+                  "execution_p95_ms": round(percentile(execution, .95), 6) if len(execution) >= 20 else None,
+                  "root_node_type": root.get("Node Type"),
+                  "root_actual_rows": root.get("Actual Rows"),
+                  "root_actual_loops": root.get("Actual Loops"),
+                  "root_shared_hit_blocks": root.get("Shared Hit Blocks", 0),
+                  "root_shared_read_blocks": root.get("Shared Read Blocks", 0),
+                  "scan_nodes": scan_nodes,
+                  "p95_status": "AVAILABLE" if len(samples) >= 20 else "INSUFFICIENT_SAMPLES_STOPPED_EARLY",
+                  "regression_baseline": "median of 5 warm-up execution times; 3 consecutive measured samples >120% stops the entire round",
+              })
+              if trigger:
+                  stop_all = True
+                  break
+
+          report = {
+              "schema_version": 1,
+              "commit": commit_sha,
+              "workflow_run_id": run_id,
+              "environment": "ephemeral local Supabase CI only",
+              "measurement": {
+                  "method": "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)",
+                  "warmup_per_query": 5,
+                  "target_measured_repetitions_per_query": 31,
+                  "median_and_nearest_rank_p95": True,
+                  "queries_are_application_read_paths": True,
+                  "data_mutation": False,
+                  "migration_or_schema_change": False,
+                  "sustained_regression_stop_triggered": stop_all,
+              },
+              "queries": results,
+              "limitations": [
+                  "Results describe only the ephemeral CI database and its fixture/data cardinality.",
+                  "They are not production latency measurements or a production capacity baseline.",
+                  "No index, migration, RLS, grant, RPC, or fixture was changed."
+              ]
+          }
+          rendered = json.dumps(report, sort_keys=True, indent=2) + "\n"
+          if any(x in rendered for x in (project, "postgres://", "postgresql://", "Bearer ", "eyJ")):
+              raise SystemExit("Performance artifact sanitization validation failed")
+          Path(output_path).write_text(rendered, encoding="utf-8")
+          print("Read-only query-plan measurement completed; aggregate metrics only, sensitive values suppressed.")
+          PY
+
+      - name: Upload sanitized performance evidence
+        if: always() && steps.performance.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: a3-performance-test-infra
+          path: \${{ runner.temp }}/a3-performance-test-infra.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9
+
       - name: Collect R0 complete public policy inventory
         id: r0
         shell: bash
