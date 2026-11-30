@@ -664,12 +664,16 @@ jobs:
               "project_selection_message_visible", "no_production_meter_message_visible",
               "production_heading_visible", "file_input_count", "camera_open_button_count",
               "system_camera_button_count", "camera_video_count", "reading_input_count", "test_failed",
+              "readiness", "meters_status", "meters_http_status", "meters_error_code", "meters_sqlstate", "meters_row_count",
+              "pumps_status", "pumps_http_status", "pumps_error_code", "pumps_sqlstate", "pumps_row_count",
+              "wells_status", "wells_http_status", "wells_error_code", "wells_sqlstate", "wells_row_count",
+              "cycles_status", "cycles_http_status", "cycles_error_code", "cycles_sqlstate", "cycles_row_count",
           }
           values = {}
           for line in text.splitlines():
               if line == "# MIZAN A3 E2E failure context" or not line:
                   continue
-              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|[0-9]+|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|A3_TEST_FAILURE_UNCLASSIFIED|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR)", line)
+              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|not_applicable|[0-9]+|[A-Z0-9]{5}|PGRST[0-9]{3}|CLIENT_TRANSPORT_ERROR|UNCLASSIFIED|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|A3_TEST_FAILURE_UNCLASSIFIED|A3_PRODUCTION_QUERY_DIAGNOSTIC|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR|NOT_APPLICABLE|idle|loading|ready|empty|error|pending|success)", line)
               if not match:
                   raise SystemExit("Failure context contains a non-allowlisted line")
               key, value = match.groups()
@@ -680,9 +684,9 @@ jobs:
           required = {"schema_version", "checkpoint", "failure_type", "page_closed"}
           if not required.issubset(values) or values["schema_version"] != "1":
               raise SystemExit("Failure context is missing required schema fields")
-          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE", "A3_TEST_FAILURE_UNCLASSIFIED"}:
+          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE", "A3_TEST_FAILURE_UNCLASSIFIED", "A3_PRODUCTION_QUERY_DIAGNOSTIC"}:
               raise SystemExit("Failure context checkpoint is not allowlisted")
-          if values["failure_type"] not in {"TIMEOUT", "PLAYWRIGHT_ERROR", "ERROR", "UNKNOWN_ERROR"}:
+          if values["failure_type"] not in {"TIMEOUT", "PLAYWRIGHT_ERROR", "ERROR", "UNKNOWN_ERROR", "NOT_APPLICABLE"}:
               raise SystemExit("Failure context failure type is not allowlisted")
           if {path.name for path in directory.iterdir()} != {"error-context.md"}:
               raise SystemExit("Artifact directory contains unexpected files")
