@@ -619,7 +619,7 @@ jobs:
 
       - name: Prepare allowlisted E2E failure artifact
         id: prepare_e2e_failure_artifact
-        if: failure() && steps.local_supabase.outcome == 'success'
+        if: always() && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
