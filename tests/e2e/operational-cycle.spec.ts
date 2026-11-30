@@ -53,14 +53,95 @@ async function report(request: APIRequestContext, token: string, projectId: stri
   });
 }
 
+function redactDiagnostic(value: string): string {
+  return value
+    .replace(/Bearer\\s+[^\\s"'\\]]+/gi, 'Bearer [REDACTED]')
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}/g, '[REDACTED_JWT]')
+    .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_SUPABASE_KEY]')
+    .replace(/(access_token|refresh_token|id_token|password|passwd|secret|apikey|api_key|authorization|cookie|session)(\\s*[=:]\\s*)[^\\s,;&]+/gi, '$1$2[REDACTED]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
+    .slice(0, 1200);
+}
+
+function diagnosticPath(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return redactDiagnostic(parsed.pathname);
+  } catch {
+    return '[UNPARSEABLE_URL]';
+  }
+}
+
+async function loginFailureSnapshot(page: Page, events: string[]) {
+  const isVisible = async (selector: string) => {
+    try { return await page.locator(selector).first().isVisible(); } catch { return false; }
+  };
+  const visibleText = async (selector: string, limit: number) => {
+    try {
+      const values = await page.locator(selector).evaluateAll((nodes) =>
+        nodes.filter((node) => {
+          const element = node as HTMLElement;
+          return !!(element.offsetWidth || element.offsetHeight || element.getClientRects().length);
+        }).map((node) => (node.textContent || '').trim()).filter(Boolean).slice(0, limit)
+      );
+      return values.map((value) => redactDiagnostic(value)).join(' | ').slice(0, 2400);
+    } catch { return ''; }
+  };
+  let currentPath = '[UNAVAILABLE]';
+  try { currentPath = diagnosticPath(page.url()); } catch { /* diagnostic fallback */ }
+  return {
+    currentPath,
+    loginForm: {
+      emailInputVisible: await isVisible('input[type="email"]'),
+      passwordInputVisible: await isVisible('input[type="password"]'),
+      loginButtonVisible: await page.getByRole('button', { name: 'تسجيل الدخول' }).isVisible().catch(() => false),
+      dashboardButtonVisible: await page.getByRole('button', { name: 'لوحة القيادة' }).isVisible().catch(() => false),
+      visibleLoginErrors: await visibleText('[role="alert"], [aria-live="assertive"], .text-red-500, .text-destructive', 8),
+    },
+    visibleHeadings: await visibleText('h1,h2,h3,[role="heading"]', 12),
+    visibleButtons: await visibleText('button', 20),
+    visibleMainText: await visibleText('main, [role="main"], body', 1),
+    authProfileBrowserErrors: events.slice(-30),
+  };
+}
+
 async function loginUi(page: Page, email: string) {
-  await page.goto('/');
-  const emailInput = page.locator('input[type="email"]');
-  await emailInput.waitFor({ state: 'visible', timeout: 45_000 });
-  await emailInput.fill(email);
-  await page.locator('input[type="password"]').fill(password as string);
-  await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
-  await page.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
+  const diagnosticEvents: string[] = [];
+  const relevant = (rawUrl: string) => /auth|profile|user|session/i.test(rawUrl);
+  const record = (entry: string) => {
+    if (diagnosticEvents.length < 100) diagnosticEvents.push(redactDiagnostic(entry));
+  };
+  page.on('console', (message) => {
+    if (message.type() === 'error') record('console.error: ' + message.text());
+  });
+  page.on('pageerror', (error) => record('pageerror: ' + error.message));
+  page.on('requestfailed', (request) => {
+    if (relevant(request.url())) {
+      record('requestfailed ' + request.method() + ' ' + diagnosticPath(request.url()) + ': ' + (request.failure()?.errorText || 'unknown'));
+    }
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400 && relevant(response.url())) {
+      record('http ' + response.status() + ' ' + diagnosticPath(response.url()));
+    }
+  });
+
+  try {
+    await page.goto('/');
+    const emailInput = page.locator('input[type="email"]');
+    await emailInput.waitFor({ state: 'visible', timeout: 45_000 });
+    await emailInput.fill(email);
+    await page.locator('input[type="password"]').fill(password as string);
+    await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
+    await page.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
+  } catch (error) {
+    const snapshot = await loginFailureSnapshot(page, diagnosticEvents);
+    console.log('A3_LOGIN_UI_FAILURE_DIAGNOSTIC ' + JSON.stringify({
+      failure: redactDiagnostic(error instanceof Error ? error.message : String(error)),
+      ...snapshot,
+    }));
+    throw error;
+  }
 }
 
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
