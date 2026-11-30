@@ -58,7 +58,7 @@ type FailureType = 'TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'ERROR' | 'UNKNOWN_ERROR';
 function classifyFailure(error: unknown): FailureType {
   if (
     error instanceof Error &&
-    (error.name === 'TimeoutError' || /(?:Test )?timeout(?: of)? \\d+ms exceeded/i.test(error.message))
+    (error.name === 'TimeoutError' || /(?:Test )?timeout(?: of)? timeout/i.test(error.message))
   ) return 'TIMEOUT';
   if (error instanceof Error && error.name === 'PlaywrightError') return 'PLAYWRIGHT_ERROR';
   if (error instanceof Error) return 'ERROR';
@@ -69,8 +69,8 @@ type FailureScope = 'TEST_TIMEOUT' | 'LOCATOR_TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'O
 
 function classifyFailureScope(error: unknown): FailureScope {
   if (!(error instanceof Error)) return 'NON_ERROR';
-  if (/Test timeout of \\d+ms exceeded/i.test(error.message)) return 'TEST_TIMEOUT';
-  if (/(?:Timeout|timeout)(?: of)? \\d+ms exceeded/i.test(error.message)) return 'LOCATOR_TIMEOUT';
+  if (/Test timeout of timeout/i.test(error.message)) return 'TEST_TIMEOUT';
+  if (/(?:Timeout|timeout)(?: of)? timeout/i.test(error.message)) return 'LOCATOR_TIMEOUT';
   if (error.name === 'PlaywrightError') return 'PLAYWRIGHT_ERROR';
   return 'OTHER_ERROR';
 }
