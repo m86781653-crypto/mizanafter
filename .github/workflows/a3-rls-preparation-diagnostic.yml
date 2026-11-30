@@ -92,9 +92,9 @@ jobs:
               ('organizations','ins_orgs'),('organizations','upd_orgs'),('organizations','del_orgs')
           ),
           current_policies AS (
-            SELECT schemaname, tablename, policyname, cmd, qual, with_check, roles,
+            SELECT schemaname, tablename, policyname, permissive, cmd, qual, with_check, roles,
               CASE
-                WHEN concat_ws(' ',qual,with_check) ~* 'public\.(is_super_admin|get_user_project_id)\s*\(' THEN 'A'
+                WHEN concat_ws(' ',qual,with_check) ~* '(^|[^a-z0-9_.])(public\.)?(is_super_admin|get_user_project_id)\s*\(' THEN 'A'
                 WHEN concat_ws(' ',qual,with_check) ~* 'private\.mizan_[a-z0-9_]+\s*\(' THEN 'B'
                 ELSE 'C'
               END AS classification
@@ -103,13 +103,13 @@ jobs:
           ),
           inventory AS (
             SELECT jsonb_build_object(
-              'table',tablename,'policy',policyname,'command',cmd,'qual',qual,
+              'table',tablename,'policy',policyname,'permissive',permissive,'command',cmd,'qual',qual,
               'with_check',with_check,'roles',roles,'classification',classification
             ) AS row_data
             FROM current_policies
             UNION ALL
             SELECT jsonb_build_object(
-              'table',h.table_name,'policy',h.policy_name,'command',NULL,'qual',NULL,
+              'table',h.table_name,'policy',h.policy_name,'permissive',NULL,'command',NULL,'qual',NULL,
               'with_check',NULL,'roles',NULL,'classification','D'
             )
             FROM historical h
