@@ -66,7 +66,7 @@ jobs:
           set -euo pipefail
           eval "$(supabase status -o env)"
           : "${DB_URL:?Missing local DB_URL}"
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/permissions.raw"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off > "$RUNNER_TEMP/permissions.raw" 2>&1 <<'SQL'
           DO $verify$
           DECLARE
             v_schema jsonb;
