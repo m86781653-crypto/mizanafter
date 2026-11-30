@@ -97,11 +97,10 @@ async function loginFailureSnapshot(page: Page, events: string[]) {
       passwordInputVisible: await isVisible('input[type="password"]'),
       loginButtonVisible: await page.getByRole('button', { name: 'تسجيل الدخول' }).isVisible().catch(() => false),
       dashboardButtonVisible: await page.getByRole('button', { name: 'لوحة القيادة' }).isVisible().catch(() => false),
-      visibleLoginErrors: await visibleText('[role="alert"], [aria-live="assertive"], .text-red-500, .text-destructive', 8),
+      visibleLoginErrors: await visibleText('[role="alert"], [aria-live="assertive"], .text-error-700, .text-red-500, .text-destructive', 8),
     },
     visibleHeadings: await visibleText('h1,h2,h3,[role="heading"]', 12),
     visibleButtons: await visibleText('button', 20),
-    visibleMainText: await visibleText('main, [role="main"], body', 1),
     authProfileBrowserErrors: events.slice(-30),
   };
 }
@@ -151,6 +150,21 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const alphaToken = await signIn(request, users.alpha);
   const betaToken = await signIn(request, users.beta);
   const centralToken = await signIn(request, users.central);
+
+  // Profile SELECT must remain self-scoped for subtenants and central governance.
+  // These are real Auth user sessions; service_role is never used for authorization proof.
+  const alphaOwnProfile = await restGet(request, alphaToken, 'profiles?select=id');
+  const alphaOtherProfile = await restGet(request, alphaToken, 'profiles?id=eq.00000000-0000-4000-8000-000000000927&select=id');
+  const betaOwnProfile = await restGet(request, betaToken, 'profiles?select=id');
+  const betaOtherProfile = await restGet(request, betaToken, 'profiles?id=eq.00000000-0000-4000-8000-000000000926&select=id');
+  const centralOwnProfile = await restGet(request, centralToken, 'profiles?select=id');
+  const centralSubtenantProfiles = await restGet(request, centralToken, 'profiles?id=in.(00000000-0000-4000-8000-000000000926,00000000-0000-4000-8000-000000000927)&select=id');
+  expect(alphaOwnProfile.map((row) => row.id)).toEqual(['00000000-0000-4000-8000-000000000926']);
+  expect(alphaOtherProfile).toHaveLength(0);
+  expect(betaOwnProfile.map((row) => row.id)).toEqual(['00000000-0000-4000-8000-000000000927']);
+  expect(betaOtherProfile).toHaveLength(0);
+  expect(centralOwnProfile.map((row) => row.id)).toEqual(['00000000-0000-4000-8000-000000000928']);
+  expect(centralSubtenantProfiles).toHaveLength(0);
 
   // E — actual independent Auth sessions; never use service_role for an authorization assertion.
   const alphaOwnProject = await restGet(request, alphaToken, `projects?id=eq.${ids.alphaProject}&select=id,name_ar`);
