@@ -591,10 +591,13 @@ jobs:
         run: supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
 
       - name: Run operational cycle browser E2E (isolated local Supabase)
+        id: operational_cycle_e2e
         if: steps.local_supabase.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
+          export MIZAN_A3_FAILURE_CONTEXT_PATH="$RUNNER_TEMP/mizan-a3-failure-artifacts/error-context.md"
+          mkdir -p "$RUNNER_TEMP/mizan-a3-failure-artifacts"
           eval "$(supabase status -o env)"
           : "${DB_URL:?Missing local DB_URL}"
           : "${API_URL:?Missing local API_URL}"
@@ -613,3 +616,110 @@ jobs:
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
+
+      - name: Prepare allowlisted E2E failure artifact
+        if: failure() && steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="$RUNNER_TEMP/mizan-a3-failure-artifacts"
+          context_file="$artifact_dir/error-context.md"
+          manifest_file="$artifact_dir/manifest.json"
+          python3 - "$RUNNER_TEMP" "$artifact_dir" "$context_file" "$manifest_file" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import hashlib
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          runner_temp, artifact_dir, context_file, manifest_file, commit_sha, run_id, run_attempt = sys.argv[1:]
+          root = Path(runner_temp).resolve(strict=True)
+          directory = Path(artifact_dir)
+          context = Path(context_file)
+          manifest = Path(manifest_file)
+
+          if directory.is_symlink() or not directory.is_dir():
+              raise SystemExit("Failure artifact directory is missing, not a directory, or a symlink")
+          if directory.resolve(strict=True).parent != root:
+              raise SystemExit("Failure artifact directory escaped RUNNER_TEMP")
+          if context.is_symlink() or not context.is_file():
+              raise SystemExit("Sanitized error-context.md is missing, not a regular file, or a symlink")
+          if context.resolve(strict=True).parent != directory.resolve(strict=True):
+              raise SystemExit("Failure context path escaped the artifact directory")
+
+          raw = context.read_bytes()
+          if not raw or len(raw) > 8192:
+              raise SystemExit("Sanitized error context is empty or exceeds 8192 bytes")
+          try:
+              text = raw.decode("utf-8", errors="strict")
+          except UnicodeDecodeError:
+              raise SystemExit("Sanitized error context is not valid UTF-8")
+
+          allowed = {
+              "schema_version", "checkpoint", "failure_type", "page_closed",
+              "email_input_visible", "password_input_visible", "login_button_visible",
+              "dashboard_button_visible", "login_alert_count", "auth_http_error_count",
+              "auth_request_failure_count", "page_error_count", "console_error_count",
+              "project_selection_message_visible", "no_production_meter_message_visible",
+              "production_heading_visible", "file_input_count", "camera_open_button_count",
+              "system_camera_button_count", "camera_video_count", "reading_input_count",
+          }
+          values = {}
+          for line in text.splitlines():
+              if line == "# MIZAN A3 E2E failure context" or not line:
+                  continue
+              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|[0-9]+|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR)", line)
+              if not match:
+                  raise SystemExit("Failure context contains a non-allowlisted line")
+              key, value = match.groups()
+              if key not in allowed or key in values:
+                  raise SystemExit("Failure context contains an unknown or duplicate field")
+              values[key] = value
+
+          required = {"schema_version", "checkpoint", "failure_type", "page_closed"}
+          if not required.issubset(values) or values["schema_version"] != "1":
+              raise SystemExit("Failure context is missing required schema fields")
+          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE"}:
+              raise SystemExit("Failure context checkpoint is not allowlisted")
+          if values["failure_type"] not in {"TIMEOUT", "PLAYWRIGHT_ERROR", "ERROR", "UNKNOWN_ERROR"}:
+              raise SystemExit("Failure context failure type is not allowlisted")
+          if {path.name for path in directory.iterdir()} != {"error-context.md"}:
+              raise SystemExit("Artifact directory contains unexpected files")
+
+          manifest_data = {
+              "schema_version": 1,
+              "sanitizer": "mizan-a3-allowlist-v1",
+              "workflow_run_id": run_id,
+              "workflow_run_attempt": run_attempt,
+              "commit_sha": commit_sha,
+              "files": [{
+                  "name": "error-context.md",
+                  "bytes": len(raw),
+                  "sha256": hashlib.sha256(raw).hexdigest(),
+              }],
+              "trace_zip_included": False,
+          }
+          manifest_bytes = (json.dumps(manifest_data, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+          if len(manifest_bytes) > 2048:
+              raise SystemExit("Manifest exceeds 2048 bytes")
+          manifest.write_bytes(manifest_bytes)
+          if manifest.is_symlink() or not manifest.is_file():
+              raise SystemExit("Manifest is not a regular file")
+          if len(raw) + len(manifest_bytes) > 16384:
+              raise SystemExit("Combined failure artifact exceeds 16384 bytes")
+          if {path.name for path in directory.iterdir()} != {"error-context.md", "manifest.json"}:
+              raise SystemExit("Final artifact directory does not match the exact file allowlist")
+          print("Failure artifact validated: allowlist=mizan-a3-allowlist-v1, trace_zip=false, total_bytes=" + str(len(raw) + len(manifest_bytes)))
+          PY
+
+      - name: Upload sanitized E2E failure context
+        if: success() && failure() == false && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-a3-failure-context-\${{ github.run_id }}-\${{ github.run_attempt }}
+          path: |
+            \${{ runner.temp }}/mizan-a3-failure-artifacts/error-context.md
+            \${{ runner.temp }}/mizan-a3-failure-artifacts/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9
