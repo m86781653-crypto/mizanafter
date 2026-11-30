@@ -56,10 +56,23 @@ async function report(request: APIRequestContext, token: string, projectId: stri
 type FailureType = 'TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'ERROR' | 'UNKNOWN_ERROR';
 
 function classifyFailure(error: unknown): FailureType {
-  if (error instanceof Error && error.name === 'TimeoutError') return 'TIMEOUT';
+  if (
+    error instanceof Error &&
+    (error.name === 'TimeoutError' || /(?:Test )?timeout(?: of)? \\d+ms exceeded/i.test(error.message))
+  ) return 'TIMEOUT';
   if (error instanceof Error && error.name === 'PlaywrightError') return 'PLAYWRIGHT_ERROR';
   if (error instanceof Error) return 'ERROR';
   return 'UNKNOWN_ERROR';
+}
+
+type FailureScope = 'TEST_TIMEOUT' | 'LOCATOR_TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'OTHER_ERROR' | 'NON_ERROR';
+
+function classifyFailureScope(error: unknown): FailureScope {
+  if (!(error instanceof Error)) return 'NON_ERROR';
+  if (/Test timeout of \\d+ms exceeded/i.test(error.message)) return 'TEST_TIMEOUT';
+  if (/(?:Timeout|timeout)(?: of)? \\d+ms exceeded/i.test(error.message)) return 'LOCATOR_TIMEOUT';
+  if (error.name === 'PlaywrightError') return 'PLAYWRIGHT_ERROR';
+  return 'OTHER_ERROR';
 }
 
 async function safeVisibility(page: Page, selector: string): Promise<boolean | 'unavailable'> {
@@ -183,6 +196,31 @@ test.afterEach(async ({ page }, testInfo) => {
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
   requireRuntimeConfig();
 
+  // Record lifecycle signals only; never capture URLs, page content, headers, or request data.
+  const lifecycleStartedAt = process.hrtime.bigint();
+  const lifecycleEvents: Array<{ order: number; event: string; elapsedMs: number }> = [];
+  let pageCloseEventCount = 0;
+  let pageCrashEventCount = 0;
+  let contextCloseEventCount = 0;
+  let browserDisconnectedEventCount = 0;
+  const recordLifecycleEvent = (event: 'PAGE_CLOSE' | 'PAGE_CRASH' | 'CONTEXT_CLOSE' | 'BROWSER_DISCONNECTED') => {
+    if (event === 'PAGE_CLOSE') pageCloseEventCount += 1;
+    if (event === 'PAGE_CRASH') pageCrashEventCount += 1;
+    if (event === 'CONTEXT_CLOSE') contextCloseEventCount += 1;
+    if (event === 'BROWSER_DISCONNECTED') browserDisconnectedEventCount += 1;
+    if (lifecycleEvents.length < 8) {
+      lifecycleEvents.push({
+        order: lifecycleEvents.length + 1,
+        event,
+        elapsedMs: Number((process.hrtime.bigint() - lifecycleStartedAt) / 1_000_000n),
+      });
+    }
+  };
+  page.on('close', () => recordLifecycleEvent('PAGE_CLOSE'));
+  page.on('crash', () => recordLifecycleEvent('PAGE_CRASH'));
+  page.context().on('close', () => recordLifecycleEvent('CONTEXT_CLOSE'));
+  browser.on('disconnected', () => recordLifecycleEvent('BROWSER_DISCONNECTED'));
+
   const alphaToken = await signIn(request, users.alpha);
   const betaToken = await signIn(request, users.beta);
   const centralToken = await signIn(request, users.central);
@@ -297,6 +335,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const readingInput = page.locator('input[inputmode="decimal"]').first();
   let cycleManualActionCount = 0;
 
+  const pageClosedBeforeFileInput = page.isClosed();
   try {
     await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
   } catch (error) {
@@ -314,7 +353,16 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     console.log('A3_FILE_INPUT_DOM_DIAGNOSTIC ' + JSON.stringify({
       checkpoint: 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE',
       failureType: classifyFailure(error),
-      pageClosed: page.isClosed(),
+      failureScope: classifyFailureScope(error),
+      pageClosedBeforeFileInput,
+      pageClosedAtCatch: page.isClosed(),
+      lifecycle: {
+        pageCloseEventCount,
+        pageCrashEventCount,
+        contextCloseEventCount,
+        browserDisconnectedEventCount,
+        events: lifecycleEvents,
+      },
       ...diagnostics,
     }));
     throw error;
