@@ -102,11 +102,34 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     if (Number(body.production_m3 ?? 0) !== 0 || Number(body.reading_count ?? 0) !== 0 || Number(body.fault_count ?? 0) !== 0) {
       throw new Error('SECURITY STOP: cross-tenant operational report exposed another tenant data');
     }
+  } else if (crossTenantReport.status() === 400) {
+    const responseBody = await crossTenantReport.text();
+    const safeResponseBody = responseBody
+      .replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]')
+      .replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}/g, '[REDACTED_JWT]')
+      .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_SUPABASE_KEY]')
+      .slice(0, 2000);
+    let expectedProjectForbidden = false;
+    try {
+      const errorBody: unknown = JSON.parse(responseBody);
+      expectedProjectForbidden =
+        typeof errorBody === 'object' &&
+        errorBody !== null &&
+        'code' in errorBody &&
+        errorBody.code === 'P0001' &&
+        'message' in errorBody &&
+        errorBody.message === 'REPORT_PROJECT_FORBIDDEN';
+    } catch {
+      expectedProjectForbidden = false;
+    }
+    if (!expectedProjectForbidden) {
+      throw new Error(`A3 cross-tenant report returned unexpected HTTP 400; response body (redacted, max 2000 chars): ${safeResponseBody || '[empty]'}`);
+    }
   } else if (![401, 403, 404].includes(crossTenantReport.status())) {
     const responseBody = await crossTenantReport.text();
     const safeResponseBody = responseBody
-      .replace(/Bearer\s+\S+/gi, 'Bearer [REDACTED]')
-      .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED_JWT]')
+      .replace(/Bearer\\s+\\S+/gi, 'Bearer [REDACTED]')
+      .replace(/eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}/g, '[REDACTED_JWT]')
       .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_SUPABASE_KEY]')
       .slice(0, 2000);
     throw new Error(`A3 cross-tenant report returned unexpected HTTP ${crossTenantReport.status()}; response body (redacted, max 2000 chars): ${safeResponseBody || '[empty]'}`);
