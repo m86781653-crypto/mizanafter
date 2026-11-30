@@ -618,6 +618,7 @@ jobs:
         run: supabase stop --no-backup
 
       - name: Prepare allowlisted E2E failure artifact
+        id: prepare_e2e_failure_artifact
         if: failure() && steps.local_supabase.outcome == 'success'
         shell: bash
         run: |
@@ -713,7 +714,7 @@ jobs:
           PY
 
       - name: Upload sanitized E2E failure context
-        if: success() && failure() == false && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success'
+        if: always() && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success' && steps.prepare_e2e_failure_artifact.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: mizan-a3-failure-context-\${{ github.run_id }}-\${{ github.run_attempt }}
