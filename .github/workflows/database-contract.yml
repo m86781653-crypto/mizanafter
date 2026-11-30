@@ -586,6 +586,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
 
+      - name: Run profiles SELECT authorization contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
+
       - name: Run operational cycle browser E2E (isolated local Supabase)
         if: steps.local_supabase.outcome == 'success'
         shell: bash
