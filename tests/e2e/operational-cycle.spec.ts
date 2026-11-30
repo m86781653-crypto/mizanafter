@@ -59,7 +59,7 @@ function redactDiagnostic(value: string): string {
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED_JWT]')
     .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_SUPABASE_KEY]')
     .replace(/(access_token|refresh_token|id_token|token|jwt|password|passwd|secret|apikey|api_key|authorization|cookie|session)(\s*[=:]\s*)[^\s,;&]+/gi, '$1$2[REDACTED]')
-    .replace(/[?&](?:access_token|refresh_token|id_token|token|key|apikey|code)=([^&\\s]+)/gi, '[REDACTED_QUERY_PARAM]')
+    .replace(/[?&](?:access_token|refresh_token|id_token|token|key|apikey|code)=([^&\s]+)/gi, '[REDACTED_QUERY_PARAM]')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
     .slice(0, 1200);
 }
