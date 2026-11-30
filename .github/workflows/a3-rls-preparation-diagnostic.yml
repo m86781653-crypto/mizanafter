@@ -159,77 +159,91 @@ jobs:
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/r2.raw"
           BEGIN;
           SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000926","role":"authenticated"}';
-          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \gset
+          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \\gset
           SET LOCAL ROLE authenticated;
-          SELECT jsonb_build_object('user','Alpha','project','Alpha',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000924'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000924'::uuid),
+          SELECT has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE') AS new_exec \\gset
+          \\if :new_exec
+          SELECT jsonb_build_object('user','Alpha','project',p.project_alias,
+            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
+            'new_allowed',private.mizan_can_access_project(p.project_id),
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
-          SELECT jsonb_build_object('user','Alpha','project','Beta',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000925'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000925'::uuid),
+            'new_helper_executable',:new_exec,
+            'old_evaluation_context','postgres_session_same_jwt')
+          FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
+                       ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
+                       ('Other','00000000-0000-4000-8000-000000000938'::uuid)) AS p(project_alias,project_id);
+          \\else
+          SELECT jsonb_build_object('user','Alpha','project',p.project_alias,
+            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
+            'new_allowed',NULL,
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
-          SELECT jsonb_build_object('user','Alpha','project','Other',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000938'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000938'::uuid),
-            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
+            'new_helper_executable',:new_exec,
+            'old_evaluation_context','postgres_session_same_jwt')
+          FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
+                       ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
+                       ('Other','00000000-0000-4000-8000-000000000938'::uuid)) AS p(project_alias,project_id);
+          \\endif
           RESET ROLE;
+
           SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000927","role":"authenticated"}';
-          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \gset
+          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \\gset
           SET LOCAL ROLE authenticated;
-          SELECT jsonb_build_object('user','Beta','project','Alpha',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000924'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000924'::uuid),
+          SELECT has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE') AS new_exec \\gset
+          \\if :new_exec
+          SELECT jsonb_build_object('user','Beta','project',p.project_alias,
+            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
+            'new_allowed',private.mizan_can_access_project(p.project_id),
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
-          SELECT jsonb_build_object('user','Beta','project','Beta',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000925'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000925'::uuid),
+            'new_helper_executable',:new_exec,
+            'old_evaluation_context','postgres_session_same_jwt')
+          FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
+                       ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
+                       ('Other','00000000-0000-4000-8000-000000000938'::uuid)) AS p(project_alias,project_id);
+          \\else
+          SELECT jsonb_build_object('user','Beta','project',p.project_alias,
+            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
+            'new_allowed',NULL,
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
-          SELECT jsonb_build_object('user','Beta','project','Other',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000938'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000938'::uuid),
-            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
+            'new_helper_executable',:new_exec,
+            'old_evaluation_context','postgres_session_same_jwt')
+          FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
+                       ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
+                       ('Other','00000000-0000-4000-8000-000000000938'::uuid)) AS p(project_alias,project_id);
+          \\endif
           RESET ROLE;
+
           SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000928","role":"authenticated"}';
-          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \gset
+          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \\gset
           SET LOCAL ROLE authenticated;
-          SELECT jsonb_build_object('user','Central','project','Alpha',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000924'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000924'::uuid),
+          SELECT has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE') AS new_exec \\gset
+          \\if :new_exec
+          SELECT jsonb_build_object('user','Central','project',p.project_alias,
+            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
+            'new_allowed',private.mizan_can_access_project(p.project_id),
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
-          SELECT jsonb_build_object('user','Central','project','Beta',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000925'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000925'::uuid),
+            'new_helper_executable',:new_exec,
+            'old_evaluation_context','postgres_session_same_jwt')
+          FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
+                       ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
+                       ('Other','00000000-0000-4000-8000-000000000938'::uuid)) AS p(project_alias,project_id);
+          \\else
+          SELECT jsonb_build_object('user','Central','project',p.project_alias,
+            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
+            'new_allowed',NULL,
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
-          SELECT jsonb_build_object('user','Central','project','Other',
-            'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000938'::uuid,false),
-            'new_allowed',private.mizan_can_access_project('00000000-0000-4000-8000-000000000938'::uuid),
-            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE'),
-            'old_evaluation_context','postgres_session_same_jwt');
+            'new_helper_executable',:new_exec,
+            'old_evaluation_context','postgres_session_same_jwt')
+          FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
+                       ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
+                       ('Other','00000000-0000-4000-8000-000000000938'::uuid)) AS p(project_alias,project_id);
+          \\endif
           RESET ROLE;
           COMMIT;
           SQL
 
       - name: Sanitize diagnostic evidence and build artifact
         id: sanitize
-        if: always() && steps.r0.outcome == 'success' && steps.r1.outcome == 'success' && steps.r2.outcome == 'success'
+        if: always() && steps.r0.outcome == 'success' && steps.r1.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -254,7 +268,8 @@ jobs:
             return value
           result={}
           for name in ('r0','r1','r2'):
-            raw=(root/f'{name}.raw').read_text(encoding='utf-8').strip().splitlines()
+            raw_path=root/f'{name}.raw'
+            raw=raw_path.read_text(encoding='utf-8').strip().splitlines() if raw_path.exists() else []
             if name in ('r0','r1'):
               if len(raw)!=1: raise SystemExit(f'{name} did not produce exactly one JSON result')
               result[name]=scrub(json.loads(raw[0]))
