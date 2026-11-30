@@ -179,7 +179,7 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
-          : "\${DB_URL:?Missing local DB_URL}"
+          : "${DB_URL:?Missing local DB_URL}"
           python3 - "$DB_URL" "$RUNNER_TEMP/a3-performance-test-infra.json" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
           import json, math, statistics, subprocess, sys
           from pathlib import Path
@@ -356,7 +356,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: a3-performance-test-infra
-          path: \${{ runner.temp }}/a3-performance-test-infra.json
+          path: ${{ runner.temp }}/a3-performance-test-infra.json
           if-no-files-found: error
           retention-days: 3
           compression-level: 9
