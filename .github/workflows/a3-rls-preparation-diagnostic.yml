@@ -159,7 +159,7 @@ jobs:
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/r2.raw"
           BEGIN;
           SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000926","role":"authenticated"}';
-          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \\gset
+          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \gset
           SET LOCAL ROLE authenticated;
           SELECT jsonb_build_object('user','Alpha','project','Alpha',
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000924'::uuid,false),
@@ -181,7 +181,7 @@ jobs:
             'old_evaluation_context','postgres_session_same_jwt');
           RESET ROLE;
           SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000927","role":"authenticated"}';
-          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \\gset
+          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \gset
           SET LOCAL ROLE authenticated;
           SELECT jsonb_build_object('user','Beta','project','Alpha',
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000924'::uuid,false),
@@ -203,7 +203,7 @@ jobs:
             'old_evaluation_context','postgres_session_same_jwt');
           RESET ROLE;
           SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000928","role":"authenticated"}';
-          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \\gset
+          SELECT COALESCE(public.get_user_project_id()::text,'') AS old_project_id \gset
           SET LOCAL ROLE authenticated;
           SELECT jsonb_build_object('user','Central','project','Alpha',
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid='00000000-0000-4000-8000-000000000924'::uuid,false),
