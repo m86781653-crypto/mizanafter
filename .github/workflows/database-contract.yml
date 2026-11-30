@@ -669,8 +669,11 @@ jobs:
               'jwt_role',current_setting('request.jwt.claims',true)::jsonb->>'role')
           )::text;
           """
+          # Only the claims required by auth.uid()/auth.role() are forwarded;
+          # omit profile metadata, email and all nonessential identity attributes.
+          effective_claims = {"sub": claims["sub"], "role": claims["role"], "aud": claims.get("aud", "authenticated")}
           env=os.environ.copy()
-          env["PGOPTIONS"]="-c role=authenticated -c request.jwt.claims="+json.dumps(claims,separators=(",",":"))
+          env["PGOPTIONS"]="-c role=authenticated -c request.jwt.claims="+json.dumps(effective_claims,separators=(",",":"))
           result=subprocess.run(["psql",db_url,"-X","-v","ON_ERROR_STOP=1","-A","-t","-P","pager=off","-c",sql],
             env=env,capture_output=True,text=True,check=False)
           if result.returncode != 0:
