@@ -663,13 +663,13 @@ jobs:
               "auth_request_failure_count", "page_error_count", "console_error_count",
               "project_selection_message_visible", "no_production_meter_message_visible",
               "production_heading_visible", "file_input_count", "camera_open_button_count",
-              "system_camera_button_count", "camera_video_count", "reading_input_count",
+              "system_camera_button_count", "camera_video_count", "reading_input_count", "test_failed",
           }
           values = {}
           for line in text.splitlines():
               if line == "# MIZAN A3 E2E failure context" or not line:
                   continue
-              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|[0-9]+|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR)", line)
+              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|[0-9]+|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|A3_TEST_FAILURE_UNCLASSIFIED|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR)", line)
               if not match:
                   raise SystemExit("Failure context contains a non-allowlisted line")
               key, value = match.groups()
@@ -680,7 +680,7 @@ jobs:
           required = {"schema_version", "checkpoint", "failure_type", "page_closed"}
           if not required.issubset(values) or values["schema_version"] != "1":
               raise SystemExit("Failure context is missing required schema fields")
-          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE"}:
+          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE", "A3_TEST_FAILURE_UNCLASSIFIED"}:
               raise SystemExit("Failure context checkpoint is not allowlisted")
           if values["failure_type"] not in {"TIMEOUT", "PLAYWRIGHT_ERROR", "ERROR", "UNKNOWN_ERROR"}:
               raise SystemExit("Failure context failure type is not allowlisted")
