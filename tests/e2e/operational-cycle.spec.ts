@@ -53,7 +53,7 @@ async function report(request: APIRequestContext, token: string, projectId: stri
   });
 }
 
-type FailureType = 'TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'ERROR' | 'UNKNOWN_ERROR';
+type FailureType = 'TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'ERROR' | 'UNKNOWN_ERROR' | 'NOT_APPLICABLE';
 
 function classifyFailure(error: unknown): FailureType {
   if (error instanceof Error && (error.name === 'TimeoutError' || error.message.toLowerCase().includes('timeout'))) return 'TIMEOUT';
@@ -90,10 +90,10 @@ async function safeCount(page: Page, selector: string): Promise<number | 'unavai
 }
 
 async function writeFailureContext(
-  checkpoint: 'A3_LOGIN_UI_FAILURE' | 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE' | 'A3_TEST_FAILURE_UNCLASSIFIED',
+  checkpoint: 'A3_LOGIN_UI_FAILURE' | 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE' | 'A3_TEST_FAILURE_UNCLASSIFIED' | 'A3_PRODUCTION_QUERY_DIAGNOSTIC',
   failureType: FailureType,
   page: Page,
-  diagnostics: Record<string, boolean | number | 'unavailable'>,
+  diagnostics: Record<string, boolean | number | string>,
 ): Promise<void> {
   const outputPath = process.env.MIZAN_A3_FAILURE_CONTEXT_PATH;
   if (!outputPath) return;
@@ -205,8 +205,48 @@ async function recordProductionReadiness(page: Page, checkpoint: 'AFTER_WATER_PR
     meterCameraMountedCount: await page.getByTestId('meter-camera-mounted').count(),
     fileInputCount: await page.locator('input[type="file"]').count(),
     pageClosed: page.isClosed(),
+    metersHttpStatus: await readiness.getAttribute('data-meters-http-status'),
+    metersErrorCode: await readiness.getAttribute('data-meters-error-code'),
+    metersSqlState: await readiness.getAttribute('data-meters-sqlstate'),
+    metersRowCount: await readiness.getAttribute('data-meters-row-count'),
+    pumpsHttpStatus: await readiness.getAttribute('data-pumps-http-status'),
+    pumpsErrorCode: await readiness.getAttribute('data-pumps-error-code'),
+    pumpsSqlState: await readiness.getAttribute('data-pumps-sqlstate'),
+    pumpsRowCount: await readiness.getAttribute('data-pumps-row-count'),
+    wellsHttpStatus: await readiness.getAttribute('data-wells-http-status'),
+    wellsErrorCode: await readiness.getAttribute('data-wells-error-code'),
+    wellsSqlState: await readiness.getAttribute('data-wells-sqlstate'),
+    wellsRowCount: await readiness.getAttribute('data-wells-row-count'),
+    cyclesHttpStatus: await readiness.getAttribute('data-cycles-http-status'),
+    cyclesErrorCode: await readiness.getAttribute('data-cycles-error-code'),
+    cyclesSqlState: await readiness.getAttribute('data-cycles-sqlstate'),
+    cyclesRowCount: await readiness.getAttribute('data-cycles-row-count'),
   };
   console.log('A3_PRODUCTION_PAGE_READINESS ' + JSON.stringify({ checkpoint, ...attributes }));
+  const artifactDiagnostics: Record<string, string | number> = {
+    readiness: attributes.readiness ?? 'unavailable',
+    meters_status: attributes.meters ?? 'unavailable',
+    meters_http_status: attributes.metersHttpStatus ?? 'unavailable',
+    meters_error_code: attributes.metersErrorCode ?? 'not_applicable',
+    meters_sqlstate: attributes.metersSqlState ?? 'not_applicable',
+    meters_row_count: attributes.metersRowCount ?? 'not_applicable',
+    pumps_status: attributes.pumps ?? 'unavailable',
+    pumps_http_status: attributes.pumpsHttpStatus ?? 'unavailable',
+    pumps_error_code: attributes.pumpsErrorCode ?? 'not_applicable',
+    pumps_sqlstate: attributes.pumpsSqlState ?? 'not_applicable',
+    pumps_row_count: attributes.pumpsRowCount ?? 'not_applicable',
+    wells_status: attributes.wells ?? 'unavailable',
+    wells_http_status: attributes.wellsHttpStatus ?? 'unavailable',
+    wells_error_code: attributes.wellsErrorCode ?? 'not_applicable',
+    wells_sqlstate: attributes.wellsSqlState ?? 'not_applicable',
+    wells_row_count: attributes.wellsRowCount ?? 'not_applicable',
+    cycles_status: attributes.cycles ?? 'unavailable',
+    cycles_http_status: attributes.cyclesHttpStatus ?? 'unavailable',
+    cycles_error_code: attributes.cyclesErrorCode ?? 'not_applicable',
+    cycles_sqlstate: attributes.cyclesSqlState ?? 'not_applicable',
+    cycles_row_count: attributes.cyclesRowCount ?? 'not_applicable',
+  };
+  await writeFailureContext('A3_PRODUCTION_QUERY_DIAGNOSTIC', 'NOT_APPLICABLE', page, artifactDiagnostics);
   return attributes;
 }
 
