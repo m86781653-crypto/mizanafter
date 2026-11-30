@@ -1,5 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const apiUrl = process.env.MIZAN_A3_SUPABASE_URL;
 const anonKey = process.env.MIZAN_A3_SUPABASE_ANON_KEY;
@@ -73,57 +73,78 @@ function diagnosticPath(rawUrl: string): string {
   }
 }
 
-async function loginFailureSnapshot(page: Page, events: string[]) {
-  const isVisible = async (selector: string) => {
-    try { return await page.locator(selector).first().isVisible(); } catch { return false; }
-  };
-  const visibleText = async (selector: string, limit: number) => {
-    try {
-      const values = await page.locator(selector).evaluateAll((nodes) =>
-        nodes.filter((node) => {
-          const element = node as HTMLElement;
-          return !!(element.offsetWidth || element.offsetHeight || element.getClientRects().length);
-        }).map((node) => (node.textContent || '').trim()).filter(Boolean).slice(0, limit)
-      );
-      return values.map((value) => redactDiagnostic(value)).join(' | ').slice(0, 2400);
-    } catch { return ''; }
-  };
-  let currentPath = '[UNAVAILABLE]';
-  try { currentPath = diagnosticPath(page.url()); } catch { /* diagnostic fallback */ }
+type FailureType = 'TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'ERROR' | 'UNKNOWN_ERROR';
+
+function classifyFailure(error: unknown): FailureType {
+  if (error instanceof Error && error.name === 'TimeoutError') return 'TIMEOUT';
+  if (error instanceof Error && error.name === 'PlaywrightError') return 'PLAYWRIGHT_ERROR';
+  if (error instanceof Error) return 'ERROR';
+  return 'UNKNOWN_ERROR';
+}
+
+async function safeVisibility(page: Page, selector: string): Promise<boolean | 'unavailable'> {
+  try {
+    return await page.locator(selector).first().isVisible();
+  } catch {
+    return 'unavailable';
+  }
+}
+
+async function safeCount(page: Page, selector: string): Promise<number | 'unavailable'> {
+  try {
+    return await page.locator(selector).count();
+  } catch {
+    return 'unavailable';
+  }
+}
+
+async function writeFailureContext(
+  checkpoint: 'A3_LOGIN_UI_FAILURE' | 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE',
+  failureType: FailureType,
+  page: Page,
+  diagnostics: Record<string, boolean | number | 'unavailable'>,
+): Promise<void> {
+  const outputPath = process.env.MIZAN_A3_FAILURE_CONTEXT_PATH;
+  if (!outputPath) return;
+
+  const lines = [
+    '# MIZAN A3 E2E failure context',
+    'schema_version: 1',
+    'checkpoint: ' + checkpoint,
+    'failure_type: ' + failureType,
+    'page_closed: ' + String(page.isClosed()),
+    ...Object.entries(diagnostics).map(([key, value]) => key + ': ' + String(value)),
+    '',
+  ];
+  await writeFile(outputPath, lines.join('\n'), { encoding: 'utf8', flag: 'w' });
+}
+
+async function loginFailureSnapshot(page: Page) {
   return {
-    currentPath,
-    loginForm: {
-      emailInputVisible: await isVisible('input[type="email"]'),
-      passwordInputVisible: await isVisible('input[type="password"]'),
-      loginButtonVisible: await page.getByRole('button', { name: 'تسجيل الدخول' }).isVisible().catch(() => false),
-      dashboardButtonVisible: await page.getByRole('button', { name: 'لوحة القيادة' }).isVisible().catch(() => false),
-      visibleLoginErrors: await visibleText('[role="alert"], [aria-live="assertive"], .text-error-700, .text-red-500, .text-destructive', 8),
-    },
-    visibleHeadings: await visibleText('h1,h2,h3,[role="heading"]', 12),
-    visibleButtons: await visibleText('button', 20),
-    authProfileBrowserErrors: events.slice(-30),
+    emailInputVisible: await safeVisibility(page, 'input[type="email"]'),
+    passwordInputVisible: await safeVisibility(page, 'input[type="password"]'),
+    loginButtonVisible: await safeVisibility(page, 'button:has-text("تسجيل الدخول")'),
+    dashboardButtonVisible: await safeVisibility(page, 'button:has-text("لوحة القيادة")'),
+    loginAlertCount: await safeCount(page, '[role="alert"], [aria-live="assertive"]'),
+    pageClosed: page.isClosed(),
   };
 }
 
 async function loginUi(page: Page, email: string) {
-  const diagnosticEvents: string[] = [];
+  let authHttpErrorCount = 0;
+  let authRequestFailureCount = 0;
+  let pageErrorCount = 0;
+  let consoleErrorCount = 0;
   const relevant = (rawUrl: string) => /auth|profile|user|session/i.test(rawUrl);
-  const record = (entry: string) => {
-    if (diagnosticEvents.length < 100) diagnosticEvents.push(redactDiagnostic(entry));
-  };
   page.on('console', (message) => {
-    if (message.type() === 'error') record('console.error: ' + message.text());
+    if (message.type() === 'error') consoleErrorCount += 1;
   });
-  page.on('pageerror', (error) => record('pageerror: ' + error.message));
+  page.on('pageerror', () => { pageErrorCount += 1; });
   page.on('requestfailed', (request) => {
-    if (relevant(request.url())) {
-      record('requestfailed ' + request.method() + ' ' + diagnosticPath(request.url()) + ': ' + (request.failure()?.errorText || 'unknown'));
-    }
+    if (relevant(request.url())) authRequestFailureCount += 1;
   });
   page.on('response', (response) => {
-    if (response.status() >= 400 && relevant(response.url())) {
-      record('http ' + response.status() + ' ' + diagnosticPath(response.url()));
-    }
+    if (response.status() >= 400 && relevant(response.url())) authHttpErrorCount += 1;
   });
 
   try {
@@ -135,10 +156,24 @@ async function loginUi(page: Page, email: string) {
     await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
     await page.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
   } catch (error) {
-    const snapshot = await loginFailureSnapshot(page, diagnosticEvents);
+    const snapshot = await loginFailureSnapshot(page);
+    const diagnostics = {
+      email_input_visible: snapshot.emailInputVisible,
+      password_input_visible: snapshot.passwordInputVisible,
+      login_button_visible: snapshot.loginButtonVisible,
+      dashboard_button_visible: snapshot.dashboardButtonVisible,
+      login_alert_count: snapshot.loginAlertCount,
+      page_closed: snapshot.pageClosed,
+      auth_http_error_count: authHttpErrorCount,
+      auth_request_failure_count: authRequestFailureCount,
+      page_error_count: pageErrorCount,
+      console_error_count: consoleErrorCount,
+    };
+    await writeFailureContext('A3_LOGIN_UI_FAILURE', classifyFailure(error), page, diagnostics);
     console.log('A3_LOGIN_UI_FAILURE_DIAGNOSTIC ' + JSON.stringify({
-      failure: redactDiagnostic(error instanceof Error ? error.message : String(error)),
-      ...snapshot,
+      checkpoint: 'A3_LOGIN_UI_FAILURE',
+      failureType: classifyFailure(error),
+      ...diagnostics,
     }));
     throw error;
   }
@@ -264,38 +299,23 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   try {
     await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
   } catch (error) {
-    // Emit bounded DOM-state evidence only; never serialize page text, attributes, URLs,
-    // input values, request data, or credentials into CI logs.
-    const visibleExactText = async (text: string) => {
-      try {
-        return await page.getByText(text, { exact: true }).first().isVisible();
-      } catch {
-        return false;
-      }
+    const diagnostics = {
+      project_selection_message_visible: await safeVisibility(page, 'text="اختر مشروعاً للبدء"'),
+      no_production_meter_message_visible: await safeVisibility(page, 'text="لا يوجد عداد إنتاج مسجل"'),
+      production_heading_visible: await safeVisibility(page, 'h1:has-text("إنتاج المياه وتشغيل المضخات"), h2:has-text("إنتاج المياه وتشغيل المضخات")'),
+      file_input_count: await safeCount(page, 'input[type="file"]'),
+      camera_open_button_count: await safeCount(page, 'button:has-text("فتح الكاميرا للالتقاط")'),
+      system_camera_button_count: await safeCount(page, 'button:has-text("كاميرا النظام")'),
+      camera_video_count: await safeCount(page, 'video[aria-label="معاينة كاميرا عداد المياه"]'),
+      reading_input_count: await safeCount(page, 'input[inputmode="decimal"]'),
     };
-    const count = async (selector: string) => {
-      try {
-        return await page.locator(selector).count();
-      } catch {
-        return -1;
-      }
-    };
-    const diagnostic = {
+    await writeFailureContext('A3_FILE_INPUT_SET_INPUT_FILES_FAILURE', classifyFailure(error), page, diagnostics);
+    console.log('A3_FILE_INPUT_DOM_DIAGNOSTIC ' + JSON.stringify({
       checkpoint: 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE',
-      projectSelectionMessageVisible: await visibleExactText('اختر مشروعاً للبدء'),
-      noProductionMeterMessageVisible: await visibleExactText('لا يوجد عداد إنتاج مسجل'),
-      waterProductionHeadingVisible: await page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' }).isVisible().catch(() => false),
-      domEvidence: {
-        fileInputCount: await count('input[type="file"]'),
-        cameraOpenButtonCount: await count('button:has-text("فتح الكاميرا للالتقاط")'),
-        systemCameraButtonCount: await count('button:has-text("كاميرا النظام")'),
-        cameraVideoCount: await count('video[aria-label="معاينة كاميرا عداد المياه"]'),
-        readingInputCount: await count('input[inputmode="decimal"]'),
-      },
-      meterCameraComponentIdentity: 'React component identity is not exposed as a DOM node; camera controls and file input counts are the available DOM evidence',
-      failureType: error instanceof Error ? error.name : 'UnknownError',
-    };
-    console.log('A3_FILE_INPUT_DOM_DIAGNOSTIC ' + JSON.stringify(diagnostic));
+      failureType: classifyFailure(error),
+      pageClosed: page.isClosed(),
+      ...diagnostics,
+    }));
     throw error;
   }
   cycleManualActionCount += 1;
