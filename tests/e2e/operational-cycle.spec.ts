@@ -53,26 +53,6 @@ async function report(request: APIRequestContext, token: string, projectId: stri
   });
 }
 
-function redactDiagnostic(value: string): string {
-  return value
-    .replace(/Bearer\s+[^\s"'\]]+/gi, 'Bearer [REDACTED]')
-    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED_JWT]')
-    .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_SUPABASE_KEY]')
-    .replace(/(access_token|refresh_token|id_token|token|jwt|password|passwd|secret|apikey|api_key|authorization|cookie|session)(\s*[=:]\s*)[^\s,;&]+/gi, '$1$2[REDACTED]')
-    .replace(/[?&](?:access_token|refresh_token|id_token|token|key|apikey|code)=([^&\s]+)/gi, '[REDACTED_QUERY_PARAM]')
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
-    .slice(0, 1200);
-}
-
-function diagnosticPath(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl);
-    return redactDiagnostic(parsed.origin + parsed.pathname);
-  } catch {
-    return '[UNPARSEABLE_URL]';
-  }
-}
-
 type FailureType = 'TIMEOUT' | 'PLAYWRIGHT_ERROR' | 'ERROR' | 'UNKNOWN_ERROR';
 
 function classifyFailure(error: unknown): FailureType {
@@ -163,13 +143,12 @@ async function loginUi(page: Page, email: string) {
       login_button_visible: snapshot.loginButtonVisible,
       dashboard_button_visible: snapshot.dashboardButtonVisible,
       login_alert_count: snapshot.loginAlertCount,
-      page_closed: snapshot.pageClosed,
       auth_http_error_count: authHttpErrorCount,
       auth_request_failure_count: authRequestFailureCount,
       page_error_count: pageErrorCount,
       console_error_count: consoleErrorCount,
     };
-    await writeFailureContext('A3_LOGIN_UI_FAILURE', classifyFailure(error), page, diagnostics);
+    try { await writeFailureContext('A3_LOGIN_UI_FAILURE', classifyFailure(error), page, diagnostics); } catch { console.log('A3_FAILURE_CONTEXT_WRITE_FAILED'); }
     console.log('A3_LOGIN_UI_FAILURE_DIAGNOSTIC ' + JSON.stringify({
       checkpoint: 'A3_LOGIN_UI_FAILURE',
       failureType: classifyFailure(error),
@@ -309,7 +288,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
       camera_video_count: await safeCount(page, 'video[aria-label="معاينة كاميرا عداد المياه"]'),
       reading_input_count: await safeCount(page, 'input[inputmode="decimal"]'),
     };
-    await writeFailureContext('A3_FILE_INPUT_SET_INPUT_FILES_FAILURE', classifyFailure(error), page, diagnostics);
+    try { await writeFailureContext('A3_FILE_INPUT_SET_INPUT_FILES_FAILURE', classifyFailure(error), page, diagnostics); } catch { console.log('A3_FAILURE_CONTEXT_WRITE_FAILED'); }
     console.log('A3_FILE_INPUT_DOM_DIAGNOSTIC ' + JSON.stringify({
       checkpoint: 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE',
       failureType: classifyFailure(error),
