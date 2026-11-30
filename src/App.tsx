@@ -42,7 +42,7 @@ const roleAccess: Record<UserRole, PageId[]> = {
 
 function AuthedApp(){
   const {profile,loading}=useAuth();
-  const [page,setPage]=useState<PageId>('dashboard');
+  const [pageSelection,setPageSelection]=useState<{userId:string;page:PageId}|null>(null);
   if (typeof window !== 'undefined' && window.location.pathname === '/onboarding') return <OnboardingPage/>;
   const isRecoveryFlow=typeof window!=='undefined' && window.location.hash.includes('type=recovery');
 
@@ -53,7 +53,7 @@ function AuthedApp(){
 
   const allowedPages=roleAccess[profile.role]||['dashboard'];
   const roleDefaultPage: PageId = profile.role === 'meter_reader' ? 'readings' : profile.role === 'collection_officer' ? 'billing' : profile.role === 'operations_maintenance' ? 'water-production' : 'dashboard';
-  const effectivePage=allowedPages.includes(page)?page:roleDefaultPage;
+  const effectivePage=pageSelection?.userId===profile.id && allowedPages.includes(pageSelection.page) ? pageSelection.page : roleDefaultPage;
 
   const renderPage=()=>{
     switch(effectivePage){
@@ -75,7 +75,7 @@ function AuthedApp(){
     }
   };
 
-  const handleNavigate=(p:string)=>{if(allowedPages.includes(p as PageId))setPage(p as PageId);};
+  const handleNavigate=(p:string)=>{if(allowedPages.includes(p as PageId))setPageSelection({userId:profile.id,page:p as PageId});};
 
   return <ProjectProvider><Layout activePage={effectivePage} onNavigate={handleNavigate} allowedPages={allowedPages}>{renderPage()}</Layout></ProjectProvider>;
 }

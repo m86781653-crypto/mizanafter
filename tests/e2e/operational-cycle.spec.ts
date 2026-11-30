@@ -60,6 +60,7 @@ async function loginUi(page: Page, email: string) {
   await emailInput.fill(email);
   await page.locator('input[type="password"]').fill(password as string);
   await page.getByRole('button', { name: 'تسجيل الدخول' }).click();
+  await page.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
 }
 
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
@@ -148,11 +149,14 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
 
   // B — full application cycle through the real UI, OCR, Storage and authenticated RPCs.
   await loginUi(page, users.alpha);
+  await page.getByRole('button', { name: 'إنتاج المياه' }).click();
   await expect(page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
 
   // A realtime observer is opened before the cycle; lack of automatic refresh is observational only.
   const realtimePage = await page.context().newPage();
   await realtimePage.goto('/');
+  await realtimePage.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
+  await realtimePage.getByRole('button', { name: 'إنتاج المياه' }).click();
   await expect(realtimePage.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
   await realtimePage.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(realtimePage.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
