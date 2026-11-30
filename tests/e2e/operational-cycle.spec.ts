@@ -191,6 +191,68 @@ test.afterEach(async ({ page }, testInfo) => {
   }
 });
 
+type DiagnosticState = boolean | number | 'unavailable' | 'not_applicable';
+
+async function recordPreTimeoutCheckpoint(
+  checkpoint: 'AFTER_LOGIN' | 'AFTER_WATER_PRODUCTION_PAGE' | 'BEFORE_PRODUCTION_METER_CHECK' | 'BEFORE_FILE_INPUT_WAIT' | 'FILE_INPUT_WAIT_FAILED',
+  page: Page,
+  startedAt: bigint,
+  lifecycle: {
+    pageCloseEventCount: number;
+    pageCrashEventCount: number;
+    contextCloseEventCount: number;
+    browserDisconnectedEventCount: number;
+    events: Array<{ order: number; event: string; elapsedMs: number }>;
+  },
+  state: { firstFileInputObservedAtMs: number | null; fileInputWaitStartedAtMs: number | null },
+): Promise<void> {
+  const elapsedMs = Number((process.hrtime.bigint() - startedAt) / 1_000_000n);
+  let fileInputCount: DiagnosticState = 'unavailable';
+  let fileInputVisible: DiagnosticState = 'unavailable';
+  let fileInputEnabled: DiagnosticState = 'unavailable';
+
+  if (!page.isClosed()) {
+    try {
+      fileInputCount = await page.locator('input[type="file"]').count();
+      if (fileInputCount > 0) {
+        if (state.firstFileInputObservedAtMs === null) state.firstFileInputObservedAtMs = elapsedMs;
+        try {
+          fileInputVisible = await page.locator('input[type="file"]').first().isVisible();
+          fileInputEnabled = await page.locator('input[type="file"]').first().isEnabled();
+        } catch {
+          fileInputVisible = 'unavailable';
+          fileInputEnabled = 'unavailable';
+        }
+      } else {
+        fileInputVisible = 'not_applicable';
+        fileInputEnabled = 'not_applicable';
+      }
+    } catch {
+      fileInputCount = 'unavailable';
+    }
+  }
+
+  if (checkpoint === 'BEFORE_FILE_INPUT_WAIT') state.fileInputWaitStartedAtMs = elapsedMs;
+  const waitElapsedMs = state.fileInputWaitStartedAtMs === null ? 'not_applicable' : elapsedMs - state.fileInputWaitStartedAtMs;
+  console.log('A3_PRE_TIMEOUT_CHECKPOINT ' + JSON.stringify({
+    checkpoint,
+    elapsedMs,
+    pageClosed: page.isClosed(),
+    fileInputCount,
+    fileInputVisible,
+    fileInputEnabled,
+    firstFileInputObservedAtMs: state.firstFileInputObservedAtMs ?? 'not_observed',
+    fileInputWaitElapsedMs: waitElapsedMs,
+    lifecycle: {
+      pageCloseEventCount: lifecycle.pageCloseEventCount,
+      pageCrashEventCount: lifecycle.pageCrashEventCount,
+      contextCloseEventCount: lifecycle.contextCloseEventCount,
+      browserDisconnectedEventCount: lifecycle.browserDisconnectedEventCount,
+      events: lifecycle.events.slice(0, 8),
+    },
+  }));
+}
+
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
   requireRuntimeConfig();
 
@@ -218,6 +280,15 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   page.on('crash', () => recordLifecycleEvent('PAGE_CRASH'));
   page.context().on('close', () => recordLifecycleEvent('CONTEXT_CLOSE'));
   browser.on('disconnected', () => recordLifecycleEvent('BROWSER_DISCONNECTED'));
+
+  const preTimeoutState = { firstFileInputObservedAtMs: null as number | null, fileInputWaitStartedAtMs: null as number | null };
+  const lifecycleSnapshot = () => ({
+    pageCloseEventCount,
+    pageCrashEventCount,
+    contextCloseEventCount,
+    browserDisconnectedEventCount,
+    events: lifecycleEvents,
+  });
 
   const alphaToken = await signIn(request, users.alpha);
   const betaToken = await signIn(request, users.beta);
@@ -317,8 +388,12 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
 
   // B — full application cycle through the real UI, OCR, Storage and authenticated RPCs.
   await loginUi(page, users.alpha);
+  await recordPreTimeoutCheckpoint('AFTER_LOGIN', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
   await page.getByRole('button', { name: 'إنتاج المياه' }).click();
   await expect(page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
+  await recordPreTimeoutCheckpoint('AFTER_WATER_PRODUCTION_PAGE', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
+  // Sample page readiness before any meter/file-input interaction; no page text or HTML is collected.
+  await recordPreTimeoutCheckpoint('BEFORE_PRODUCTION_METER_CHECK', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
 
   // A realtime observer is opened before the cycle; lack of automatic refresh is observational only.
   const realtimePage = await page.context().newPage();
@@ -333,10 +408,12 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const readingInput = page.locator('input[inputmode="decimal"]').first();
   let cycleManualActionCount = 0;
 
+  await recordPreTimeoutCheckpoint('BEFORE_FILE_INPUT_WAIT', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
   const pageClosedBeforeFileInput = page.isClosed();
   try {
     await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
   } catch (error) {
+    await recordPreTimeoutCheckpoint('FILE_INPUT_WAIT_FAILED', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
     const diagnostics = {
       project_selection_message_visible: await safeVisibility(page, 'text="اختر مشروعاً للبدء"'),
       no_production_meter_message_visible: await safeVisibility(page, 'text="لا يوجد عداد إنتاج مسجل"'),
