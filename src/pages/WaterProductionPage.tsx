@@ -32,6 +32,9 @@ type ProductionCycle = {
 };
 
 type Photo = { file: File; previewUrl: string };
+type ProductionQueryStatus = 'pending' | 'success' | 'error' | 'unavailable';
+type ProductionReadiness = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
+type ProductionQueryStatuses = { meters: ProductionQueryStatus; pumps: ProductionQueryStatus; wells: ProductionQueryStatus; cycles: ProductionQueryStatus };
 
 export function WaterProductionPage() {
   const { currentProject } = useProject();
@@ -50,6 +53,8 @@ export function WaterProductionPage() {
   const [saving, setSaving] = useState(false);
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [readiness, setReadiness] = useState<ProductionReadiness>('idle');
+  const [queryStatuses, setQueryStatuses] = useState<ProductionQueryStatuses>({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
   const [showMeterForm, setShowMeterForm] = useState(false);
   const [meterForm, setMeterForm] = useState({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
 
@@ -88,6 +93,8 @@ export function WaterProductionPage() {
     setShowMeterForm(false);
     setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
     setError(null);
+    setReadiness('idle');
+    setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
   }, [currentProject?.id]);
   const lastLoadedProjectId = useRef(currentProject?.id);
   const load = async () => {
@@ -98,7 +105,7 @@ export function WaterProductionPage() {
     if(!pid){
       lastLoadedProjectId.current=undefined;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);return;
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
     }
     if(lastLoadedProjectId.current!==pid){
       lastLoadedProjectId.current=pid;
@@ -106,6 +113,8 @@ export function WaterProductionPage() {
       setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
     }
     setError(null);
+    setReadiness('loading');
+    setQueryStatuses({ meters: 'pending', pumps: 'pending', wells: 'pending', cycles: 'pending' });
     try {
       const [m,p,w,c]=await Promise.all([
         supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
@@ -114,6 +123,12 @@ export function WaterProductionPage() {
         supabase.from('pump_operation_cycles').select('*').eq('project_id',pid).order('started_at',{ascending:false}).limit(30),
       ]);
       if(!isCurrent())return;
+      setQueryStatuses({
+        meters: m.error ? 'error' : 'success',
+        pumps: p.error ? 'error' : 'success',
+        wells: w.error ? 'error' : 'success',
+        cycles: c.error ? 'error' : 'success',
+      });
       const firstError=m.error||p.error||w.error||c.error;
       if(firstError)throw firstError;
       const meterRows=(m.data??[]) as ProductionMeter[];
@@ -122,7 +137,14 @@ export function WaterProductionPage() {
       const running=rows.find(row=>row.status==='running')??null;
       setActiveCycle(running);
       setSelectedMeterId(current=>running?.production_meter_id||(meterRows.some(meter=>meter.id===current)?current:meterRows[0]?.id||''));
-    } catch(e) { if(isCurrent())setError(e instanceof Error?e.message:'تعذر تحميل إنتاج المياه.'); }
+      setReadiness(meterRows.length > 0 ? 'ready' : 'empty');
+    } catch(e) {
+      if(isCurrent()) {
+        setReadiness('error');
+        setQueryStatuses(current => Object.fromEntries(Object.entries(current).map(([key, status]) => [key, status === 'pending' ? 'unavailable' : status])) as ProductionQueryStatuses);
+        setError(e instanceof Error?e.message:'تعذر تحميل إنتاج المياه.');
+      }
+    }
   };
 
   useEffect(()=>{
@@ -422,7 +444,16 @@ export function WaterProductionPage() {
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
 
   return (
-    <div className="space-y-6 animate-fade-in" dir="rtl">
+    <div
+      className="space-y-6 animate-fade-in"
+      dir="rtl"
+      data-testid="water-production-readiness"
+      data-readiness={readiness}
+      data-meters-status={queryStatuses.meters}
+      data-pumps-status={queryStatuses.pumps}
+      data-wells-status={queryStatuses.wells}
+      data-cycles-status={queryStatuses.cycles}
+    >
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900">إنتاج المياه وتشغيل المضخات</h1>
@@ -468,7 +499,7 @@ export function WaterProductionPage() {
                 <span className="text-sm font-semibold text-warning-700">{cycleDuration}</span>
               </div>
               <div className="rounded-xl bg-warning-50 p-4 mb-5 text-sm text-warning-900">صوّر عداد الإنتاج الآن عند إيقاف المضخة. سيحسب النظام إنتاج هذه الدورة من فرق القراءتين.</div>
-              <MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} />
+              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div><label className="label-field">قراءة الإيقاف</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
@@ -483,7 +514,7 @@ export function WaterProductionPage() {
                 <div><h2 className="font-bold">بدء دورة تشغيل</h2><p className="text-sm text-neutral-500 mt-1">صورة + قراءة عداد الإنتاج عند تشغيل المضخة.</p></div>
                 <Play size={22} className="text-primary-700" />
               </div>
-              <MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} />
+              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div><label className="label-field">قراءة البداية</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
