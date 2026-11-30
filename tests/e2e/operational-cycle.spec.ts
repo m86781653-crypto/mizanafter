@@ -409,6 +409,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await page.getByRole('button', { name: 'إنتاج المياه' }).click();
   await expect(page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
   await recordPreTimeoutCheckpoint('AFTER_WATER_PRODUCTION_PAGE', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
+  await expect(page.getByTestId('water-production-readiness')).toHaveAttribute('data-readiness', /^(ready|empty|error)$/);
   const pageReadiness = await recordProductionReadiness(page, 'AFTER_WATER_PRODUCTION_PAGE');
   expect(pageReadiness.readiness).toBe('ready');
   expect(pageReadiness.meters).toBe('success');
