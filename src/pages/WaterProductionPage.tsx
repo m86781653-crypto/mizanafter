@@ -35,6 +35,29 @@ type Photo = { file: File; previewUrl: string };
 type ProductionQueryStatus = 'pending' | 'success' | 'error' | 'unavailable';
 type ProductionReadiness = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 type ProductionQueryStatuses = { meters: ProductionQueryStatus; pumps: ProductionQueryStatus; wells: ProductionQueryStatus; cycles: ProductionQueryStatus };
+type ProductionQueryDiagnostic = { httpStatus: number | null; errorCode: string | null; sqlState: string | null; rowCount: number | null };
+type ProductionQueryDiagnostics = { meters: ProductionQueryDiagnostic; pumps: ProductionQueryDiagnostic; wells: ProductionQueryDiagnostic; cycles: ProductionQueryDiagnostic };
+type ProductionQueryResponse<T> = { data: T[] | null; error: { code?: string } | null; status: number };
+type ProductionQueryOutcome<T> = ProductionQueryResponse<T> | { data: null; error: { code: 'CLIENT_TRANSPORT_ERROR' }; status: null };
+
+function normalizeProductionQuery<T>(result: PromiseSettledResult<ProductionQueryResponse<T>>): ProductionQueryOutcome<T> {
+  return result.status === 'fulfilled'
+    ? result.value
+    : { data: null, error: { code: 'CLIENT_TRANSPORT_ERROR' }, status: null };
+}
+
+function describeProductionQuery<T>(result: ProductionQueryOutcome<T>): ProductionQueryDiagnostic {
+  const rawCode = result.error?.code;
+  const errorCode = rawCode && (/^[0-9A-Z]{5}$/.test(rawCode) || /^PGRST[0-9]{3}$/.test(rawCode))
+    ? rawCode
+    : result.error ? 'UNCLASSIFIED' : null;
+  return {
+    httpStatus: typeof result.status === 'number' && Number.isInteger(result.status) && result.status >= 100 && result.status <= 599 ? result.status : null,
+    errorCode,
+    sqlState: rawCode && /^[0-9A-Z]{5}$/.test(rawCode) ? rawCode : null,
+    rowCount: result.error ? null : (result.data ?? []).length,
+  };
+}
 
 export function WaterProductionPage() {
   const { currentProject } = useProject();
@@ -55,6 +78,12 @@ export function WaterProductionPage() {
   const [error, setError] = useState<string | null>(null);
   const [readiness, setReadiness] = useState<ProductionReadiness>('idle');
   const [queryStatuses, setQueryStatuses] = useState<ProductionQueryStatuses>({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
+  const [queryDiagnostics, setQueryDiagnostics] = useState<ProductionQueryDiagnostics>({
+    meters: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    pumps: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+  });
   const [showMeterForm, setShowMeterForm] = useState(false);
   const [meterForm, setMeterForm] = useState({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
 
@@ -95,6 +124,12 @@ export function WaterProductionPage() {
     setError(null);
     setReadiness('idle');
     setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
+    setQueryDiagnostics({
+      meters: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      pumps: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    });
   }, [currentProject?.id]);
   const lastLoadedProjectId = useRef(currentProject?.id);
   const load = async () => {
@@ -115,14 +150,31 @@ export function WaterProductionPage() {
     setError(null);
     setReadiness('loading');
     setQueryStatuses({ meters: 'pending', pumps: 'pending', wells: 'pending', cycles: 'pending' });
+    setQueryDiagnostics({
+      meters: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      pumps: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    });
     try {
-      const [m,p,w,c]=await Promise.all([
+      const [mSettled, pSettled, wSettled, cSettled] = await Promise.allSettled([
         supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
         supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
         supabase.from('wells').select('*').eq('project_id',pid).order('code'),
         supabase.from('pump_operation_cycles').select('*').eq('project_id',pid).order('started_at',{ascending:false}).limit(30),
       ]);
       if(!isCurrent())return;
+      const m = normalizeProductionQuery<ProductionMeter>(mSettled);
+      const p = normalizeProductionQuery<Pump>(pSettled);
+      const w = normalizeProductionQuery<Well>(wSettled);
+      const c = normalizeProductionQuery<ProductionCycle>(cSettled);
+      const diagnostics: ProductionQueryDiagnostics = {
+        meters: describeProductionQuery(m),
+        pumps: describeProductionQuery(p),
+        wells: describeProductionQuery(w),
+        cycles: describeProductionQuery(c),
+      };
+      setQueryDiagnostics(diagnostics);
       setQueryStatuses({
         meters: m.error ? 'error' : 'success',
         pumps: p.error ? 'error' : 'success',
@@ -130,7 +182,7 @@ export function WaterProductionPage() {
         cycles: c.error ? 'error' : 'success',
       });
       const firstError=m.error||p.error||w.error||c.error;
-      if(firstError)throw firstError;
+      if(firstError)throw new Error('PRODUCTION_QUERY_FAILED');
       const meterRows=(m.data??[]) as ProductionMeter[];
       const rows=(c.data??[]) as ProductionCycle[];
       setMeters(meterRows);setPumps((p.data??[]) as Pump[]);setWells((w.data??[]) as Well[]);setCycles(rows);
@@ -142,7 +194,7 @@ export function WaterProductionPage() {
       if(isCurrent()) {
         setReadiness('error');
         setQueryStatuses(current => Object.fromEntries(Object.entries(current).map(([key, status]) => [key, status === 'pending' ? 'unavailable' : status])) as ProductionQueryStatuses);
-        setError(e instanceof Error?e.message:'تعذر تحميل إنتاج المياه.');
+        setError('تعذر تحميل بيانات إنتاج المياه. يرجى المحاولة لاحقاً.');
       }
     }
   };
@@ -453,6 +505,22 @@ export function WaterProductionPage() {
       data-pumps-status={queryStatuses.pumps}
       data-wells-status={queryStatuses.wells}
       data-cycles-status={queryStatuses.cycles}
+      data-meters-http-status={queryDiagnostics.meters.httpStatus ?? 'unavailable'}
+      data-meters-error-code={queryDiagnostics.meters.errorCode ?? 'not_applicable'}
+      data-meters-sqlstate={queryDiagnostics.meters.sqlState ?? 'not_applicable'}
+      data-meters-row-count={queryDiagnostics.meters.rowCount ?? 'not_applicable'}
+      data-pumps-http-status={queryDiagnostics.pumps.httpStatus ?? 'unavailable'}
+      data-pumps-error-code={queryDiagnostics.pumps.errorCode ?? 'not_applicable'}
+      data-pumps-sqlstate={queryDiagnostics.pumps.sqlState ?? 'not_applicable'}
+      data-pumps-row-count={queryDiagnostics.pumps.rowCount ?? 'not_applicable'}
+      data-wells-http-status={queryDiagnostics.wells.httpStatus ?? 'unavailable'}
+      data-wells-error-code={queryDiagnostics.wells.errorCode ?? 'not_applicable'}
+      data-wells-sqlstate={queryDiagnostics.wells.sqlState ?? 'not_applicable'}
+      data-wells-row-count={queryDiagnostics.wells.rowCount ?? 'not_applicable'}
+      data-cycles-http-status={queryDiagnostics.cycles.httpStatus ?? 'unavailable'}
+      data-cycles-error-code={queryDiagnostics.cycles.errorCode ?? 'not_applicable'}
+      data-cycles-sqlstate={queryDiagnostics.cycles.sqlState ?? 'not_applicable'}
+      data-cycles-row-count={queryDiagnostics.cycles.rowCount ?? 'not_applicable'}
     >
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
