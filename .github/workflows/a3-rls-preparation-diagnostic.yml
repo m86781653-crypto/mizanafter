@@ -1,0 +1,282 @@
+name: a3-rls-preparation-diagnostic
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - delivery/isolated-engineering-fixes-20261126
+    paths:
+      - .github/workflows/a3-rls-preparation-diagnostic.yml
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: a3-rls-preparation-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v2
+        with:
+          version: 3.4.0
+
+      - name: Start isolated local Supabase
+        id: local_supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '[]\\n' > supabase/signing_keys.json
+          supabase gen signing-key --algorithm ES256 --append >/dev/null
+          if ! supabase start > "$RUNNER_TEMP/a3-supabase-start.log" 2>&1; then
+            echo "::error::Isolated local Supabase failed to start; startup output withheld."
+            exit 1
+          fi
+
+      - name: Apply repository migrations and existing ephemeral fixture
+        id: fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          supabase db reset --local --no-seed
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql >/dev/null
+          echo "Repository migrations and existing synthetic fixture applied to ephemeral local CI only."
+
+      - name: Collect R0 complete public policy inventory
+        id: r0
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/r0.raw"
+          WITH historical(table_name, policy_name) AS (
+            VALUES
+              ('projects','sel_projects'),('projects','ins_projects'),('projects','upd_projects'),('projects','del_projects'),
+              ('wells','sel_wells'),('wells','ins_wells'),('wells','upd_wells'),('wells','del_wells'),
+              ('pumps','sel_pumps'),('pumps','ins_pumps'),('pumps','upd_pumps'),('pumps','del_pumps'),
+              ('tanks','sel_tanks'),('tanks','ins_tanks'),('tanks','upd_tanks'),('tanks','del_tanks'),
+              ('customers','sel_customers'),('customers','ins_customers'),('customers','upd_customers'),('customers','del_customers'),
+              ('meters','sel_meters'),('meters','ins_meters'),('meters','upd_meters'),('meters','del_meters'),
+              ('meter_readings','sel_readings'),('meter_readings','ins_readings'),('meter_readings','upd_readings'),('meter_readings','del_readings'),
+              ('tariffs','sel_tariffs'),('tariffs','ins_tariffs'),('tariffs','upd_tariffs'),('tariffs','del_tariffs'),
+              ('tariff_tiers','sel_tiers'),('tariff_tiers','ins_tiers'),('tariff_tiers','upd_tiers'),('tariff_tiers','del_tiers'),
+              ('invoices','sel_invoices'),('invoices','ins_invoices'),('invoices','upd_invoices'),('invoices','del_invoices'),
+              ('payments','sel_payments'),('payments','ins_payments'),('payments','upd_payments'),('payments','del_payments'),
+              ('assets','sel_assets'),('assets','ins_assets'),('assets','upd_assets'),('assets','del_assets'),
+              ('faults','sel_faults'),('faults','ins_faults'),('faults','upd_faults'),('faults','del_faults'),
+              ('maintenance_work_orders','sel_mwo'),('maintenance_work_orders','ins_mwo'),('maintenance_work_orders','upd_mwo'),('maintenance_work_orders','del_mwo'),
+              ('field_tasks','sel_ftasks'),('field_tasks','ins_ftasks'),('field_tasks','upd_ftasks'),('field_tasks','del_ftasks'),
+              ('notifications','sel_notifs'),('notifications','ins_notifs'),('notifications','upd_notifs'),('notifications','del_notifs'),
+              ('audit_logs','sel_audit'),('audit_logs','ins_audit'),
+              ('ai_logs','sel_ailogs'),('ai_logs','ins_ailogs'),
+              ('kpi_snapshots','sel_kpi'),('kpi_snapshots','ins_kpi'),('kpi_snapshots','upd_kpi'),('kpi_snapshots','del_kpi'),
+              ('regions','ins_regions'),('regions','upd_regions'),('regions','del_regions'),
+              ('districts','ins_districts'),('districts','upd_districts'),('districts','del_districts'),
+              ('organizations','ins_orgs'),('organizations','upd_orgs'),('organizations','del_orgs')
+          ),
+          current_policies AS (
+            SELECT schemaname, tablename, policyname, cmd, qual, with_check, roles,
+              CASE
+                WHEN concat_ws(' ',qual,with_check) ~* 'public\\.(is_super_admin|get_user_project_id)\\s*\\(' THEN 'A'
+                WHEN concat_ws(' ',qual,with_check) ~* 'private\\.mizan_[a-z0-9_]+\\s*\\(' THEN 'B'
+                ELSE 'C'
+              END AS classification
+            FROM pg_policies
+            WHERE schemaname='public'
+          ),
+          inventory AS (
+            SELECT jsonb_build_object(
+              'table',tablename,'policy',policyname,'command',cmd,'qual',qual,
+              'with_check',with_check,'roles',roles,'classification',classification
+            ) AS row_data
+            FROM current_policies
+            UNION ALL
+            SELECT jsonb_build_object(
+              'table',h.table_name,'policy',h.policy_name,'command',NULL,'qual',NULL,
+              'with_check',NULL,'roles',NULL,'classification','D'
+            )
+            FROM historical h
+            WHERE NOT EXISTS (
+              SELECT 1 FROM current_policies c
+              WHERE c.tablename=h.table_name AND c.policyname=h.policy_name
+            )
+          )
+          SELECT COALESCE(jsonb_agg(row_data ORDER BY row_data->>'table',row_data->>'policy'),'[]'::jsonb)
+          FROM inventory;
+          SQL
+
+      - name: Collect R1 kernel function ACL and security attributes
+        id: r1
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/r1.raw"
+          WITH wanted(signature) AS (
+            VALUES
+              ('private.mizan_is_platform_admin()'),
+              ('private.mizan_user_tenant_id()'),
+              ('private.mizan_user_role()'),
+              ('private.mizan_has_permission(text)'),
+              ('private.mizan_can_access_project(uuid)'),
+              ('private.mizan_can_write_project(uuid,text,text)')
+          )
+          SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'signature',w.signature,
+            'exists',p.oid IS NOT NULL,
+            'proacl',CASE WHEN p.oid IS NULL THEN NULL ELSE p.proacl::text END,
+            'authenticated_execute',CASE WHEN p.oid IS NULL THEN NULL ELSE has_function_privilege('authenticated',p.oid,'EXECUTE') END,
+            'security_definer',p.prosecdef,
+            'proconfig',p.proconfig
+          ) ORDER BY w.signature),'[]'::jsonb)
+          FROM wanted w
+          LEFT JOIN pg_proc p ON p.oid=to_regprocedure(w.signature);
+          SQL
+
+      - name: Collect R2 scope parity using authenticated role and fixture identities
+        id: r2
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/r2.raw"
+          BEGIN;
+          SET LOCAL ROLE authenticated;
+          SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000926","role":"authenticated"}';
+          SELECT jsonb_build_object(
+            'user','Alpha','project','Alpha',
+            'old_allowed',CASE WHEN has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')
+              THEN public.get_user_project_id()='00000000-0000-4000-8000-000000000924'::uuid ELSE NULL END,
+            'new_allowed',CASE WHEN has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+              THEN private.mizan_can_access_project('00000000-0000-4000-8000-000000000924'::uuid) ELSE NULL END,
+            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
+            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+          );
+          SELECT jsonb_build_object(
+            'user','Alpha','project','Beta',
+            'old_allowed',CASE WHEN has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')
+              THEN public.get_user_project_id()='00000000-0000-4000-8000-000000000925'::uuid ELSE NULL END,
+            'new_allowed',CASE WHEN has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+              THEN private.mizan_can_access_project('00000000-0000-4000-8000-000000000925'::uuid) ELSE NULL END,
+            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
+            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+          );
+          RESET ROLE;
+          SET LOCAL ROLE authenticated;
+          SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000927","role":"authenticated"}';
+          SELECT jsonb_build_object(
+            'user','Beta','project','Alpha',
+            'old_allowed',CASE WHEN has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')
+              THEN public.get_user_project_id()='00000000-0000-4000-8000-000000000924'::uuid ELSE NULL END,
+            'new_allowed',CASE WHEN has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+              THEN private.mizan_can_access_project('00000000-0000-4000-8000-000000000924'::uuid) ELSE NULL END,
+            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
+            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+          );
+          SELECT jsonb_build_object(
+            'user','Beta','project','Beta',
+            'old_allowed',CASE WHEN has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')
+              THEN public.get_user_project_id()='00000000-0000-4000-8000-000000000925'::uuid ELSE NULL END,
+            'new_allowed',CASE WHEN has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+              THEN private.mizan_can_access_project('00000000-0000-4000-8000-000000000925'::uuid) ELSE NULL END,
+            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
+            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+          );
+          RESET ROLE;
+          SET LOCAL ROLE authenticated;
+          SET LOCAL "request.jwt.claims" = '{"sub":"00000000-0000-4000-8000-000000000928","role":"authenticated"}';
+          SELECT jsonb_build_object(
+            'user','Central','project','Alpha',
+            'old_allowed',CASE WHEN has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')
+              THEN public.get_user_project_id()='00000000-0000-4000-8000-000000000924'::uuid ELSE NULL END,
+            'new_allowed',CASE WHEN has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+              THEN private.mizan_can_access_project('00000000-0000-4000-8000-000000000924'::uuid) ELSE NULL END,
+            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
+            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+          );
+          SELECT jsonb_build_object(
+            'user','Central','project','Beta',
+            'old_allowed',CASE WHEN has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')
+              THEN public.get_user_project_id()='00000000-0000-4000-8000-000000000925'::uuid ELSE NULL END,
+            'new_allowed',CASE WHEN has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+              THEN private.mizan_can_access_project('00000000-0000-4000-8000-000000000925'::uuid) ELSE NULL END,
+            'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
+            'new_helper_executable',has_function_privilege('authenticated','private.mizan_can_access_project(uuid)','EXECUTE')
+          );
+          RESET ROLE;
+          COMMIT;
+          SQL
+
+      - name: Sanitize diagnostic evidence and build artifact
+        id: sanitize
+        if: always() && steps.r0.outcome == 'success' && steps.r1.outcome == 'success' && steps.r2.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          sha,run_id,attempt=sys.argv[2:]
+          patterns=[
+            re.compile(r'(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b'),
+            re.compile(r'(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b'),
+            re.compile(r'(?i)https?://[^\\s\\"\\']+'),
+            re.compile(r'(?i)\\b(bearer|service_role|sb_secret_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]+)\\b'),
+            re.compile(r'(?i)A3 (Central Tenant|Subtenant Alpha|Subtenant Beta|Unrelated Tenant|Project Alpha|Project Beta|Out Of Scope)')
+          ]
+          def scrub(value):
+            if isinstance(value,str):
+              for pattern in patterns: value=pattern.sub('[REDACTED]',value)
+              return value
+            if isinstance(value,list): return [scrub(x) for x in value]
+            if isinstance(value,dict): return {k:scrub(v) for k,v in value.items()}
+            return value
+          result={}
+          for name in ('r0','r1','r2'):
+            raw=(root/f'{name}.raw').read_text(encoding='utf-8').strip().splitlines()
+            if name in ('r0','r1'):
+              if len(raw)!=1: raise SystemExit(f'{name} did not produce exactly one JSON result')
+              result[name]=scrub(json.loads(raw[0]))
+            else:
+              rows=[json.loads(line) for line in raw if line.strip()]
+              result[name]=scrub(rows)
+          payload={'schema_version':1,'commit':sha,'workflow_run_id':run_id,'attempt':attempt,'evidence':result}
+          rendered=json.dumps(payload,ensure_ascii=False,sort_keys=True,indent=2)+'\\n'
+          if any(p.search(rendered) for p in patterns): raise SystemExit('Sanitization validation failed')
+          out=root/'a3-rls-preparation-diagnostic.json'
+          out.write_text(rendered,encoding='utf-8')
+          if out.stat().st_size>65536: raise SystemExit('Sanitized diagnostic artifact exceeds 64 KiB')
+          print('Sanitized diagnostic artifact validated; identifiers, emails, URLs and credential patterns are absent.')
+          PY
+
+      - name: Upload sanitized diagnostic artifact
+        if: always() && steps.sanitize.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: a3-rls-preparation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/a3-rls-preparation-diagnostic.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9
+
+      - name: Stop isolated local Supabase
+        if: always()
+        run: supabase stop --no-backup
