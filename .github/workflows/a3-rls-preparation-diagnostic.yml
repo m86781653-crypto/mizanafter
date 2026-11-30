@@ -41,7 +41,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '[]\\n' > supabase/signing_keys.json
+          printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append >/dev/null
           if ! supabase start > "$RUNNER_TEMP/a3-supabase-start.log" 2>&1; then
             echo "::error::Isolated local Supabase failed to start; startup output withheld."
