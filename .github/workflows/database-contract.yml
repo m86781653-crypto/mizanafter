@@ -666,14 +666,12 @@ jobs:
               FROM pg_namespace n WHERE n.nspname IN ('public','private')),
             'alpha_session_context', jsonb_build_object(
               'current_user',current_user,'session_user',session_user,
-              'jwt_role',current_setting('request.jwt.claims',true)::jsonb->>'role')
+              'jwt_role',current_setting('request.jwt.claim.role',true))
           )::text;
           """
-          # Only the claims required by auth.uid()/auth.role() are forwarded;
-          # omit profile metadata, email and all nonessential identity attributes.
-          effective_claims = {"sub": claims["sub"], "role": claims["role"], "aud": claims.get("aud", "authenticated")}
+          # Forward only auth.uid()/auth.role() claims; omit profile metadata and email.
           env=os.environ.copy()
-          env["PGOPTIONS"]="-c role=authenticated -c request.jwt.claims="+json.dumps(effective_claims,separators=(",",":"))
+          env["PGOPTIONS"]="-c role=authenticated -c request.jwt.claim.sub="+claims["sub"]+" -c request.jwt.claim.role=authenticated"
           result=subprocess.run(["psql",db_url,"-X","-v","ON_ERROR_STOP=1","-A","-t","-P","pager=off","-c",sql],
             env=env,capture_output=True,text=True,check=False)
           if result.returncode != 0:
