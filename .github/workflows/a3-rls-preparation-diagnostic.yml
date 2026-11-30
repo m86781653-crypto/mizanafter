@@ -59,6 +59,120 @@ jobs:
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql >/dev/null
           echo "Repository migrations and existing synthetic fixture applied to ephemeral local CI only."
 
+      - name: Verify permission and role catalogs (read-only)
+        id: permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -At -P pager=off <<'SQL' > "$RUNNER_TEMP/permissions.raw"
+          DO $verify$
+          DECLARE
+            v_schema jsonb;
+            v_checks jsonb;
+          BEGIN
+            SELECT COALESCE(
+              jsonb_agg(
+                jsonb_build_object(
+                  'table', t.table_name,
+                  'exists', c.oid IS NOT NULL,
+                  'columns', COALESCE((
+                    SELECT jsonb_agg(a.attname ORDER BY a.attnum)
+                    FROM pg_attribute a
+                    WHERE a.attrelid = c.oid
+                      AND a.attnum > 0
+                      AND NOT a.attisdropped
+                  ), '[]'::jsonb)
+                ) ORDER BY t.table_name
+              ),
+              '[]'::jsonb
+            )
+            INTO v_schema
+            FROM (VALUES
+              ('mizan_permissions'),
+              ('mizan_role_catalog'),
+              ('mizan_role_permissions')
+            ) AS t(table_name)
+            LEFT JOIN pg_class c
+              ON c.oid = to_regclass('public.' || t.table_name)
+             AND c.relkind IN ('r','p','v','m','f');
+
+            IF
+              to_regclass('public.mizan_permissions') IS NOT NULL
+              AND to_regclass('public.mizan_role_catalog') IS NOT NULL
+              AND to_regclass('public.mizan_role_permissions') IS NOT NULL
+            THEN
+              EXECUTE $query$
+                SELECT COALESCE(
+                  jsonb_agg(
+                    jsonb_build_object(
+                      'role_code', e.role_code,
+                      'permission_code', e.permission_code,
+                      'role_exists', EXISTS (
+                        SELECT 1
+                        FROM public.mizan_role_catalog r
+                        WHERE r.role_code = e.role_code
+                      ),
+                      'permission_exists', EXISTS (
+                        SELECT 1
+                        FROM public.mizan_permissions p
+                        WHERE p.permission_code = e.permission_code
+                      ),
+                      'assignment_exists', EXISTS (
+                        SELECT 1
+                        FROM public.mizan_role_permissions rp
+                        WHERE rp.role_code = e.role_code
+                          AND rp.permission_code = e.permission_code
+                      ),
+                      'result',
+                        CASE
+                          WHEN NOT EXISTS (
+                            SELECT 1 FROM public.mizan_role_catalog r
+                            WHERE r.role_code = e.role_code
+                          ) THEN 'ROLE_MISSING'
+                          WHEN NOT EXISTS (
+                            SELECT 1 FROM public.mizan_permissions p
+                            WHERE p.permission_code = e.permission_code
+                          ) THEN 'PERMISSION_MISSING'
+                          WHEN NOT EXISTS (
+                            SELECT 1 FROM public.mizan_role_permissions rp
+                            WHERE rp.role_code = e.role_code
+                              AND rp.permission_code = e.permission_code
+                          ) THEN 'NOT_GRANTED'
+                          ELSE 'PRESENT_AND_GRANTED'
+                        END
+                    ) ORDER BY e.role_code, e.permission_code
+                  ),
+                  '[]'::jsonb
+                )
+                FROM (VALUES
+                  ('central_governance','governance.portfolio.read'),
+                  ('central_governance','governance.control.read'),
+                  ('central_governance','audit.read'),
+                  ('operations_maintenance','project.read')
+                ) AS e(role_code, permission_code)
+              $query$
+              INTO v_checks;
+            ELSE
+              v_checks := jsonb_build_array(
+                jsonb_build_object(
+                  'result', 'CATALOG_TABLE_MISSING',
+                  'detail', 'One or more required catalog relations are absent; assignment query was not run.'
+                )
+              );
+            END IF;
+
+            RAISE NOTICE '%',
+              jsonb_build_object(
+                'schema_discovery', v_schema,
+                'permission_role_checks', v_checks
+              )::text;
+          END
+          $verify$;
+          SQL
+
+
       - name: Collect R0 complete public policy inventory
         id: r0
         shell: bash
@@ -267,7 +381,7 @@ jobs:
             if isinstance(value,dict): return {k:scrub(v) for k,v in value.items()}
             return value
           result={}
-          for name in ('r0','r1','r2'):
+          for name in ('r0','r1','permissions','r2'):
             raw_path=root/f'{name}.raw'
             raw=raw_path.read_text(encoding='utf-8').strip().splitlines() if raw_path.exists() else []
             def decode_json_payload(lines, label):
@@ -281,7 +395,7 @@ jobs:
                   except json.JSONDecodeError:
                     continue
               raise SystemExit(f'{label} evidence did not contain a valid JSON payload; lines={len(lines)}')
-            if name in ('r0','r1'):
+            if name in ('r0','r1','permissions'):
               result[name]=scrub(decode_json_payload(raw,name))
             else:
               rows=[]
