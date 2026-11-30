@@ -167,7 +167,7 @@ jobs:
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
             'new_allowed',private.mizan_can_access_project(p.project_id),
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',:new_exec,
+            'new_helper_executable',:'new_exec'::boolean,
             'old_evaluation_context','postgres_session_same_jwt')
           FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
                        ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
@@ -177,7 +177,7 @@ jobs:
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
             'new_allowed',NULL,
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',:new_exec,
+            'new_helper_executable',:'new_exec'::boolean,
             'old_evaluation_context','postgres_session_same_jwt')
           FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
                        ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
@@ -194,7 +194,7 @@ jobs:
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
             'new_allowed',private.mizan_can_access_project(p.project_id),
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',:new_exec,
+            'new_helper_executable',:'new_exec'::boolean,
             'old_evaluation_context','postgres_session_same_jwt')
           FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
                        ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
@@ -204,7 +204,7 @@ jobs:
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
             'new_allowed',NULL,
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',:new_exec,
+            'new_helper_executable',:'new_exec'::boolean,
             'old_evaluation_context','postgres_session_same_jwt')
           FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
                        ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
@@ -221,7 +221,7 @@ jobs:
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
             'new_allowed',private.mizan_can_access_project(p.project_id),
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',:new_exec,
+            'new_helper_executable',:'new_exec'::boolean,
             'old_evaluation_context','postgres_session_same_jwt')
           FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
                        ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
@@ -231,7 +231,7 @@ jobs:
             'old_allowed',COALESCE(NULLIF(:'old_project_id','')::uuid=p.project_id,false),
             'new_allowed',NULL,
             'old_helper_executable',has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE'),
-            'new_helper_executable',:new_exec,
+            'new_helper_executable',:'new_exec'::boolean,
             'old_evaluation_context','postgres_session_same_jwt')
           FROM (VALUES ('Alpha','00000000-0000-4000-8000-000000000924'::uuid),
                        ('Beta','00000000-0000-4000-8000-000000000925'::uuid),
@@ -270,11 +270,24 @@ jobs:
           for name in ('r0','r1','r2'):
             raw_path=root/f'{name}.raw'
             raw=raw_path.read_text(encoding='utf-8').strip().splitlines() if raw_path.exists() else []
+            def decode_json_payload(lines, label):
+              joined='\\n'.join(lines).strip()
+              decoder=json.JSONDecoder()
+              for index,char in enumerate(joined):
+                if char in '[{':
+                  try:
+                    value,end=decoder.raw_decode(joined[index:])
+                    return value
+                  except json.JSONDecodeError:
+                    continue
+              raise SystemExit(f'{label} evidence did not contain a valid JSON payload; lines={len(lines)}')
             if name in ('r0','r1'):
-              if len(raw)!=1: raise SystemExit(f'{name} did not produce exactly one JSON result')
-              result[name]=scrub(json.loads(raw[0]))
+              result[name]=scrub(decode_json_payload(raw,name))
             else:
-              rows=[json.loads(line) for line in raw if line.strip()]
+              rows=[]
+              for line in raw:
+                if line.strip():
+                  rows.append(decode_json_payload([line],name))
               result[name]=scrub(rows)
           payload={'schema_version':1,'commit':sha,'workflow_run_id':run_id,'attempt':attempt,'evidence':result}
           rendered=json.dumps(payload,ensure_ascii=False,sort_keys=True,indent=2)+'\n'
