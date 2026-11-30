@@ -261,7 +261,43 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const readingInput = page.locator('input[inputmode="decimal"]').first();
   let cycleManualActionCount = 0;
 
-  await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
+  try {
+    await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
+  } catch (error) {
+    // Emit bounded DOM-state evidence only; never serialize page text, attributes, URLs,
+    // input values, request data, or credentials into CI logs.
+    const visibleExactText = async (text: string) => {
+      try {
+        return await page.getByText(text, { exact: true }).first().isVisible();
+      } catch {
+        return false;
+      }
+    };
+    const count = async (selector: string) => {
+      try {
+        return await page.locator(selector).count();
+      } catch {
+        return -1;
+      }
+    };
+    const diagnostic = {
+      checkpoint: 'A3_FILE_INPUT_SET_INPUT_FILES_FAILURE',
+      projectSelectionMessageVisible: await visibleExactText('اختر مشروعاً للبدء'),
+      noProductionMeterMessageVisible: await visibleExactText('لا يوجد عداد إنتاج مسجل'),
+      waterProductionHeadingVisible: await page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' }).isVisible().catch(() => false),
+      domEvidence: {
+        fileInputCount: await count('input[type="file"]'),
+        cameraOpenButtonCount: await count('button:has-text("فتح الكاميرا للالتقاط")'),
+        systemCameraButtonCount: await count('button:has-text("كاميرا النظام")'),
+        cameraVideoCount: await count('video[aria-label="معاينة كاميرا عداد المياه"]'),
+        readingInputCount: await count('input[inputmode="decimal"]'),
+      },
+      meterCameraComponentIdentity: 'React component identity is not exposed as a DOM node; camera controls and file input counts are the available DOM evidence',
+      failureType: error instanceof Error ? error.name : 'UnknownError',
+    };
+    console.log('A3_FILE_INPUT_DOM_DIAGNOSTIC ' + JSON.stringify(diagnostic));
+    throw error;
+  }
   cycleManualActionCount += 1;
   await expect(readingInput).toHaveValue('1000', { timeout: 90_000 }); // A-AUTO-01: clear start-image OCR and serial match.
 
