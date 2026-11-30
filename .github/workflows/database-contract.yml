@@ -620,12 +620,12 @@ jobs:
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
-          : "\${DB_URL:?Missing local DB_URL}"
-          : "\${API_URL:?Missing local API_URL}"
-          LOCAL_PUBLIC_API_KEY="\${PUBLISHABLE_KEY:-\${ANON_KEY:-}}"
-          : "\${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
           auth_file="$RUNNER_TEMP/mizan-a3-alpha-auth-session.json"
-          auth_status="$(curl -sS -o "$auth_file" -w '%{http_code}' -X POST "\${API_URL%/}/auth/v1/token?grant_type=password" -H "apikey: $LOCAL_PUBLIC_API_KEY" -H 'Content-Type: application/json' --data '{"email":"a3-alpha@test.invalid","password":"A3IsolatedOnly#Run463165#2026"}')"
+          auth_status="$(curl -sS -o "$auth_file" -w '%{http_code}' -X POST "${API_URL%/}/auth/v1/token?grant_type=password" -H "apikey: $LOCAL_PUBLIC_API_KEY" -H 'Content-Type: application/json' --data '{"email":"a3-alpha@test.invalid","password":"A3IsolatedOnly#Run463165#2026"}')"
           if [[ "$auth_status" != "200" ]]; then
             echo "::error::A3 Alpha Auth session failed (HTTP $auth_status); response body suppressed."
             exit 1
@@ -717,8 +717,8 @@ jobs:
         if: always() && steps.a3_authorization_catalog.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: mizan-a3-authorization-catalog-\${{ github.run_id }}-\${{ github.run_attempt }}
-          path: \${{ runner.temp }}/mizan-a3-authorization-catalog.json
+          name: mizan-a3-authorization-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-a3-authorization-catalog.json
           if-no-files-found: error
           retention-days: 3
           compression-level: 9
