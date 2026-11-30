@@ -236,10 +236,10 @@ jobs:
           root=Path(sys.argv[1])
           sha,run_id,attempt=sys.argv[2:]
           patterns=[
-            re.compile(r'(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\b'),
-            re.compile(r'(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b'),
-            re.compile(r'(?i)https?://[^\\s\\"\\']+'),
-            re.compile(r'(?i)\\b(bearer|service_role|sb_secret_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]+)\\b'),
+            re.compile(r'(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b'),
+            re.compile(r'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b'),
+            re.compile(r'(?i)https?://[^\s\"\']+'),
+            re.compile(r'(?i)\b(bearer|service_role|sb_secret_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_.-]+)\b'),
             re.compile(r'(?i)A3 (Central Tenant|Subtenant Alpha|Subtenant Beta|Unrelated Tenant|Project Alpha|Project Beta|Out Of Scope)')
           ]
           def scrub(value):
