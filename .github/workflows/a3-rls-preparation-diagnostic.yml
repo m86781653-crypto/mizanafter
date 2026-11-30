@@ -286,8 +286,10 @@ jobs:
             else:
               rows=[]
               for line in raw:
-                if line.strip():
-                  rows.append(decode_json_payload([line],name))
+                stripped=line.strip()
+                if stripped.startswith(('{','[')):
+                  rows.append(decode_json_payload([stripped],name))
+              if not rows: raise SystemExit(f'{name} evidence contained no JSON rows')
               result[name]=scrub(rows)
           payload={'schema_version':1,'commit':sha,'workflow_run_id':run_id,'attempt':attempt,'evidence':result}
           rendered=json.dumps(payload,ensure_ascii=False,sort_keys=True,indent=2)+'\n'
