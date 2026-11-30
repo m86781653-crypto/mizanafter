@@ -214,7 +214,7 @@ async function recordPreTimeoutCheckpoint(
   if (!page.isClosed()) {
     try {
       fileInputCount = await page.locator('input[type="file"]').count();
-      if (fileInputCount > 0) {
+      if (typeof fileInputCount === 'number' && fileInputCount > 0) {
         if (state.firstFileInputObservedAtMs === null) state.firstFileInputObservedAtMs = elapsedMs;
         try {
           fileInputVisible = await page.locator('input[type="file"]').first().isVisible();
