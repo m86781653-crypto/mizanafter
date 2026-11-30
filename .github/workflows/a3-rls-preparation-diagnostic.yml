@@ -94,8 +94,8 @@ jobs:
           current_policies AS (
             SELECT schemaname, tablename, policyname, cmd, qual, with_check, roles,
               CASE
-                WHEN concat_ws(' ',qual,with_check) ~* 'public\\.(is_super_admin|get_user_project_id)\\s*\\(' THEN 'A'
-                WHEN concat_ws(' ',qual,with_check) ~* 'private\\.mizan_[a-z0-9_]+\\s*\\(' THEN 'B'
+                WHEN concat_ws(' ',qual,with_check) ~* 'public\.(is_super_admin|get_user_project_id)\s*\(' THEN 'A'
+                WHEN concat_ws(' ',qual,with_check) ~* 'private\.mizan_[a-z0-9_]+\s*\(' THEN 'B'
                 ELSE 'C'
               END AS classification
             FROM pg_policies
@@ -259,7 +259,7 @@ jobs:
               rows=[json.loads(line) for line in raw if line.strip()]
               result[name]=scrub(rows)
           payload={'schema_version':1,'commit':sha,'workflow_run_id':run_id,'attempt':attempt,'evidence':result}
-          rendered=json.dumps(payload,ensure_ascii=False,sort_keys=True,indent=2)+'\\n'
+          rendered=json.dumps(payload,ensure_ascii=False,sort_keys=True,indent=2)+'\n'
           if any(p.search(rendered) for p in patterns): raise SystemExit('Sanitization validation failed')
           out=root/'a3-rls-preparation-diagnostic.json'
           out.write_text(rendered,encoding='utf-8')
