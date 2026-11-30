@@ -67,7 +67,7 @@ function redactDiagnostic(value: string): string {
 function diagnosticPath(rawUrl: string): string {
   try {
     const parsed = new URL(rawUrl);
-    return redactDiagnostic(parsed.pathname);
+    return redactDiagnostic(parsed.origin + parsed.pathname);
   } catch {
     return '[UNPARSEABLE_URL]';
   }
