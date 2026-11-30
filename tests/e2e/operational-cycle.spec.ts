@@ -193,6 +193,23 @@ test.afterEach(async ({ page }, testInfo) => {
 
 type DiagnosticState = boolean | number | 'unavailable' | 'not_applicable';
 
+
+async function recordProductionReadiness(page: Page, checkpoint: 'AFTER_WATER_PRODUCTION_PAGE' | 'BEFORE_FILE_INPUT_WAIT') {
+  const readiness = page.getByTestId('water-production-readiness');
+  const attributes = {
+    readiness: await readiness.getAttribute('data-readiness'),
+    meters: await readiness.getAttribute('data-meters-status'),
+    pumps: await readiness.getAttribute('data-pumps-status'),
+    wells: await readiness.getAttribute('data-wells-status'),
+    cycles: await readiness.getAttribute('data-cycles-status'),
+    meterCameraMountedCount: await page.getByTestId('meter-camera-mounted').count(),
+    fileInputCount: await page.locator('input[type="file"]').count(),
+    pageClosed: page.isClosed(),
+  };
+  console.log('A3_PRODUCTION_PAGE_READINESS ' + JSON.stringify({ checkpoint, ...attributes }));
+  return attributes;
+}
+
 async function recordPreTimeoutCheckpoint(
   checkpoint: 'AFTER_LOGIN' | 'AFTER_WATER_PRODUCTION_PAGE' | 'BEFORE_PRODUCTION_METER_CHECK' | 'BEFORE_FILE_INPUT_WAIT' | 'FILE_INPUT_WAIT_FAILED',
   page: Page,
@@ -392,6 +409,14 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await page.getByRole('button', { name: 'إنتاج المياه' }).click();
   await expect(page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
   await recordPreTimeoutCheckpoint('AFTER_WATER_PRODUCTION_PAGE', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
+  const pageReadiness = await recordProductionReadiness(page, 'AFTER_WATER_PRODUCTION_PAGE');
+  expect(pageReadiness.readiness).toBe('ready');
+  expect(pageReadiness.meters).toBe('success');
+  expect(pageReadiness.pumps).toBe('success');
+  expect(pageReadiness.wells).toBe('success');
+  expect(pageReadiness.cycles).toBe('success');
+  expect(pageReadiness.meterCameraMountedCount).toBe(1);
+  expect(pageReadiness.fileInputCount).toBe(1);
   // Sample page readiness before any meter/file-input interaction; no page text or HTML is collected.
   await recordPreTimeoutCheckpoint('BEFORE_PRODUCTION_METER_CHECK', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
 
@@ -409,6 +434,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   let cycleManualActionCount = 0;
 
   await recordPreTimeoutCheckpoint('BEFORE_FILE_INPUT_WAIT', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
+  await recordProductionReadiness(page, 'BEFORE_FILE_INPUT_WAIT');
   const pageClosedBeforeFileInput = page.isClosed();
   try {
     await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
