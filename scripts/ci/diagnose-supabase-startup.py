@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -104,6 +105,120 @@ def line_matches(line):
     categories=[name for name,patterns in COMPILED.items() if any(p.search(line) for p in patterns)]
     signatures=[name for name,p in SIGNATURE_RE.items() if p.search(line)]
     return categories,signatures
+
+REGISTRY_CLASS_HOSTS={
+    "github_container_registry":("ghcr.io",),
+    "docker_hub":("docker.io","registry-1.docker.io","index.docker.io"),
+    "aws_public_ecr":("public.ecr.aws",),
+}
+PULL_RESULT_VALUES={"success","rate-limited","auth-denied","not-found","transport-failure","unknown"}
+REGISTRY_HOST_RE=re.compile(
+    r"(?i)(?<![a-z0-9.-])("+
+    "|".join(re.escape(host) for hosts in REGISTRY_CLASS_HOSTS.values() for host in hosts)+
+    r")(?![a-z0-9.-])"
+)
+PULL_EVENT_RE=re.compile(
+    r"(?i)toomanyrequests|rate.?limit|too many requests|unauthorized|authentication required|"
+    r"pull access denied|manifest unknown|not found|failed to pull|error pulling|"
+    r"failed to resolve reference|context deadline exceeded|i/o timeout|tls handshake timeout|"
+    r"temporary failure in name resolution|no such host|connection reset|network is unreachable|"
+    r"pulling image|downloaded newer image|image is up to date"
+)
+RETRY_AFTER_RE=re.compile(r"(?i)\bretry-after\s*[:=]\s*(\d{1,6})\b")
+HTTP_CODE_PATTERNS=(
+    re.compile(r"(?i)\bHTTP(?:/\d(?:\.\d)?)?\s+([1-5]\d\d)\b"),
+    re.compile(r"(?i)\b(?:status(?:\s+code)?|response(?:\s+code)?)\s*[:= ]\s*([1-5]\d\d)\b"),
+    re.compile(r"(?i)\bAPIError\s*:\s*([1-5]\d\d)\b"),
+)
+def registry_class_for_context(context):
+    hosts={match.group(1).lower() for match in REGISTRY_HOST_RE.finditer(context)}
+    classes={
+        name for name,known_hosts in REGISTRY_CLASS_HOSTS.items()
+        if any(host in known_hosts for host in hosts)
+    }
+    return next(iter(classes)) if len(classes)==1 else "unknown"
+def registry_auth_effective(registry_class, config_path=None):
+    # This reports configured Docker auth plumbing only; it does not validate credentials.
+    if registry_class=="unknown":
+        return False
+    path=Path(config_path) if config_path else (
+        Path(os.environ.get("DOCKER_CONFIG",Path.home()/".docker"))/"config.json"
+    )
+    try:
+        config=json.loads(path.read_text(encoding="utf-8"))
+    except (OSError,ValueError,TypeError):
+        return False
+    auths=config.get("auths") if isinstance(config,dict) else {}
+    helpers=config.get("credHelpers") if isinstance(config,dict) else {}
+    if not isinstance(auths,dict): auths={}
+    if not isinstance(helpers,dict): helpers={}
+    known_hosts=REGISTRY_CLASS_HOSTS[registry_class]
+    aliases=set(known_hosts)
+    if registry_class=="docker_hub":
+        aliases.update(("https://index.docker.io/v1/","https://registry-1.docker.io/v2/"))
+    configured_auth=any(
+        key.rstrip("/") in aliases or key in aliases
+        for key,value in auths.items()
+        if isinstance(value,dict) and any(value.get(k) for k in ("auth","identitytoken","registrytoken"))
+    )
+    configured_helper=any(
+        key.rstrip("/") in aliases or key in aliases
+        for key,value in helpers.items() if isinstance(value,str) and value.strip()
+    )
+    global_helper=isinstance(config.get("credsStore"),str) and bool(config.get("credsStore").strip())
+    return bool(configured_auth or configured_helper or global_helper)
+def pull_result_for_context(context):
+    lower=context.lower()
+    if re.search(r"toomanyrequests|rate.?limit|too many requests",lower):
+        return "rate-limited"
+    if re.search(r"unauthorized|authentication required|pull access denied|denied.*pull",lower):
+        return "auth-denied"
+    if re.search(r"manifest unknown|not found|no matching manifest",lower):
+        return "not-found"
+    if re.search(r"context deadline exceeded|i/o timeout|tls handshake timeout|"
+                 r"temporary failure in name resolution|no such host|connection reset|network is unreachable",lower):
+        return "transport-failure"
+    if re.search(r"downloaded newer image|image is up to date|pulled image",lower):
+        return "success"
+    return "unknown"
+def registry_pull_evidence(text,attempt,config_path=None):
+    lines=text.splitlines()
+    evidence=[]
+    for index,line in enumerate(lines):
+        if not PULL_EVENT_RE.search(line):
+            continue
+        context="\\n".join(lines[max(0,index-2):min(len(lines),index+3)])
+        # Emit only pull-related failure evidence and explicit successful pull markers.
+        result=pull_result_for_context(context)
+        if result=="unknown" and not re.search(r"(?i)pull",line):
+            continue
+        if result=="unknown" and not re.search(r"(?i)pull",context):
+            continue
+        registry_class=registry_class_for_context(context)
+        response_code=None
+        for pattern in HTTP_CODE_PATTERNS:
+            match=pattern.search(context)
+            if match:
+                response_code=int(match.group(1)); break
+        # Docker's common APIError form carries the HTTP code without an HTTP prefix.
+        if response_code is None:
+            match=re.search(r"(?i)\b(?:APIError|response)\b.{0,24}\b(429|401|403|404|5\d\d)\b",context)
+            if match: response_code=int(match.group(1))
+        retry_match=RETRY_AFTER_RE.search(context)
+        retry_present=bool(re.search(r"(?i)\bretry-after\b",context))
+        retry_value=int(retry_match.group(1)) if retry_match else None
+        evidence.append({
+            "registry_class":registry_class,
+            "http_response_code":response_code,
+            "retry_after_present":retry_present,
+            "retry_after_value":retry_value,
+            "auth_effective":registry_auth_effective(registry_class,config_path),
+            "pull_result":result if result in PULL_RESULT_VALUES else "unknown",
+            "attempt_id":attempt,
+            "error_fingerprint":hashlib.sha256(line.encode("utf-8","replace")).hexdigest(),
+        })
+    return evidence
+
 def counts(text):
     lines=text.splitlines()
     errors=[(i,line) for i,line in enumerate(lines) if ERR.search(line) or any(p.search(line) for group in COMPILED.values() for p in group)]
@@ -187,7 +302,7 @@ def main():
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
     report={"schema_version":4,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
-      "startup":counts(raw),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
+      "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
       "evidence_excerpt_policy":"allowlisted_generic_terms_only"}
     rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
