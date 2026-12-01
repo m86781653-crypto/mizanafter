@@ -50,6 +50,23 @@ jobs:
             exit 1
           fi
 
+      - name: Capture sanitized Supabase startup diagnostics
+        id: startup_diagnostics
+        if: always() && steps.local_supabase.outcome == 'failure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/sanitize-supabase-startup-log.py "$RUNNER_TEMP/a3-supabase-start.log" "$RUNNER_TEMP/a3-supabase-start-diagnostic.json"
+
+      - name: Upload sanitized Supabase startup diagnostics
+        if: always() && steps.startup_diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: a3-supabase-startup-diagnostic
+          path: ${{ runner.temp }}/a3-supabase-start-diagnostic.json
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Apply repository migrations and existing ephemeral fixture
         id: fixture
         shell: bash
