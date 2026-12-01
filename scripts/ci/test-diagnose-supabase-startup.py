@@ -148,7 +148,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertRegex(item["error_fingerprint"],r"^[0-9a-f]{64}$")
 
     def test_registry_evidence_classifies_docker_hub_without_exposing_host(self):
-        raw=("Pulling image docker.io/library/postgres:16\\n"
+        raw=("Pulling image docker.io/library/postgres:16\n"
              "failed to pull image from registry-1.docker.io: manifest unknown")
         evidence=module.registry_pull_evidence(raw,2)
         self.assertEqual(len(evidence),1)
@@ -158,7 +158,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("postgres",json.dumps(evidence))
 
     def test_registry_evidence_keeps_unknown_registry_and_auth_boolean(self):
-        raw=("Pulling image from private.registry.example/team/image\\n"
+        raw=("Pulling image from private.registry.example/team/image\n"
              "unauthorized: authentication required")
         evidence=module.registry_pull_evidence(raw,1)
         self.assertEqual(len(evidence),1)
@@ -181,14 +181,14 @@ class DiagnosticTests(unittest.TestCase):
             self.assertTrue(module.registry_auth_effective("docker_hub",config))
             self.assertFalse(module.registry_auth_effective("aws_public_ecr",config))
             rendered=json.dumps(module.registry_pull_evidence(
-                "Pulling image from ghcr.io/org/image\\nfailed to pull image",1,config
+                "Pulling image from ghcr.io/org/image\nfailed to pull image",1,config
             ))
             self.assertNotIn("synthetic-secret",rendered)
             self.assertNotIn("synthetic-helper",rendered)
 
     def test_registry_evidence_covers_transport_failure_and_safe_retry_value(self):
-        raw=("Pulling image from public.ecr.aws/supabase/studio\\n"
-             "HTTP/1.1 503 Service Unavailable Retry-After: 120\\n"
+        raw=("Pulling image from public.ecr.aws/supabase/studio\n"
+             "HTTP/1.1 503 Service Unavailable Retry-After: 120\n"
              "TLS handshake timeout")
         evidence=module.registry_pull_evidence(raw,3)
         self.assertEqual(len(evidence),1)
