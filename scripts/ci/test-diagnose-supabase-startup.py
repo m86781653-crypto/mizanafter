@@ -130,5 +130,73 @@ class DiagnosticTests(unittest.TestCase):
         for forbidden in ("container-id","SECRET","hidden","private/image:tag"):
             self.assertNotIn(forbidden,rendered)
 
+
+    def test_registry_evidence_captures_allowlisted_class_and_rate_limit(self):
+        raw=("Pulling image from ghcr.io/supabase/auth:v1\n"
+             "docker.errors.APIError: 429 toomanyrequests Retry-After: 30")
+        with patch.object(module,"registry_auth_effective",return_value=True):
+            evidence=module.registry_pull_evidence(raw,4)
+        self.assertEqual(len(evidence),1)
+        item=evidence[0]
+        self.assertEqual(item["registry_class"],"github_container_registry")
+        self.assertEqual(item["http_response_code"],429)
+        self.assertTrue(item["retry_after_present"])
+        self.assertEqual(item["retry_after_value"],30)
+        self.assertTrue(item["auth_effective"])
+        self.assertEqual(item["pull_result"],"rate-limited")
+        self.assertEqual(item["attempt_id"],4)
+        self.assertRegex(item["error_fingerprint"],r"^[0-9a-f]{64}$")
+
+    def test_registry_evidence_classifies_docker_hub_without_exposing_host(self):
+        raw=("Pulling image docker.io/library/postgres:16\\n"
+             "failed to pull image from registry-1.docker.io: manifest unknown")
+        evidence=module.registry_pull_evidence(raw,2)
+        self.assertEqual(len(evidence),1)
+        self.assertEqual(evidence[0]["registry_class"],"docker_hub")
+        self.assertEqual(evidence[0]["pull_result"],"not-found")
+        self.assertNotIn("docker.io",json.dumps(evidence))
+        self.assertNotIn("postgres",json.dumps(evidence))
+
+    def test_registry_evidence_keeps_unknown_registry_and_auth_boolean(self):
+        raw=("Pulling image from private.registry.example/team/image\\n"
+             "unauthorized: authentication required")
+        evidence=module.registry_pull_evidence(raw,1)
+        self.assertEqual(len(evidence),1)
+        self.assertEqual(evidence[0]["registry_class"],"unknown")
+        self.assertFalse(evidence[0]["auth_effective"])
+        self.assertEqual(evidence[0]["pull_result"],"auth-denied")
+        self.assertNotIn("private.registry.example",json.dumps(evidence))
+        self.assertNotIn("team/image",json.dumps(evidence))
+
+    def test_registry_auth_effective_reads_only_configured_auth_metadata(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as directory:
+            config=Path(directory)/"config.json"
+            config.write_text(json.dumps({
+                "auths":{"ghcr.io":{"auth":"synthetic-secret"}},
+                "credHelpers":{"docker.io":"synthetic-helper"}
+            }),encoding="utf-8")
+            self.assertTrue(module.registry_auth_effective("github_container_registry",config))
+            self.assertTrue(module.registry_auth_effective("docker_hub",config))
+            self.assertFalse(module.registry_auth_effective("aws_public_ecr",config))
+            rendered=json.dumps(module.registry_pull_evidence(
+                "Pulling image from ghcr.io/org/image\\nfailed to pull image",1,config
+            ))
+            self.assertNotIn("synthetic-secret",rendered)
+            self.assertNotIn("synthetic-helper",rendered)
+
+    def test_registry_evidence_covers_transport_failure_and_safe_retry_value(self):
+        raw=("Pulling image from public.ecr.aws/supabase/studio\\n"
+             "HTTP/1.1 503 Service Unavailable Retry-After: 120\\n"
+             "TLS handshake timeout")
+        evidence=module.registry_pull_evidence(raw,3)
+        self.assertEqual(len(evidence),1)
+        self.assertEqual(evidence[0]["registry_class"],"aws_public_ecr")
+        self.assertEqual(evidence[0]["http_response_code"],503)
+        self.assertTrue(evidence[0]["retry_after_present"])
+        self.assertEqual(evidence[0]["retry_after_value"],120)
+        self.assertEqual(evidence[0]["pull_result"],"transport-failure")
+
 if __name__=="__main__":
     unittest.main()
