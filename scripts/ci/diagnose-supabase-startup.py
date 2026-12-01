@@ -53,6 +53,14 @@ def phase_evidence(lines,index):
             if pattern.search(line):
                 return name,"error_line"
     for line in reversed(lines[max(0,index-8):index]):
+        # Do not reuse a preceding error record as phase context for another
+        # error. Keep searching for the actual non-error phase marker.
+        if ERR.search(line) or any(
+            pattern.search(line)
+            for patterns in COMPILED.values()
+            for pattern in patterns
+        ):
+            continue
         for name,pattern in PHASES:
             if pattern.search(line):
                 return name,"preceding_context"
