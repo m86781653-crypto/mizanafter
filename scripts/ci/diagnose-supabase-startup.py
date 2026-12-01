@@ -46,13 +46,49 @@ PHASES=[
 ("healthcheck",re.compile(r"health.?check|waiting for.*healthy|unhealthy",re.I)),
 ("postgres_init",re.compile(r"database system|postgres|applying migration|migration",re.I)),
 ("cli_config",re.compile(r"reading config|config.*(?:parse|valid)|supabase start|starting supabase",re.I))]
-def phase_for(lines,index):
-    # Context is used only to select a fixed enum; no source text is returned.
-    for line in reversed(lines[max(0,index-8):index+1]):
+def phase_evidence(lines,index):
+    # Phase is a fixed enum. Record whether it came from the error line or prior context.
+    for line in [lines[index]]:
         for name,pattern in PHASES:
             if pattern.search(line):
-                return name
-    return "unknown"
+                return name,"error_line"
+    for line in reversed(lines[max(0,index-8):index]):
+        for name,pattern in PHASES:
+            if pattern.search(line):
+                return name,"preceding_context"
+    return "unknown","unknown"
+def phase_for(lines,index):
+    return phase_evidence(lines,index)[0]
+ERROR_FAMILIES=[
+    ("registry_rate_limit",re.compile(r"toomanyrequests|rate.?limit|too many requests",re.I)),
+    ("registry_authentication",re.compile(r"unauthorized|authentication required|denied.*(?:pull|repository)",re.I)),
+    ("image_reference_or_manifest",re.compile(r"manifest unknown|no matching manifest|invalid reference|failed to resolve reference",re.I)),
+    ("dns_or_network",re.compile(r"no such host|name resolution|connection reset|connection refused|network is unreachable|i/o timeout|context deadline exceeded",re.I)),
+    ("tls_or_certificate",re.compile(r"tls handshake|certificate verify|x509|ssl error",re.I)),
+    ("daemon_or_container",re.compile(r"docker daemon|error response from daemon|container .* (?:exited|not running)",re.I)),
+    ("filesystem_or_resource",re.compile(r"no space left|out of memory|too many open files|read-only file system",re.I)),
+    ("permission_or_execution",re.compile(r"permission denied|operation not permitted|exec format error",re.I)),
+    ("postgres_or_migration",re.compile(r"postgres|database system|migration",re.I)),
+    ("configuration_or_parsing",re.compile(r"invalid configuration|failed to parse|jsondecodeerror|yaml.*error",re.I)),
+]
+EXCEPTION_TYPES=[
+    "ModuleNotFoundError","ImportError","OSError","PermissionError","TimeoutError","ConnectionError",
+    "ConnectionResetError","ConnectionRefusedError","SSLError","HTTPError","URLError",
+    "CalledProcessError","JSONDecodeError","UnicodeDecodeError","DockerException","APIError",
+    "ImageNotFound","NotFound","InvalidArgument","ResourceExhausted","DeadlineExceeded",
+]
+EXCEPTION_RE={name:re.compile(r"\\b"+re.escape(name)+r"\\b") for name in EXCEPTION_TYPES}
+def classify_error(line):
+    families=[name for name,pattern in ERROR_FAMILIES if pattern.search(line)]
+    exception_types=[name for name,pattern in EXCEPTION_RE.items() if pattern.search(line)]
+    image_pull_signal="none"
+    if any(x in families for x in ("registry_rate_limit","registry_authentication","image_reference_or_manifest")):
+        image_pull_signal="registry_response"
+    elif any(x in families for x in ("dns_or_network","tls_or_certificate")):
+        image_pull_signal="transport_failure"
+    elif "daemon_or_container" in families:
+        image_pull_signal="daemon_failure"
+    return families,exception_types,image_pull_signal
 def safe_terms(line):
     words=re.findall(r"[a-zA-Z][a-zA-Z_-]{1,30}",line.lower())
     return sorted({w for w in words if w in SAFE_TERMS})
@@ -70,6 +106,8 @@ def counts(text):
     unclassified=0
     for i,line in errors:
         categories,signatures=line_matches(line)
+        error_families,exception_types,image_pull_signal=classify_error(line)
+        phase,phase_basis=phase_evidence(lines,i)
         for name in categories: category_counts[name]+=1
         for name in signatures: signature_counts[name]+=1
         if not categories: unclassified+=1
@@ -82,10 +120,14 @@ def counts(text):
                     bucket[service]=bucket.get(service,0)+1
         evidence.append({
             "line_number":i+1,
-            "phase":phase_for(lines,i),
+            "phase":phase,
+            "phase_basis":phase_basis,
             "classification":"classified" if categories else "unclassified",
             "categories":categories,
             "signatures":signatures,
+            "error_families":error_families,
+            "exception_types":exception_types,
+            "image_pull_signal":image_pull_signal,
             "safe_terms":safe_terms(line),
             "line_fingerprint_sha256":hashlib.sha256(line.encode("utf-8","replace")).hexdigest()
         })
@@ -135,7 +177,7 @@ def main():
     parser.add_argument("--attempt",type=int,required=True); args=parser.parse_args()
     exists=args.startup_log.is_file()
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
-    report={"schema_version":3,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
+    report={"schema_version":4,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
