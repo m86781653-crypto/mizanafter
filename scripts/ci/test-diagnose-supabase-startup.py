@@ -26,7 +26,7 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_exception_family_and_image_pull_context_are_allowlisted(self):
         raw=("Pulling image from registry\n"
-             "docker.errors.APIError: 429 Too Many Requests for private.registry/team/image")
+             "docker.errors.APIError: 429 toomanyrequests for private.registry/team/image")
         result=module.counts(raw)
         evidence=result["line_evidence"][-1]
         self.assertEqual(evidence["phase"],"image_pull")
@@ -55,8 +55,8 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_each_error_line_has_independent_evidence(self):
         raw=(
-            "Pulling image from registry\\n"
-            "docker.errors.APIError: 429 Too Many Requests for private.registry/team/image\\n"
+            "Pulling image from registry\n"
+            "docker.errors.APIError: 429 toomanyrequests for private.registry/team/image\n"
             "PermissionError: permission denied"
         )
         result=module.counts(raw)
@@ -74,8 +74,8 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_line_evidence_is_sanitized_per_record(self):
         raw=(
-            "Pulling image from registry\\n"
-            "docker.errors.APIError: 429 Too Many Requests for private.registry/team/image\\n"
+            "Pulling image from registry\n"
+            "docker.errors.APIError: 429 toomanyrequests for private.registry/team/image\n"
             "failed request for tenant-acme 123e4567-e89b-12d3-a456-426614174000 "
             "https://private.example/path?token=secret user@example.com bearer abc.def.ghi"
         )
