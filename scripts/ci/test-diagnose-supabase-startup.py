@@ -24,6 +24,35 @@ class DiagnosticTests(unittest.TestCase):
         self.assertIn("fatal",unknown["safe_terms"])
         self.assertNotIn("fatal opaque failure",json.dumps(result))
 
+    def test_exception_family_and_image_pull_context_are_allowlisted(self):
+        raw=("Pulling image from registry\\n"
+             "docker.errors.APIError: 429 Too Many Requests for private.registry/team/image")
+        result=module.counts(raw)
+        evidence=result["line_evidence"][-1]
+        self.assertEqual(evidence["phase"],"image_pull")
+        self.assertEqual(evidence["phase_basis"],"preceding_context")
+        self.assertIn("registry_rate_limit",evidence["error_families"])
+        self.assertEqual(evidence["image_pull_signal"],"registry_response")
+        self.assertIn("APIError",evidence["exception_types"])
+        rendered=json.dumps(result)
+        self.assertNotIn("private.registry",rendered)
+        self.assertNotIn("team/image",rendered)
+        self.assertNotIn("Too Many Requests for",rendered)
+
+    def test_transport_and_permission_error_families(self):
+        result=module.counts(
+            "SSLError: certificate verify failed\\n"
+            "PermissionError: permission denied"
+        )
+        tls,permission=result["line_evidence"]
+        self.assertIn("tls_or_certificate",tls["error_families"])
+        self.assertEqual(tls["image_pull_signal"],"transport_failure")
+        self.assertIn("SSLError",tls["exception_types"])
+        self.assertIn("permission_or_execution",permission["error_families"])
+        self.assertIn("PermissionError",permission["exception_types"])
+        self.assertEqual(permission["phase"],"unknown")
+        self.assertEqual(permission["phase_basis"],"unknown")
+
     def test_sensitive_values_never_enter_line_evidence(self):
         raw=("failed request for tenant-acme 123e4567-e89b-12d3-a456-426614174000 "
              "https://private.example/path?token=secret user@example.com bearer abc.def.ghi")
