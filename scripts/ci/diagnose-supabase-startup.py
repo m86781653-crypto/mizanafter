@@ -300,7 +300,7 @@ def main():
     parser.add_argument("--attempt",type=int,required=True); args=parser.parse_args()
     exists=args.startup_log.is_file()
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
-    report={"schema_version":4,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
+    report={"schema_version":5,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
