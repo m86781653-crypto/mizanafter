@@ -10,6 +10,8 @@ on:
       - supabase/migrations/**
       - supabase/tests/a3_rls_authorization_fixture.sql
       - supabase/tests/a3_rls_authorization.integration.mjs
+      - scripts/ci/diagnose-supabase-startup.py
+      - scripts/ci/test-diagnose-supabase-startup.py
 
 permissions:
   contents: read
@@ -46,27 +48,31 @@ jobs:
           set -euo pipefail
           printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append >/dev/null
+          diagnostics_dir="$RUNNER_TEMP/a3-supabase-start-diagnostics"
+          mkdir -p "$diagnostics_dir"
           if ! supabase start > "$RUNNER_TEMP/a3-supabase-start.log" 2>&1; then
-            echo "::error::Isolated local Supabase failed to start; startup output withheld."
+            python3 scripts/ci/diagnose-supabase-startup.py "$RUNNER_TEMP/a3-supabase-start.log" "$diagnostics_dir/attempt-1.json" --attempt 1 \
+              || echo "::warning::Sanitized startup diagnostics could not be completed."
+            echo "::error::Isolated local Supabase failed to start; raw startup output withheld."
             exit 1
           fi
 
-      - name: Capture sanitized Supabase startup diagnostics
-        id: startup_diagnostics
-        if: always() && steps.local_supabase.outcome == 'failure'
+      - name: Test sanitized Supabase startup diagnostics
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/ci/sanitize-supabase-startup-log.py "$RUNNER_TEMP/a3-supabase-start.log" "$RUNNER_TEMP/a3-supabase-start-diagnostic.json"
+          python3 scripts/ci/test-diagnose-supabase-startup.py
 
       - name: Upload sanitized Supabase startup diagnostics
-        if: always() && steps.startup_diagnostics.outcome == 'success'
+        if: always() && steps.local_supabase.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: a3-supabase-startup-diagnostic
-          path: ${{ runner.temp }}/a3-supabase-start-diagnostic.json
+          path: ${{ runner.temp }}/a3-supabase-start-diagnostics/*.json
           if-no-files-found: error
           retention-days: 3
+          compression-level: 9
 
       - name: Apply repository migrations and existing ephemeral fixture
         id: fixture

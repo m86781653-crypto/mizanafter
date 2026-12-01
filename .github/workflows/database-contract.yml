@@ -107,12 +107,16 @@ jobs:
           # The generated private JWK is ignored by Git and never printed.
           printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append
+          diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
+          mkdir -p "$diagnostics_dir"
           for attempt in 1 2 3 4; do
-            # Supabase CLI startup output includes ephemeral local API/Storage credentials.
-            # Keep the full output runner-local; never expose it in GitHub Actions logs.
-            if supabase start > "$RUNNER_TEMP/mizan-supabase-start.log" 2>&1; then
+            # Keep raw CLI output runner-local and snapshot containers before cleanup.
+            startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
+            if supabase start > "$startup_log" 2>&1; then
               exit 0
             fi
+            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" --attempt "$attempt" \
+              || echo "::warning::Sanitized startup diagnostics could not be completed for attempt $attempt."
             supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
               sleep "$((attempt * 15))"
@@ -121,22 +125,22 @@ jobs:
           echo "::error::Local Supabase failed to start after 4 attempts." >&2
           exit 1
 
-      - name: Capture sanitized Supabase startup diagnostics
-        id: startup_diagnostics
-        if: always() && steps.local_supabase.outcome == 'failure'
+      - name: Test sanitized Supabase startup diagnostics
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/ci/sanitize-supabase-startup-log.py "$RUNNER_TEMP/mizan-supabase-start.log" "$RUNNER_TEMP/mizan-supabase-start-diagnostic.json"
+          python3 scripts/ci/test-diagnose-supabase-startup.py
 
       - name: Upload sanitized Supabase startup diagnostics
-        if: always() && steps.startup_diagnostics.outcome == 'success'
+        if: always() && steps.local_supabase.outcome == 'failure'
         uses: actions/upload-artifact@v4
         with:
           name: mizan-supabase-startup-diagnostic
-          path: ${{ runner.temp }}/mizan-supabase-start-diagnostic.json
+          path: ${{ runner.temp }}/mizan-supabase-start-diagnostics/*.json
           if-no-files-found: error
           retention-days: 3
+          compression-level: 9
 
       - name: Diagnose service_role function ACL provenance (isolated local database)
         shell: bash
