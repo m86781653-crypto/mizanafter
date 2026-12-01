@@ -94,6 +94,24 @@ assert.equal(betaWells.length, 1, 'Beta must see exactly its own seeded well');
 assert.ok(betaWells.every(row => row.project_id === betaProject), 'Beta observed a cross-tenant well');
 
 // Central portfolio boundary: summary/asset visibility is permitted; raw operational and financial rows are not.
+const centralProfiles = rows(
+  await api(central, `profiles?select=id,role,project_id&project_id=eq.${alphaProject}`),
+  'Central child-project user profiles'
+);
+assert.equal(centralProfiles.length, 3,
+  'Central with governance.users.manage must see the three eligible Alpha child-project users');
+assert.ok(centralProfiles.every(profile => profile.project_id === alphaProject),
+  'Central profile visibility escaped the selected child project');
+
+const alphaProfiles = rows(
+  await api(alpha, `profiles?select=id,role,project_id&project_id=eq.${alphaProject}`),
+  'Alpha own profile boundary'
+);
+assert.equal(alphaProfiles.length, 1,
+  'Alpha user must not read other users profiles through the Central user-management policy');
+assert.ok(alphaProfiles[0].id === alpha.userId,
+  'Alpha profile SELECT returned a profile other than the authenticated user');
+
 const centralWells = rows(await api(central, 'wells?select=id,project_id'), 'Central portfolio wells');
 assert.equal(centralWells.length, 2, 'Central must see both active child-project wells');
 assert.ok(centralWells.every(row => [alphaProject, betaProject].includes(row.project_id)),

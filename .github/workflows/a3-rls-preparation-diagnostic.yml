@@ -9,6 +9,7 @@ on:
       - .github/workflows/a3-rls-preparation-diagnostic.yml
       - supabase/migrations/**
       - supabase/tests/a3_rls_authorization_fixture.sql
+      - supabase/tests/a3_rls_authorization.integration.mjs
 
 permissions:
   contents: read
