@@ -77,7 +77,7 @@ EXCEPTION_TYPES=[
     "CalledProcessError","JSONDecodeError","UnicodeDecodeError","DockerException","APIError",
     "ImageNotFound","NotFound","InvalidArgument","ResourceExhausted","DeadlineExceeded",
 ]
-EXCEPTION_RE={name:re.compile(r"\\b"+re.escape(name)+r"\\b") for name in EXCEPTION_TYPES}
+EXCEPTION_RE={name:re.compile(r"\b"+re.escape(name)+r"\b") for name in EXCEPTION_TYPES}
 def classify_error(line):
     families=[name for name,pattern in ERROR_FAMILIES if pattern.search(line)]
     exception_types=[name for name,pattern in EXCEPTION_RE.items() if pattern.search(line)]
