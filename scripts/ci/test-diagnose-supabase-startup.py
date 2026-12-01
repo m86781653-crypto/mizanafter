@@ -198,5 +198,18 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(evidence[0]["retry_after_value"],120)
         self.assertEqual(evidence[0]["pull_result"],"transport-failure")
 
+
+    def test_registry_pull_result_enum_includes_success_and_unknown(self):
+        success=module.registry_pull_evidence(
+            "Downloaded newer image for ghcr.io/supabase/auth:v1",5
+        )
+        unknown=module.registry_pull_evidence(
+            "failed to pull image from ghcr.io/supabase/auth:v1",6
+        )
+        self.assertEqual(success[0]["pull_result"],"success")
+        self.assertEqual(unknown[0]["pull_result"],"unknown")
+        self.assertEqual(success[0]["registry_class"],"github_container_registry")
+        self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
+
 if __name__=="__main__":
     unittest.main()
