@@ -30,7 +30,7 @@ class DiagnosticTests(unittest.TestCase):
         result=module.counts(raw)
         evidence=result["line_evidence"][-1]
         self.assertEqual(evidence["phase"],"image_pull")
-        self.assertEqual(evidence["phase_basis"],"preceding_context")
+        self.assertEqual(evidence["phase_basis"],"error_line")
         self.assertIn("registry_rate_limit",evidence["error_families"])
         self.assertEqual(evidence["image_pull_signal"],"registry_response")
         self.assertIn("APIError",evidence["exception_types"])
@@ -66,7 +66,7 @@ class DiagnosticTests(unittest.TestCase):
                          ["classified","classified"])
         registry,permission=evidence
         self.assertEqual(registry["phase"],"image_pull")
-        self.assertEqual(registry["phase_basis"],"preceding_context")
+        self.assertEqual(registry["phase_basis"],"error_line")
         self.assertIn("registry_rate_limit",registry["error_families"])
         self.assertEqual(permission["phase"],"unknown")
         self.assertEqual(permission["phase_basis"],"unknown")
