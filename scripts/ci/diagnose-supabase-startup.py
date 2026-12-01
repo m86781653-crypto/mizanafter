@@ -165,7 +165,7 @@ def registry_auth_effective(registry_class, config_path=None):
         key.rstrip("/") in aliases or key in aliases
         for key,value in helpers.items() if isinstance(value,str) and value.strip()
     )
-    global_helper=isinstance(config.get("credsStore"),str) and bool(config.get("credsStore").strip())
+    global_helper=isinstance(config,dict) and isinstance(config.get("credsStore"),str) and bool(config.get("credsStore").strip())
     return bool(configured_auth or configured_helper or global_helper)
 def pull_result_for_context(context):
     lower=context.lower()
@@ -187,13 +187,11 @@ def registry_pull_evidence(text,attempt,config_path=None):
     for index,line in enumerate(lines):
         if not PULL_EVENT_RE.search(line):
             continue
+        # Fingerprint the actual result line, using adjacent lines only for safe metadata.
+        result=pull_result_for_context(line)
+        if result=="unknown":
+            continue
         context="\\n".join(lines[max(0,index-2):min(len(lines),index+3)])
-        # Emit only pull-related failure evidence and explicit successful pull markers.
-        result=pull_result_for_context(context)
-        if result=="unknown" and not re.search(r"(?i)pull",line):
-            continue
-        if result=="unknown" and not re.search(r"(?i)pull",context):
-            continue
         registry_class=registry_class_for_context(context)
         response_code=None
         for pattern in HTTP_CODE_PATTERNS:
@@ -206,7 +204,7 @@ def registry_pull_evidence(text,attempt,config_path=None):
             if match: response_code=int(match.group(1))
         retry_match=RETRY_AFTER_RE.search(context)
         retry_present=bool(re.search(r"(?i)\bretry-after\b",context))
-        retry_value=int(retry_match.group(1)) if retry_match else None
+        retry_value=int(retry_match.group(1)) if retry_match and int(retry_match.group(1))<=86400 else None
         evidence.append({
             "registry_class":registry_class,
             "http_response_code":response_code,
