@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, CheckCircle, FileText, Loader2, Plus, Receipt, Search, TrendingUp, Wallet } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -45,36 +45,86 @@ export function BillingPage() {
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState<string|null>(null);
   const [formError,setFormError]=useState<string|null>(null);
+  const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
+  const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
+    loadGeneration.current += 1;
+    setInvoices([]);
+    setPayments([]);
+    setTariffs([]);
+    setTiers({});
+    setTenantName('');
+    setShowPaymentForm(false);
+    setPaymentForm({});
+    setPaymentRetryLocked(false);
+    setShowTariffForm(false);
+    setTariffForm({name_ar:'',customer_type:'residential',fixed_fee:'0',base_liters_per_person_per_day:'50',base_price_per_m3:'0',reference_period_days:'30',tiers:[{from_m3:'0',to_m3:'',price_per_m3:''}]});
+    setFormError(null);
+    setLoading(Boolean(projectId));
+    setError(null);
+  }, [currentProject?.id]);
 
   const fetchData=useCallback(async()=>{
-    if(!currentProject){setLoading(false);return;}
+    const project = currentProject;
+    const projectId = project?.id;
+    if (!mountedRef.current || activeProjectId.current !== projectId) return;
+    const requestId = ++loadGeneration.current;
+    const isCurrent = () => mountedRef.current && requestId === loadGeneration.current && activeProjectId.current === projectId;
+    if(!project){
+      setInvoices([]);setPayments([]);setTariffs([]);setTiers({});setTenantName('');
+      setLoading(false);setError(null);return;
+    }
     setLoading(true);setError(null);
     try{
       const [inv,pay,tar,tenant] = await Promise.all([
-        supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',currentProject.id).order('issue_date',{ascending:false}),
-        supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',currentProject.id).order('payment_date',{ascending:false}),
-        supabase.from('tariffs').select('*').eq('project_id',currentProject.id).order('effective_from',{ascending:false}),
-        supabase.from('tenants').select('name_ar').eq('id',currentProject.tenant_id).maybeSingle(),
+        supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',projectId).order('issue_date',{ascending:false}),
+        supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',projectId).order('payment_date',{ascending:false}),
+        supabase.from('tariffs').select('*').eq('project_id',projectId).order('effective_from',{ascending:false}),
+        supabase.from('tenants').select('name_ar').eq('id',project.tenant_id).maybeSingle(),
       ]);
+      if(!isCurrent())return;
       if(inv.error)throw inv.error;
       if(pay.error)throw pay.error;
       if(tar.error)throw tar.error;
-      setInvoices((inv.data||[]) as any[]);
-      setPayments((pay.data||[]) as any[]);
-      setTariffs((tar.data||[]) as Tariff[]);
-      setTenantName(tenant.data?.name_ar || currentProject.name_ar);
       const nextTiers:Record<string,TariffTier[]>={};
       await Promise.all((tar.data||[]).map(async(t:any)=>{
         const {data,error:e}=await supabase.from('tariff_tiers').select('*').eq('tariff_id',t.id).order('from_m3');
         if(e)throw e;
         nextTiers[t.id]=(data||[]) as TariffTier[];
       }));
+      if(!isCurrent())return;
+      setInvoices((inv.data||[]) as any[]);
+      setPayments((pay.data||[]) as any[]);
+      setTariffs((tar.data||[]) as Tariff[]);
+      setTenantName(tenant.data?.name_ar || project.name_ar);
       setTiers(nextTiers);
-    }catch(e){setError(e instanceof Error?e.message:'فشل تحميل الفوترة');}
-    finally{setLoading(false);}
-  },[currentProject]);
+    }catch(e){if(isCurrent())setError(e instanceof Error?e.message:'فشل تحميل الفوترة');}
+    finally{if(isCurrent())setLoading(false);}
+  },[currentProject?.id,currentProject?.tenant_id,currentProject?.name_ar]);
 
-  useEffect(()=>{void fetchData();},[fetchData]);
+  useEffect(()=>{
+    mountedRef.current = true;
+    void fetchData();
+    return () => { mountedRef.current = false; loadGeneration.current += 1; };
+  },[fetchData]);
+
+  useEffect(() => {
+    setPaymentForm({});
+    setShowPaymentForm(false);
+    setPaymentRetryLocked(false);
+    setFormError(null);
+  }, [currentProject?.id, profile?.id]);
 
   useEffect(() => {
     if (!currentProject?.id || !profile?.id) return;
@@ -191,20 +241,28 @@ export function BillingPage() {
     const amount=Number(paymentForm.amount);
     if(!Number.isFinite(amount)||amount<=0||amount>Number(invoice.balance)){setFormError('مبلغ التحصيل غير صالح أو يتجاوز المتبقي');return;}
 
-    const storageKey = pendingPaymentStorageKey(currentProject.id, profile.id);
+    const projectId = currentProject.id;
+    const actorId = profile.id;
+    const paymentInput = { ...paymentForm };
+    const invoiceId = invoice.id;
+    const paymentMethod = paymentInput.payment_method || 'cash';
+    const referenceNumber = paymentInput.reference_number || '';
+    const clientPaymentId = paymentInput.client_payment_id;
+    const isCurrent = beginWrite('recordPayment', projectId);
+    const storageKey = pendingPaymentStorageKey(projectId, actorId);
     try {
       const raw = sessionStorage.getItem(storageKey);
       if (raw) {
         const existing = parsePendingPaymentDraft(raw);
         if (
           !existing ||
-          existing.projectId !== currentProject.id ||
-          existing.actorId !== profile.id ||
-          existing.invoiceId !== invoice.id ||
-          existing.amount !== paymentForm.amount ||
-          existing.paymentMethod !== (paymentForm.payment_method || 'cash') ||
-          existing.referenceNumber !== (paymentForm.reference_number || '') ||
-          existing.clientPaymentId !== paymentForm.client_payment_id
+          existing.projectId !== projectId ||
+          existing.actorId !== actorId ||
+          existing.invoiceId !== invoiceId ||
+          existing.amount !== paymentInput.amount ||
+          existing.paymentMethod !== paymentMethod ||
+          existing.referenceNumber !== referenceNumber ||
+          existing.clientPaymentId !== clientPaymentId
         ) {
           setPaymentRetryLocked(true);
           setFormError('تختلف البيانات الحالية عن محاولة محفوظة غير محسومة. لم تُرسل العملية؛ استعد المحاولة المحفوظة أولاً.');
@@ -213,13 +271,13 @@ export function BillingPage() {
       } else {
         const draft: PendingPaymentDraft = {
           version: 1,
-          projectId: currentProject.id,
-          actorId: profile.id,
-          invoiceId: invoice.id,
-          amount: paymentForm.amount,
-          paymentMethod: paymentForm.payment_method || 'cash',
-          referenceNumber: paymentForm.reference_number || '',
-          clientPaymentId: paymentForm.client_payment_id,
+          projectId,
+          actorId,
+          invoiceId,
+          amount: paymentInput.amount,
+          paymentMethod,
+          referenceNumber,
+          clientPaymentId,
           createdAt: Date.now(),
         };
         sessionStorage.setItem(storageKey, JSON.stringify(draft));
@@ -234,47 +292,56 @@ export function BillingPage() {
     setFormError(null);
     try{
       const {error:e}=await supabase.rpc('mizan_record_payment',{
-        p_invoice_id:invoice.id,p_amount:amount,p_payment_method:paymentForm.payment_method||'cash',
-        p_reference_number:paymentForm.reference_number||null,p_notes:null,p_client_payment_id:paymentForm.client_payment_id
+        p_invoice_id:invoiceId,p_amount:amount,p_payment_method:paymentMethod,
+        p_reference_number:referenceNumber||null,p_notes:null,p_client_payment_id:clientPaymentId
       });
       if(e)throw e;
       try { sessionStorage.removeItem(storageKey); } catch { /* Same-key replay remains safe if storage cleanup fails. */ }
-      toast('تم تسجيل التحصيل بانتظار اعتماد المدير.');
-      setPaymentRetryLocked(false);
-      setShowPaymentForm(false);
-      setPaymentForm({});
-      await fetchData();
+      if (isCurrent()) {
+        toast('تم تسجيل التحصيل بانتظار اعتماد المدير.');
+        setPaymentRetryLocked(false);
+        setShowPaymentForm(false);
+        setPaymentForm({});
+        await fetchData();
+      }
     }catch(e){
       if (isDefinitivePaymentRejection(e)) {
         try {
           sessionStorage.removeItem(storageKey);
-          setPaymentRetryLocked(false);
+          if (isCurrent()) setPaymentRetryLocked(false);
         } catch {
           // Retain the lock if the durable operation record cannot be cleared.
         }
       }
-      setFormError(e instanceof Error?e.message:'تعذر تسجيل التحصيل. ستبقى هوية العملية محفوظة لإعادة المحاولة الآمنة.');
-    }finally{setSaving(false);}
+      if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر تسجيل التحصيل. ستبقى هوية العملية محفوظة لإعادة المحاولة الآمنة.');
+    }finally{if (isCurrent()) setSaving(false);}
   };
 
   const reviewPayment=async(paymentId:string,decision:'approved'|'rejected')=>{
-    const reason=decision==='rejected'?window.prompt('سبب الإرجاع مطلوب:')?.trim():null;
-    if(decision==='rejected'&&!reason)return;
-    if(decision==='approved'&&!window.confirm('تأكيد اعتماد التحصيل؟'))return;
+    const projectId = currentProject?.id;
+    const isCurrent = beginWrite('reviewPayment', projectId);
+    const targetPaymentId = paymentId;
+    const targetDecision = decision;
+    const reason=targetDecision==='rejected'?window.prompt('سبب الإرجاع مطلوب:')?.trim():null;
+    if(targetDecision==='rejected'&&!reason)return;
+    if(targetDecision==='approved'&&!window.confirm('تأكيد اعتماد التحصيل؟'))return;
     setSaving(true);setError(null);
     try{
-      const {error:e}=await supabase.rpc('mizan_review_payment',{p_payment_id:paymentId,p_decision:decision,p_reason:reason||null});
+      const {error:e}=await supabase.rpc('mizan_review_payment',{p_payment_id:targetPaymentId,p_decision:targetDecision,p_reason:reason||null});
       if(e)throw e;
-      await fetchData();
-    }catch(e){setError(e instanceof Error?e.message:'تعذر مراجعة التحصيل');}
-    finally{setSaving(false);}
+      if (isCurrent()) await fetchData();
+    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر مراجعة التحصيل');}
+    finally{if (isCurrent()) setSaving(false);}
   };
 
   const saveTariff=async()=>{
     if(!currentProject||!tariffForm.name_ar.trim()){setFormError('اسم التعرفة مطلوب');return;}
-    const baseLiters=Number(tariffForm.base_liters_per_person_per_day);
-    const basePrice=Number(tariffForm.base_price_per_m3);
-    const normalized=tariffForm.tiers.map(t=>({
+    const projectId = currentProject.id;
+    const tariffInput = { ...tariffForm, tiers: tariffForm.tiers.map(t => ({ ...t })) };
+    const isCurrent = beginWrite('saveTariff', projectId);
+    const baseLiters=Number(tariffInput.base_liters_per_person_per_day);
+    const basePrice=Number(tariffInput.base_price_per_m3);
+    const normalized=tariffInput.tiers.map(t=>({
       from_m3:Number(t.from_m3),
       to_m3:t.to_m3?Number(t.to_m3):null,
       price_per_m3:Number(t.price_per_m3)
@@ -282,7 +349,7 @@ export function BillingPage() {
 
     if(!Number.isFinite(baseLiters)||baseLiters<0){setFormError('قيمة الأساس للفرد غير صالحة');return;}
     if(!Number.isFinite(basePrice)||basePrice<0){setFormError('سعر المتر الأساسي غير صالح');return;}
-    if(!Number.isInteger(Number(tariffForm.reference_period_days))||Number(tariffForm.reference_period_days)<=0){setFormError('الفترة المرجعية غير صالحة');return;}
+    if(!Number.isInteger(Number(tariffInput.reference_period_days))||Number(tariffInput.reference_period_days)<=0){setFormError('الفترة المرجعية غير صالحة');return;}
     if(!normalized.length){setFormError('أضف شريحة تعرفة واحدة على الأقل');return;}
     for(let i=0;i<normalized.length;i++){
       const tier=normalized[i];
@@ -302,21 +369,23 @@ export function BillingPage() {
     setSaving(true);setFormError(null);
     try{
       const {error:e}=await supabase.rpc('mizan_create_tariff_with_tiers',{
-        p_project_id:currentProject.id,
-        p_name_ar:tariffForm.name_ar.trim(),
-        p_customer_type:tariffForm.customer_type,
-        p_fixed_fee:Number(tariffForm.fixed_fee)||0,
+        p_project_id:projectId,
+        p_name_ar:tariffInput.name_ar.trim(),
+        p_customer_type:tariffInput.customer_type,
+        p_fixed_fee:Number(tariffInput.fixed_fee)||0,
         p_base_liters_per_person_per_day:baseLiters,
         p_base_price_per_m3:basePrice,
-        p_reference_period_days:Number(tariffForm.reference_period_days)||30,
+        p_reference_period_days:Number(tariffInput.reference_period_days)||30,
         p_tiers:normalized
       });
       if(e)throw e;
-      setShowTariffForm(false);
-      setTariffForm({name_ar:'',customer_type:'residential',fixed_fee:'0',base_liters_per_person_per_day:'50',base_price_per_m3:'0',reference_period_days:'30',tiers:[{from_m3:'0',to_m3:'',price_per_m3:''}]});
-      await fetchData();
-    }catch(e){setFormError(e instanceof Error?e.message:'تعذر حفظ التعرفة');}
-    finally{setSaving(false);}
+      if (isCurrent()) {
+        setShowTariffForm(false);
+        setTariffForm({name_ar:'',customer_type:'residential',fixed_fee:'0',base_liters_per_person_per_day:'50',base_price_per_m3:'0',reference_period_days:'30',tiers:[{from_m3:'0',to_m3:'',price_per_m3:''}]});
+        await fetchData();
+      }
+    }catch(e){if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر حفظ التعرفة');}
+    finally{if (isCurrent()) setSaving(false);}
   };
 
   const printInvoice=async(invoice:Invoice)=>{

@@ -31,15 +31,39 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     rejectAsConflict: options.rejectAsConflict ?? false,
   };
 
+  const corsHeaders = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+    "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+  };
   await page.route('https://test.supabase.co/**', async (route) => {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+
+
+    if (pathname === "/auth/v1/user") {
+      const authorization = request.headers()["authorization"] || "";
+      const token = authorization.replace(/^Bearer\s+/i, "");
+      const payloadPart = token.split(".")[1] || "";
+      const normalized = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+      const payload = JSON.parse(Buffer.from(normalized, "base64").toString("utf8")) as { sub?: string };
+      await route.fulfill({ headers: corsHeaders,
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: payload.sub, aud: "authenticated", role: "authenticated", email: String(payload.sub) + "@mrx.invalid" }),
+      });
+      return;
+    }
 
     if (pathname.startsWith('/storage/v1/object/meter-readings/')) {
       const objectPath = pathname.slice('/storage/v1/object/meter-readings/'.length);
       backend.uploadCalls.push(objectPath);
       if (backend.misleadingUploadError) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 500,
           contentType: 'application/json',
           body: JSON.stringify({ statusCode: '500', error: 'InternalError', message: 'Storage service already exists in transient backend state' }),
@@ -47,7 +71,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
       if (backend.uploadedObjects.has(objectPath)) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }),
@@ -60,7 +84,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         await route.abort('failed');
         return;
       }
-      await route.fulfill({
+      await route.fulfill({ headers: corsHeaders,
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ Key: objectPath }),
@@ -74,18 +98,18 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       backend.rpcCalls.push(captureId);
       backend.rpcMethods.push(String(body.p_reading_method));
       if (body.p_reading_method === 'manual_exception' && (!body.p_notes?.trim() || body.p_ai_confidence != null)) {
-        await route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'EXCEPTION_REASON_REQUIRED' }) });
+        await route.fulfill({ headers: corsHeaders, status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'EXCEPTION_REASON_REQUIRED' }) });
         return;
       }
 
       let row = backend.serverRows.get(captureId);
       if (row) {
         // The authorized idempotency lookup must precede mutable meter-status checks.
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+        await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(row) });
         return;
       }
       if (!backend.meterActive) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ code: 'P0001', message: 'METER_NOT_ACTIVE', details: null, hint: null }),
@@ -93,7 +117,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
       if (backend.rejectAsConflict) {
-        await route.fulfill({
+        await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
           body: JSON.stringify({ code: 'P0001', message: 'READING_DECREASE_REQUIRES_EXCEPTION', details: null, hint: null }),
@@ -110,11 +134,11 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
 
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+      await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(row) });
       return;
     }
 
-    await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Unmocked test endpoint' }) });
+    await route.fulfill({ headers: corsHeaders, status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Unmocked test endpoint' }) });
   });
 
   return backend;
@@ -124,6 +148,10 @@ async function openHarness(page: Page) {
   await page.goto('/tests/mrx-browser/harness.html');
   await expect(page.locator('#ready')).toHaveText('ready');
   await page.waitForFunction(() => Boolean((window as Window & { mrxTest?: unknown }).mrxTest));
+  await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: { setTestUser: (id: string) => Promise<void> } }).mrxTest;
+    await api.setTestUser('browser-test-user');
+  });
 }
 
 async function getDatabaseCounts(page: Page) {
@@ -359,9 +387,123 @@ test('online reconnection automatically retries the durable capture with the sam
 });
 
 test('real browser IndexedDB abort rolls back queue and photo as one transaction', async ({ page }) => {
+  await installBackend(page);
   await openHarness(page);
   const result = await page.evaluate(() => (window as Window & { mrxTest: { queueWithInjectedTransactionAbort: () => Promise<{ rejected: boolean; message: string }> } }).mrxTest.queueWithInjectedTransactionAbort());
   expect(result.rejected).toBe(true);
   const counts = await getDatabaseCounts(page);
   expect(counts).toEqual({ queue: 0, blobs: 0 });
+});
+
+
+test('MRX IndexedDB upgrade preserves legacy captures unassigned and isolates new captures by authenticated user', async ({ page }) => {
+  await installBackend(page);
+  await openHarness(page);
+  const result = await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: {
+      setTestUser: (id: string) => Promise<void>;
+      seedLegacyUnownedCapture: () => Promise<void>;
+      queueOwnedMRXCapture: (id: string) => Promise<void>;
+      listOwnedMRX: () => Promise<Array<{ client_capture_id: string; owner_user_id?: string }>>;
+      readAllMRXCaptures: () => Promise<Array<{ client_capture_id: string; owner_user_id?: string }>>;
+      syncMRXOne: (capture: { client_capture_id: string; owner_user_id?: string; meter_id: string; project_id: string; reading_value: number; reading_date: string; reading_method: string }) => Promise<unknown>;
+    } }).mrxTest;
+
+    await api.seedLegacyUnownedCapture();
+    await api.setTestUser('user-a');
+    await api.queueOwnedMRXCapture('capture-user-a');
+    const userAItems = await api.listOwnedMRX();
+    const userACapture = userAItems.find((item) => item.client_capture_id === 'capture-user-a');
+    if (!userACapture) throw new Error('USER_A_CAPTURE_NOT_VISIBLE_TO_OWNER');
+
+    await api.setTestUser('user-b');
+    await api.queueOwnedMRXCapture('capture-user-b');
+    const userBItems = await api.listOwnedMRX();
+    const userBForeignVisible = userBItems.some((item) => item.client_capture_id === 'capture-user-a');
+    let foreignSyncError = '';
+    try {
+      await api.syncMRXOne({ ...userACapture, owner_user_id: 'user-b' } as never);
+    } catch (error) {
+      foreignSyncError = error instanceof Error ? error.message : String(error);
+    }
+
+    const allRows = await api.readAllMRXCaptures();
+    return {
+      userAIds: userAItems.map((item) => item.client_capture_id),
+      userBIds: userBItems.map((item) => item.client_capture_id),
+      userBForeignVisible,
+      foreignSyncError,
+      allRows: allRows.map((item) => ({ id: item.client_capture_id, owner: item.owner_user_id ?? null })).sort((a, b) => a.id.localeCompare(b.id)),
+    };
+  });
+
+  expect(result.userAIds).toEqual(['capture-user-a']);
+  expect(result.userBIds).toEqual(['capture-user-b']);
+  expect(result.userBForeignVisible).toBe(false);
+  expect(result.foreignSyncError).toBe('MRX_CAPTURE_OWNER_MISMATCH');
+  expect(result.allRows).toEqual([
+    { id: 'capture-user-a', owner: 'user-a' },
+    { id: 'capture-user-b', owner: 'user-b' },
+    { id: 'legacy-unowned-capture', owner: null },
+  ]);
+});
+
+
+test("PendingReading queue isolates users and preserves legacy rows without assigning an owner", async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const result = await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: {
+      setTestUser: (id: string) => Promise<void>;
+      seedLegacyUnownedReading: () => Promise<void>;
+      queueCapture: () => Promise<string>;
+      queueCaptureForExpectedOwner: (expectedOwnerUserId: string) => Promise<{ rejected: boolean; message: string }>;
+      list: () => Promise<Array<{ clientId: string; ownerUserId?: string; status: string }>>;
+      readAllPendingReadings: () => Promise<Array<{ clientId: string; ownerUserId?: string; status: string }>>;
+      sync: (force: boolean) => Promise<{ synced: number; failed: number }>;
+    } }).mrxTest;
+
+    await api.seedLegacyUnownedReading();
+    await api.setTestUser("user-a");
+    const userAId = await api.queueCapture();
+    const userAItems = await api.list();
+
+    await api.setTestUser("user-b");
+    const staleOwnerAttempt = await api.queueCaptureForExpectedOwner("user-a");
+    const userBId = await api.queueCapture();
+    const userBItems = await api.list();
+    const userBSync = await api.sync(true);
+    const userBAfterSync = await api.list();
+    const allRows = await api.readAllPendingReadings();
+
+    return {
+      userAId,
+      userBId,
+      staleOwnerAttempt,
+      userAIds: userAItems.map((item) => item.clientId),
+      userBIds: userBItems.map((item) => item.clientId),
+      userBAfterSync: userBAfterSync.map((item) => ({ id: item.clientId, status: item.status })),
+      userBSync,
+      allRows: allRows.map((item) => ({ id: item.clientId, owner: item.ownerUserId ?? null, status: item.status })).sort((a, b) => a.id.localeCompare(b.id)),
+    };
+  });
+
+  expect(result.userAIds).toEqual([result.userAId]);
+  expect(result.staleOwnerAttempt).toEqual({ rejected: true, message: "MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH" });
+  expect(result.userBIds).toEqual([result.userBId]);
+  expect(result.userBSync).toEqual({ synced: 1, failed: 0 });
+  expect(result.userBAfterSync).toEqual([{ id: result.userBId, status: "synced" }]);
+  expect(backend.rpcCalls).toEqual([result.userBId]);
+  expect(result.allRows).toEqual([
+    { id: "legacy-unowned-reading", owner: null, status: "pending" },
+    { id: result.userAId, owner: "user-a", status: "pending" },
+    { id: result.userBId, owner: "user-b", status: "synced" },
+  ].sort((a, b) => a.id.localeCompare(b.id)));
+
+  await page.evaluate(async () => {
+    const api = (window as Window & { mrxTest: { setTestUser: (id: string) => Promise<void>; sync: (force: boolean) => Promise<unknown> } }).mrxTest;
+    await api.setTestUser("user-a");
+    await api.sync(true);
+  });
+  expect(backend.rpcCalls).toEqual([result.userBId, result.userAId]);
 });

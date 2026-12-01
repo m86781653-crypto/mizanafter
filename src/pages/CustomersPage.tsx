@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
@@ -25,25 +25,58 @@ export function CustomersPage() {
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
-    if (!currentProject) return;
-    setLoading(true); setError(null);
-    const pid = currentProject.id;
-    try {
-      const [c, m] = await Promise.all([
-        supabase.from('customers').select('*').eq('project_id', pid).order('customer_number'),
-        supabase.from('meters').select('*, customers!fk_meters_project_customer(name_ar, customer_number)').eq('project_id', pid).order('meter_number'),
-      ]);
-      if (c.error) throw c.error;
-      if (m.error) throw m.error;
-      setCustomers((c.data || []) as Customer[]);
-      setMeters((m.data || []) as MeterRow[]);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات المشتركين والعدادات');
-    } finally { setLoading(false); }
-  }, [currentProject]);
+  const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
+  const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
+    loadGeneration.current += 1;
+    setCustomers([]);
+    setMeters([]);
+    setShowForm(false);
+    setMode('customer-meter');
+    setForm({});
+    setFormError(null);
+    setLoading(Boolean(projectId));
+    setError(null);
+  }, [currentProject?.id]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  const fetchData = useCallback(async () => {
+    const pid=currentProject?.id;
+    if(!mountedRef.current||activeProjectId.current!==pid)return;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
+    if(!pid){setCustomers([]);setMeters([]);setLoading(false);setError(null);return;}
+    setLoading(true);setError(null);
+    try {
+      const [c,m]=await Promise.all([
+        supabase.from('customers').select('*').eq('project_id',pid).order('customer_number'),
+        supabase.from('meters').select('*, customers!fk_meters_project_customer(name_ar, customer_number)').eq('project_id',pid).order('meter_number'),
+      ]);
+      if(!isCurrent())return;
+      if(c.error)throw c.error;
+      if(m.error)throw m.error;
+      setCustomers((c.data||[]) as Customer[]);
+      setMeters((m.data||[]) as MeterRow[]);
+    } catch(err) {
+      if(isCurrent())setError(err instanceof Error?err.message:'تعذر تحميل بيانات المشتركين والعدادات');
+    } finally { if(isCurrent())setLoading(false); }
+  },[currentProject?.id]);
+
+  useEffect(()=>{
+    mountedRef.current=true;
+    void fetchData();
+    return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
+  },[fetchData]);
 
   const rows = useMemo(() => customers.map(c => ({
     customer: c,
@@ -68,51 +101,58 @@ export function CustomersPage() {
 
   const handleSave = async () => {
     if (!currentProject) return;
+    const projectId = currentProject.id;
+    const formSnapshot = { ...form };
+    const modeSnapshot = mode;
+    const isCurrent = beginWrite('handleSave', projectId);
     setSaving(true); setFormError(null);
     try {
-      if (mode === 'customer-meter') {
-        if (!form.name_ar?.trim()) throw new Error('اسم المشترك مطلوب');
-        if ((form.meter_status || 'active') === 'active' && !form.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
+      if (modeSnapshot === 'customer-meter') {
+        if (!formSnapshot.name_ar?.trim()) throw new Error('اسم المشترك مطلوب');
+        if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
         const { error: rpcError } = await supabase.rpc('mizan_create_customer_with_meter', {
-          p_project_id: currentProject.id,
-          p_customer_name: form.name_ar,
-          p_phone: form.phone || null,
-          p_address: form.address || null,
-          p_customer_type: form.customer_type || 'residential',
-          p_customer_status: form.customer_status || 'active',
-          p_household_members: Number(form.household_members || 0),
-          p_notes: form.notes || null,
-          p_meter_serial_number: form.meter_serial_number || null,
-          p_meter_type: form.meter_type || 'mechanical',
-          p_meter_size_mm: form.meter_size_mm ? Number(form.meter_size_mm) : null,
-          p_meter_status: form.meter_status || 'active',
+          p_project_id: projectId,
+          p_customer_name: formSnapshot.name_ar,
+          p_phone: formSnapshot.phone || null,
+          p_address: formSnapshot.address || null,
+          p_customer_type: formSnapshot.customer_type || 'residential',
+          p_customer_status: formSnapshot.customer_status || 'active',
+          p_household_members: Number(formSnapshot.household_members || 0),
+          p_notes: formSnapshot.notes || null,
+          p_meter_serial_number: formSnapshot.meter_serial_number || null,
+          p_meter_type: formSnapshot.meter_type || 'mechanical',
+          p_meter_size_mm: formSnapshot.meter_size_mm ? Number(formSnapshot.meter_size_mm) : null,
+          p_meter_status: formSnapshot.meter_status || 'active',
         });
         if (rpcError) throw rpcError;
       } else {
-        if (!form.customer_id) throw new Error('اختر المشترك أولاً');
-        if ((form.meter_status || 'active') === 'active' && !form.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
+        if (!formSnapshot.customer_id) throw new Error('اختر المشترك أولاً');
+        if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
         const { error: rpcError } = await supabase.rpc('mizan_add_meter_to_customer', {
-          p_project_id: currentProject.id,
-          p_customer_id: form.customer_id,
-          p_meter_serial_number: form.meter_serial_number || null,
-          p_meter_type: form.meter_type || 'mechanical',
-          p_meter_size_mm: form.meter_size_mm ? Number(form.meter_size_mm) : null,
-          p_meter_status: form.meter_status || 'active',
+          p_project_id: projectId,
+          p_customer_id: formSnapshot.customer_id,
+          p_meter_serial_number: formSnapshot.meter_serial_number || null,
+          p_meter_type: formSnapshot.meter_type || 'mechanical',
+          p_meter_size_mm: formSnapshot.meter_size_mm ? Number(formSnapshot.meter_size_mm) : null,
+          p_meter_status: formSnapshot.meter_status || 'active',
         });
         if (rpcError) throw rpcError;
       }
-      closeForm();
-      await fetchData();
+      if (isCurrent()) { closeForm(); await fetchData(); }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'فشل حفظ البيانات');
-    } finally { setSaving(false); }
+      if (isCurrent()) setFormError(err instanceof Error ? err.message : 'فشل حفظ البيانات');
+    } finally { if (isCurrent()) setSaving(false); }
   };
 
   const handleToggleStatus = async (id: string, current: string) => {
-    const next = current === 'active' ? 'suspended' : 'active';
-    const { error: updError } = await supabase.from('customers').update({ status: next }).eq('id', id);
-    if (updError) setError('فشل تحديث الحالة: ' + updError.message);
-    else await fetchData();
+    const projectId = currentProject?.id;
+    const customerId = id;
+    const currentStatus = current;
+    const isCurrent = beginWrite(`handleToggleStatus:${customerId}`, projectId);
+    const next = currentStatus === 'active' ? 'suspended' : 'active';
+    const { error: updError } = await supabase.from('customers').update({ status: next }).eq('id', customerId).eq('project_id', projectId);
+    if (updError) { if (isCurrent()) setError('فشل تحديث الحالة: ' + updError.message); }
+    else if (isCurrent()) await fetchData();
   };
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;

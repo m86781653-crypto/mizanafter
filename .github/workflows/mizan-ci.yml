@@ -2,26 +2,27 @@ name: MIZAN CI
 
 on:
   push:
-    branches: ["main", "integrate/**"]
+    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126"]
   pull_request:
     branches: ["main"]
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install lockfile-pinned dependencies
+        run: npm ci --no-audit --no-fund
       - name: Set up Bun for existing lifecycle tests
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: npm
-      - run: npm install --no-audit --no-fund
+        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
@@ -45,14 +46,24 @@ jobs:
             throw new Error('Photo cleanup must not occur before durable local sync acknowledgement');
           }
           const ack = sync.indexOf('status: "synced"', syncLoopStart);
-          const cleanup = sync.indexOf('if (item.hasPhoto) await idbDelete(STORE_BLOBS, item.clientId)', syncLoopStart);
+          const cleanup = sync.indexOf('if (item.hasPhoto) await idbDeleteQueuePhotoIfOwned(item.clientId, ownerUserId)', syncLoopStart);
           if (ack < 0 || cleanup < 0 || cleanup < ack) {
             throw new Error('Offline photo must be deleted only after the queue item is durably marked synced');
           }
-          if (!db.includes('idbPutQueueWithPhoto') || !db.includes('t.objectStore(STORE_BLOBS).put(photo,queueValue.clientId)')) {
-            throw new Error('Offline queue/photo persistence transaction contract is missing');
+          if (!db.includes('idbAddQueueWithPhoto') || !db.includes('transaction.objectStore(STORE_BLOBS).put(photo,value.clientId)') || !db.includes('idbGetAllOwnedQueue') || !db.includes('idbPutQueueIfOwned')) {
+            throw new Error('Offline queue ownership and atomic queue/photo persistence contracts are missing');
           }
-          console.log('Offline photo acknowledgement ordering: PASS');
+          const readingsPage = fs.readFileSync('src/pages/ReadingsPage.tsx', 'utf8');
+          if (!readingsPage.includes('session?.user.id !== requestedUserId') || !readingsPage.includes('queueRefreshGeneration.current += 1')) {
+            throw new Error('Field queue UI must reject stale asynchronous results after an identity change');
+          }
+          if (!readingsPage.includes('generation !== rosterLoadGeneration.current') || !readingsPage.includes('[currentProject, user?.id]')) {
+            throw new Error('Field roster loads must be scoped to the authenticated user and ignore stale responses');
+          }
+          if (!readingsPage.includes('}, capturedPhoto.file, user.id);')) {
+            throw new Error('Field capture must remain bound to the initiating authenticated user');
+          }
+          console.log('Offline photo acknowledgement and field identity lifecycle: PASS');
           NODE
       - name: Verify Copilot single authority contract
         run: |

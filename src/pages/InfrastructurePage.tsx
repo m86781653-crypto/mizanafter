@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
@@ -24,73 +24,103 @@ export function InfrastructurePage() {
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const fetchData = async () => {
-    if (!currentProject) return;
-    const pid = currentProject.id;
-    setLoading(true);
-    setError(null);
-    try {
-      const [w, p, t] = await Promise.all([
-        supabase.from('wells').select('*').eq('project_id', pid).order('code'),
-        supabase.from('pumps').select('*').eq('project_id', pid).order('code'),
-        supabase.from('tanks').select('*').eq('project_id', pid).order('code'),
-      ]);
-      const wErr = w.error || p.error || t.error;
-      if (wErr) throw wErr;
-      setWells((w.data as Well[]) || []);
-      setPumps((p.data as Pump[]) || []);
-      setTanks((t.data as Tank[]) || []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل البيانات');
-    } finally {
-      setLoading(false);
-    }
+  const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
+  const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
   };
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
+    loadGeneration.current += 1;
+    setWells([]);
+    setPumps([]);
+    setTanks([]);
+    setShowForm(false);
+    setForm({});
+    setFormError(null);
+    setLoading(Boolean(projectId));
+    setError(null);
+  }, [currentProject?.id]);
 
-  useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProject]);
+  const fetchData = useCallback(async () => {
+    const pid=currentProject?.id;
+    if(!mountedRef.current||activeProjectId.current!==pid)return;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
+    if(!pid){setWells([]);setPumps([]);setTanks([]);setLoading(false);setError(null);return;}
+    setLoading(true);setError(null);
+    try {
+      const [w,p,t]=await Promise.all([
+        supabase.from('wells').select('*').eq('project_id',pid).order('code'),
+        supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
+        supabase.from('tanks').select('*').eq('project_id',pid).order('code'),
+      ]);
+      if(!isCurrent())return;
+      const wErr=w.error||p.error||t.error;
+      if(wErr)throw wErr;
+      setWells((w.data as Well[])||[]);
+      setPumps((p.data as Pump[])||[]);
+      setTanks((t.data as Tank[])||[]);
+    } catch(err) {
+      if(isCurrent())setError(err instanceof Error?err.message:'تعذر تحميل البيانات');
+    } finally { if(isCurrent())setLoading(false); }
+  },[currentProject?.id]);
+
+  useEffect(()=>{
+    mountedRef.current=true;
+    void fetchData();
+    return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
+  },[fetchData]);
 
   const openForm = () => { setForm({}); setFormError(null); setShowForm(true); };
 
   const handleSave = async () => {
     if (!currentProject) return;
+    const pid = currentProject.id;
+    const tabSnapshot = tab;
+    const formSnapshot = { ...form };
+    const isCurrent = beginWrite('handleSave', pid);
     setSaving(true);
     setFormError(null);
-    const pid = currentProject.id;
-    const table = tab === 'wells' ? 'wells' : tab === 'pumps' ? 'pumps' : 'tanks';
+    const table = tabSnapshot === 'wells' ? 'wells' : tabSnapshot === 'pumps' ? 'pumps' : 'tanks';
     const payload: Record<string, unknown> = { project_id: pid };
-    const fields = tab === 'wells'
+    const fields = tabSnapshot === 'wells'
       ? ['code', 'name_ar', 'depth_m', 'status', 'water_source', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m']
-      : tab === 'pumps'
+      : tabSnapshot === 'pumps'
       ? ['code', 'well_id', 'manufacturer', 'model', 'serial_number', 'power_kw', 'flow_rate_m3_h', 'head_m', 'status']
       : ['code', 'name_ar', 'capacity_m3', 'current_level_m3', 'material', 'elevation_m', 'status'];
 
     fields.forEach((f) => {
-      if (form[f] !== undefined && form[f] !== '') {
+      if (formSnapshot[f] !== undefined && formSnapshot[f] !== '') {
         const numericFields = ['depth_m', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m', 'power_kw', 'flow_rate_m3_h', 'head_m', 'capacity_m3', 'current_level_m3', 'elevation_m'];
-        if (numericFields.includes(f)) payload[f] = parseFloat(form[f]);
-        else payload[f] = form[f];
+        if (numericFields.includes(f)) payload[f] = parseFloat(formSnapshot[f]);
+        else payload[f] = formSnapshot[f];
       }
     });
 
-    if (tab === 'wells') payload.pump_installed = form.pump_installed === 'true';
+    if (tabSnapshot === 'wells') payload.pump_installed = formSnapshot.pump_installed === 'true';
     if (!payload.code) { setSaving(false); setFormError('الرمز مطلوب'); return; }
 
     try {
       const { data, error: insertError } = await supabase.from(table).insert(payload).select().single();
       if (insertError) throw insertError;
-      if (data) {
+      if (data && isCurrent()) {
         setShowForm(false);
-        if (tab === 'wells') setWells([...wells, data as Well]);
-        if (tab === 'pumps') setPumps([...pumps, data as Pump]);
-        if (tab === 'tanks') setTanks([...tanks, data as Tank]);
+        if (tabSnapshot === 'wells') setWells((rows) => [...rows, data as Well]);
+        if (tabSnapshot === 'pumps') setPumps((rows) => [...rows, data as Pump]);
+        if (tabSnapshot === 'tanks') setTanks((rows) => [...rows, data as Tank]);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'تعذر حفظ البيانات');
+      if (isCurrent()) setFormError(err instanceof Error ? err.message : 'تعذر حفظ البيانات');
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 

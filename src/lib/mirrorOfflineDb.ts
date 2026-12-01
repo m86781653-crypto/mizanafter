@@ -15,8 +15,9 @@ function openDb(): Promise<IDBDatabase> {
   if (!dbPromise) dbPromise = new Promise((resolve,reject)=>{
     const req=indexedDB.open(DB_NAME,DB_VERSION);
     req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(STORE_QUEUE))db.createObjectStore(STORE_QUEUE,{keyPath:"clientId"});if(!db.objectStoreNames.contains(STORE_BLOBS))db.createObjectStore(STORE_BLOBS);if(!db.objectStoreNames.contains(STORE_CACHE))db.createObjectStore(STORE_CACHE);};
-    req.onsuccess=()=>resolve(req.result);
-    req.onerror=()=>reject(req.error??new Error("تعذّر فتح قاعدة البيانات المحلية"));
+    req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();dbPromise=null;};resolve(db);};
+    req.onblocked=()=>{dbPromise=null;reject(new Error("MIZAN_OFFLINE_DB_UPGRADE_BLOCKED"));};
+    req.onerror=()=>{dbPromise=null;reject(req.error??new Error("تعذّر فتح قاعدة البيانات المحلية"));};
   });
   return dbPromise;
 }
@@ -44,18 +45,79 @@ export async function idbGetAll<T>(store:string):Promise<T[]>{return (await tx<T
 export async function idbPut(store:string,value:unknown,key?:IDBValidKey):Promise<void>{await tx(store,"readwrite",s=>key===undefined?s.put(value as never):s.put(value as never,key));}
 export async function idbDelete(store:string,key:IDBValidKey):Promise<void>{try{await tx(store,"readwrite",s=>s.delete(key));}catch{ /* حذف التنظيف best-effort */ }}
 
-/**
- * يحفظ القراءة والصورة الأصلية في معاملة واحدة حتى لا يبقى طابور بلا صورة
- * أو صورة بلا قراءة إذا انقطعت الكتابة في منتصف العملية.
- */
-export async function idbPutQueueWithPhoto<T extends {clientId:string}>(queueValue:T,photo:Blob):Promise<void>{
+/** Return only rows explicitly owned by this authenticated user. Legacy and foreign rows remain stored but are not returned. */
+export async function idbGetAllOwnedQueue<T extends {ownerUserId?:string}>(ownerUserId:string):Promise<T[]>{
+  const rows=await idbGetAll<T>(STORE_QUEUE);
+  return rows.filter(row=>row.ownerUserId===ownerUserId);
+}
+
+/** Add-only queue persistence prevents an existing key (including another user's key) from being overwritten. */
+export async function idbAddQueue<T extends {clientId:string;ownerUserId:string}>(value:T):Promise<void>{
   await openDb().then(db=>new Promise<void>((resolve,reject)=>{
-    const t=db.transaction([STORE_QUEUE,STORE_BLOBS],"readwrite");
-    t.objectStore(STORE_QUEUE).put(queueValue as never);
-    t.objectStore(STORE_BLOBS).put(photo,queueValue.clientId);
-    t.oncomplete=()=>resolve();
-    t.onerror=()=>reject(t.error??new Error("فشلت معاملة حفظ القراءة والصورة"));
-    t.onabort=()=>reject(t.error??new Error("أُلغيت معاملة حفظ القراءة والصورة"));
+    const transaction=db.transaction(STORE_QUEUE,"readwrite");
+    transaction.objectStore(STORE_QUEUE).add(value as never);
+    transaction.oncomplete=()=>resolve();
+    transaction.onerror=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_ADD_FAILED"));
+    transaction.onabort=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_ADD_ABORTED"));
+  }));
+}
+
+/** Queue row and photo are committed atomically; add() never replaces an existing capture. */
+export async function idbAddQueueWithPhoto<T extends {clientId:string;ownerUserId:string}>(value:T,photo:Blob):Promise<void>{
+  await openDb().then(db=>new Promise<void>((resolve,reject)=>{
+    const transaction=db.transaction([STORE_QUEUE,STORE_BLOBS],"readwrite");
+    transaction.objectStore(STORE_QUEUE).add(value as never);
+    transaction.objectStore(STORE_BLOBS).put(photo,value.clientId);
+    transaction.oncomplete=()=>resolve();
+    transaction.onerror=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_PHOTO_ADD_FAILED"));
+    transaction.onabort=()=>reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_PHOTO_ADD_ABORTED"));
+  }));
+}
+
+/** Update only an existing row whose immutable owner binding matches. */
+export async function idbPutQueueIfOwned<T extends {clientId:string;ownerUserId?:string}>(value:T,ownerUserId:string):Promise<void>{
+  await openDb().then(db=>new Promise<void>((resolve,reject)=>{
+    const transaction=db.transaction(STORE_QUEUE,"readwrite");
+    const store=transaction.objectStore(STORE_QUEUE);
+    const request=store.get(value.clientId);
+    let rejected=false;
+    request.onsuccess=()=>{
+      const existing=request.result as {ownerUserId?:string}|undefined;
+      if(!existing||existing.ownerUserId!==ownerUserId||value.ownerUserId!==ownerUserId){
+        rejected=true;
+        try{transaction.abort();}catch{/* transaction already inactive */}
+        reject(new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH"));
+        return;
+      }
+      store.put(value as never);
+    };
+    request.onerror=()=>reject(request.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
+    transaction.oncomplete=()=>{if(!rejected)resolve();};
+    transaction.onerror=()=>{if(!rejected)reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_UPDATE_FAILED"));};
+    transaction.onabort=()=>{if(!rejected)reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_UPDATE_ABORTED"));};
+  }));
+}
+
+/** Delete evidence only while the corresponding queue record still belongs to the same user. */
+export async function idbDeleteQueuePhotoIfOwned(clientId:string,ownerUserId:string):Promise<void>{
+  await openDb().then(db=>new Promise<void>((resolve,reject)=>{
+    const transaction=db.transaction([STORE_QUEUE,STORE_BLOBS],"readwrite");
+    const request=transaction.objectStore(STORE_QUEUE).get(clientId);
+    let rejected=false;
+    request.onsuccess=()=>{
+      const existing=request.result as {ownerUserId?:string}|undefined;
+      if(!existing||existing.ownerUserId!==ownerUserId){
+        rejected=true;
+        try{transaction.abort();}catch{/* transaction already inactive */}
+        reject(new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH"));
+        return;
+      }
+      transaction.objectStore(STORE_BLOBS).delete(clientId);
+    };
+    request.onerror=()=>reject(request.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
+    transaction.oncomplete=()=>{if(!rejected)resolve();};
+    transaction.onerror=()=>{if(!rejected)reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_PHOTO_DELETE_FAILED"));};
+    transaction.onabort=()=>{if(!rejected)reject(transaction.error??new Error("MIZAN_OFFLINE_QUEUE_PHOTO_DELETE_ABORTED"));};
   }));
 }
 

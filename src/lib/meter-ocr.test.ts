@@ -7,10 +7,14 @@ describe("meter OCR identity normalization", () => {
     expect(normalizeDigits("۱۲۳۴۵۶۷۸۹۰")).toBe("1234567890");
   });
 
-  test("keeps serial matching exact after safe formatting normalization", () => {
-    expect(normalizeSerial("ab 12-٣٤")).toBe("AB-12-34");
-    expect(normalizeSerial("AB_12—34")).toBe("AB-12-34");
-    expect(normalizeSerial("AB-12-35")).not.toBe(normalizeSerial("AB-12-34"));
+  test("treats separators as formatting, not physical serial identity", () => {
+    expect(normalizeSerial("AB1234")).toBe("AB1234");
+    expect(normalizeSerial("AB-12-34")).toBe("AB1234");
+    expect(normalizeSerial("AB 12 34")).toBe("AB1234");
+    expect(normalizeSerial("AB_12—34")).toBe("AB1234");
+    expect(normalizeSerial("AB-12-35")).toBe("AB1235");
+    expect(normalizeSerial("AB-12-34")).not.toBe(normalizeSerial("AB-12-35"));
+    expect(normalizeSerial("ab 12-٣٤")).toBe("AB1234");
   });
 
   test("does not turn partial serials into a match", () => {

@@ -2,6 +2,8 @@ import { supabase } from '@/lib/supabase';
 
 export interface MRXCapture {
   client_capture_id: string;
+  /** Local-only owner binding. Absent on legacy records and never inferred. */
+  owner_user_id?: string;
   meter_id: string;
   project_id: string;
   reading_value: number;
@@ -135,31 +137,135 @@ export interface MRXSyncResult {
 
 const DB_NAME = 'mizan-mrx';
 const STORE = 'captures';
+const OWNER_STATUS_INDEX = 'owner_user_id_status';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(STORE)) {
-        const store = db.createObjectStore(STORE, { keyPath: 'client_capture_id' });
+      const transaction = request.transaction;
+      if (!transaction) {
+        reject(new Error('MRX_DATABASE_UPGRADE_TRANSACTION_MISSING'));
+        return;
+      }
+      const store = db.objectStoreNames.contains(STORE)
+        ? transaction.objectStore(STORE)
+        : db.createObjectStore(STORE, { keyPath: 'client_capture_id' });
+      if (!store.indexNames.contains('status')) {
         store.createIndex('status', 'status', { unique: false });
       }
+      // Creating this index does not mutate existing rows. Legacy rows without
+      // owner_user_id are deliberately excluded rather than assigned to a user.
+      if (!store.indexNames.contains(OWNER_STATUS_INDEX)) {
+        store.createIndex(OWNER_STATUS_INDEX, ['owner_user_id', 'status'], { unique: false });
+      }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('MRX_DATABASE_UPGRADE_BLOCKED_BY_OPEN_TAB'));
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error ?? new Error('MRX_DATABASE_OPEN_FAILED'));
   });
 }
 
-async function deleteCapture(clientCaptureId: string): Promise<void> {
+async function currentAuthenticatedUserId(): Promise<string> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  const userId = data.session?.user?.id;
+  if (!userId) throw new Error('MRX_AUTHENTICATED_USER_REQUIRED');
+  return userId;
+}
+
+async function assertCaptureOwner(capture: MRXCapture): Promise<string> {
+  const userId = await currentAuthenticatedUserId();
+  if (!capture.owner_user_id || capture.owner_user_id !== userId) {
+    throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
+  }
+  return userId;
+}
+
+async function assertServerCaptureOwner(capture: MRXCapture): Promise<void> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (!data.user?.id || data.user.id !== capture.owner_user_id) {
+    throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
+  }
+}
+
+async function assertStoredCaptureOwner(capture: MRXCapture): Promise<void> {
+  await assertCaptureOwner(capture);
   const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(clientCaptureId);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  try {
+    const stored = await new Promise<MRXCapture | undefined>((resolve, reject) => {
+      const request = db.transaction(STORE, 'readonly')
+        .objectStore(STORE).get(capture.client_capture_id);
+      request.onsuccess = () => resolve(request.result as MRXCapture | undefined);
+      request.onerror = () => reject(request.error ?? new Error('MRX_CAPTURE_QUEUE_READ_FAILED'));
+    });
+    if (!stored || stored.owner_user_id !== capture.owner_user_id) {
+      throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
+    }
+  } finally {
+    db.close();
+  }
+}
+
+async function persistOwnedCapture(capture: MRXCapture): Promise<void> {
+  const ownerUserId = await assertCaptureOwner(capture);
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const request = store.get(capture.client_capture_id);
+      request.onsuccess = () => {
+        const stored = request.result as MRXCapture | undefined;
+        if (!stored || stored.owner_user_id !== ownerUserId) {
+          tx.abort();
+          reject(new Error('MRX_CAPTURE_OWNER_MISMATCH'));
+          return;
+        }
+        store.put(capture);
+      };
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('MRX_CAPTURE_PERSIST_FAILED'));
+      tx.onabort = () => reject(tx.error ?? new Error('MRX_CAPTURE_PERSIST_ABORTED'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function deleteCapture(clientCaptureId: string, ownerUserId: string): Promise<void> {
+  const currentUserId = await currentAuthenticatedUserId();
+  if (currentUserId !== ownerUserId) throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const request = store.get(clientCaptureId);
+      request.onsuccess = () => {
+        const existing = request.result as MRXCapture | undefined;
+        if (!existing || existing.owner_user_id !== ownerUserId) {
+          tx.abort();
+          reject(new Error('MRX_CAPTURE_OWNER_MISMATCH'));
+          return;
+        }
+        store.delete(clientCaptureId);
+      };
+      request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('MRX_CAPTURE_DELETE_FAILED'));
+      tx.onabort = () => reject(tx.error ?? new Error('MRX_CAPTURE_DELETE_ABORTED'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export function isMRXConflictError(message: string): boolean {
@@ -173,62 +279,64 @@ export function isPermanentMRXError(message: string): boolean {
 }
 
 async function markCaptureRetry(capture: MRXCapture, errorMessage: string): Promise<void> {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put({
-      ...capture,
-      status: isMRXConflictError(errorMessage) ? 'conflict' : (isPermanentMRXError(errorMessage) ? 'failed' : 'pending'),
-      conflict_reason: isMRXConflictError(errorMessage) ? 'STALE_READING' : null,
-      last_error: errorMessage,
-      retry_at: new Date(Date.now() + 30_000).toISOString(),
-      retry_count: Number((capture as MRXCapture & { retry_count?: number }).retry_count ?? 0) + 1,
-    });
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
+  await persistOwnedCapture({
+    ...capture,
+    status: isMRXConflictError(errorMessage) ? 'conflict' : (isPermanentMRXError(errorMessage) ? 'failed' : 'pending'),
+    conflict_reason: isMRXConflictError(errorMessage) ? 'STALE_READING' : null,
+    last_error: errorMessage,
+    retry_at: new Date(Date.now() + 30_000).toISOString(),
+    retry_count: Number(capture.retry_count ?? 0) + 1,
   });
-  db.close();
 }
 
-export async function queueMRXCapture(capture: MRXCapture): Promise<void> {
+export async function queueMRXCapture(capture: Omit<MRXCapture, 'owner_user_id'>): Promise<void> {
+  const ownerUserId = await currentAuthenticatedUserId();
   const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put({
-      ...capture,
-      status: 'pending',
-      queued_at: new Date().toISOString(),
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).add({
+        ...capture,
+        owner_user_id: ownerUserId,
+        status: 'pending',
+        queued_at: new Date().toISOString(),
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('MRX_CAPTURE_QUEUE_FAILED'));
+      tx.onabort = () => reject(tx.error ?? new Error('MRX_CAPTURE_QUEUE_ABORTED'));
     });
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  } finally {
+    db.close();
+  }
+}
+
+async function listOwnedByStatus(status: 'pending' | 'conflict' | 'failed'): Promise<MRXCapture[]> {
+  const ownerUserId = await currentAuthenticatedUserId();
+  const db = await openDb();
+  try {
+    return await new Promise<MRXCapture[]>((resolve, reject) => {
+      const request = db.transaction(STORE, 'readonly')
+        .objectStore(STORE).index(OWNER_STATUS_INDEX)
+        .getAll(IDBKeyRange.only([ownerUserId, status]));
+      request.onsuccess = () => resolve((request.result || []) as MRXCapture[]);
+      request.onerror = () => reject(request.error ?? new Error('MRX_CAPTURE_QUEUE_READ_FAILED'));
+    });
+  } finally {
+    db.close();
+  }
 }
 
 export async function listPendingMRXCaptures(): Promise<MRXCapture[]> {
-  const db = await openDb();
-  const rows = await new Promise<MRXCapture[]>((resolve, reject) => {
-    const request = db.transaction(STORE, 'readonly')
-      .objectStore(STORE).index('status').getAll('pending');
-    request.onsuccess = () => resolve((request.result || []) as MRXCapture[]);
-    request.onerror = () => reject(request.error);
-  });
-  db.close();
-  return rows;
+  return listOwnedByStatus('pending');
 }
 
 async function replaceQueuedMRXCapture(capture: MRXCapture): Promise<void> {
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(capture);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  await persistOwnedCapture(capture);
 }
 
 export async function syncMRXCapture(capture: MRXCapture): Promise<MRXSyncResult> {
+  await assertStoredCaptureOwner(capture);
+  await assertServerCaptureOwner(capture);
   if (capture.ocr_pending) throw new Error('OCR_PENDING');
   const { data, error } = await supabase.rpc('mrx_capture_meter_reading', {
     p_meter_id: capture.meter_id,
@@ -252,26 +360,18 @@ export async function syncMRXCapture(capture: MRXCapture): Promise<MRXSyncResult
     throw error;
   }
 
-  await deleteCapture(capture.client_capture_id);
+  await deleteCapture(capture.client_capture_id, capture.owner_user_id!);
   return { capture, reading: data };
 }
 
 export async function listConflictMRXCaptures(): Promise<MRXCapture[]> {
-  const db = await openDb();
-  const rows = await new Promise<MRXCapture[]>((resolve, reject) => {
-    const request = db.transaction(STORE, 'readonly')
-      .objectStore(STORE).index('status').getAll('conflict');
-    request.onsuccess = () => resolve((request.result || []) as MRXCapture[]);
-    request.onerror = () => reject(request.error);
-  });
-  db.close();
-  return rows;
+  return listOwnedByStatus('conflict');
 }
 
 export async function retryConflictMRXCapture(clientCaptureId: string): Promise<void> {
   const conflict = (await listConflictMRXCaptures()).find((capture) => capture.client_capture_id === clientCaptureId);
   if (!conflict) throw new Error('CAPTURE_NOT_FOUND');
-  await queueMRXCapture({ ...conflict, status: 'pending', last_error: null, conflict_reason: null, retry_at: null });
+  await persistOwnedCapture({ ...conflict, status: 'pending', last_error: null, conflict_reason: null, retry_at: null });
 }
 
 export async function resolveConflictMRXCapture(
@@ -284,7 +384,7 @@ export async function resolveConflictMRXCapture(
   const conflict = (await listConflictMRXCaptures()).find((capture) => capture.client_capture_id === clientCaptureId);
   if (!conflict) throw new Error('CAPTURE_NOT_FOUND');
 
-  await queueMRXCapture({
+  await persistOwnedCapture({
     ...conflict,
     reading_value: verifiedReading,
     reading_method: 'manual_exception',
@@ -301,21 +401,13 @@ export async function resolveConflictMRXCapture(
 }
 
 export async function listFailedMRXCaptures(): Promise<MRXCapture[]> {
-  const db = await openDb();
-  const rows = await new Promise<MRXCapture[]>((resolve, reject) => {
-    const request = db.transaction(STORE, 'readonly')
-      .objectStore(STORE).index('status').getAll('failed');
-    request.onsuccess = () => resolve((request.result || []) as MRXCapture[]);
-    request.onerror = () => reject(request.error);
-  });
-  db.close();
-  return rows;
+  return listOwnedByStatus('failed');
 }
 
 export async function retryFailedMRXCapture(clientCaptureId: string): Promise<void> {
   const failed = (await listFailedMRXCaptures()).find((capture) => capture.client_capture_id === clientCaptureId);
   if (!failed) throw new Error('CAPTURE_NOT_FOUND');
-  await queueMRXCapture({ ...failed, status: 'pending', last_error: null, retry_at: null });
+  await persistOwnedCapture({ ...failed, status: 'pending', last_error: null, retry_at: null });
 }
 
 export async function syncPendingMRXCaptures(): Promise<{

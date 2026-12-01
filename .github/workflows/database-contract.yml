@@ -21,6 +21,7 @@ on:
     branches:
       - main
       - integration/reference-mirror-sync-complete-v2
+      - delivery/isolated-engineering-fixes-20261126
 
 concurrency:
   group: database-contract-${{ github.workflow }}-${{ github.ref }}
@@ -32,11 +33,20 @@ permissions:
 
 jobs:
   postgres-contract:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Node.js for operational cycle E2E
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install lockfile-pinned application dependencies
+        run: npm ci --no-audit --no-fund
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -48,7 +58,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v2
         with:
-          version: 2.54.1
+          version: 3.4.0
 
       - name: Validate migration ordering
         shell: bash
@@ -84,19 +94,352 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # GHCR can transiently rate-limit image pulls. Retry the isolated local
-          # database startup; never fall back to a remote or production database.
+          # Runtime integration requires the complete local API/Auth/Storage stack,
+          # not only PostgreSQL. CLI status exports API_URL and public auth keys only
+          # for services that are actually running. Never use a remote project.
+          cli_version="$(supabase --version)"
+          if [[ "$cli_version" != *"3.4.0"* ]]; then
+            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.4.0)." >&2
+            exit 1
+          fi
+          # Generate a fresh ES256 key for this isolated CI stack only.
+          # Supabase CLI resolves auth.signing_keys_path relative to supabase/.
+          # The generated private JWK is ignored by Git and never printed.
+          printf '[]\n' > supabase/signing_keys.json
+          supabase gen signing-key --algorithm ES256 --append
+          diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
+          mkdir -p "$diagnostics_dir"
           for attempt in 1 2 3 4; do
-            if supabase db start; then
+            # Keep raw CLI output runner-local and snapshot containers before cleanup.
+            startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
+            if supabase start > "$startup_log" 2>&1; then
               exit 0
             fi
-            supabase stop --no-backup || true
+            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" --attempt "$attempt" \
+              || echo "::warning::Sanitized startup diagnostics could not be completed for attempt $attempt."
+            supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
               sleep "$((attempt * 15))"
             fi
           done
           echo "::error::Local Supabase failed to start after 4 attempts." >&2
           exit 1
+
+      - name: Test sanitized Supabase startup diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/test-diagnose-supabase-startup.py
+
+      - name: Upload sanitized Supabase startup diagnostics
+        if: always() && steps.local_supabase.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-supabase-startup-diagnostic
+          path: ${{ runner.temp }}/mizan-supabase-start-diagnostics/*.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9
+
+      - name: Diagnose service_role function ACL provenance (isolated local database)
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          if [[ -z "${DB_URL:-}" ]]; then
+            echo "Supabase local DB_URL was not provided by supabase status." >&2
+            exit 1
+          fi
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off <<'SQL'
+          SELECT 'DEFAULT_FUNCTION_ACL' AS section,
+                 pg_get_userbyid(d.defaclrole) AS owner_role,
+                 CASE WHEN d.defaclnamespace = 0 THEN '<global>' ELSE n.nspname END AS schema_name,
+                 d.defaclobjtype,
+                 d.defaclacl
+          FROM pg_default_acl d
+          LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
+          WHERE d.defaclobjtype = 'f'
+          ORDER BY owner_role, schema_name;
+
+          SELECT 'ROLE_ATTRIBUTES' AS section, r.rolname, r.rolsuper, r.rolinherit,
+                 r.rolcreaterole, r.rolcreatedb, r.rolcanlogin, r.rolreplication, r.rolbypassrls
+          FROM pg_roles r
+          WHERE r.rolname IN ('service_role','authenticated','anon','postgres','authenticator','supabase_admin')
+          ORDER BY r.rolname;
+
+          SELECT 'ROLE_MEMBERSHIP' AS section,
+                 member_role.rolname AS member_role,
+                 granted_role.rolname AS granted_role,
+                 m.admin_option
+          FROM pg_auth_members m
+          JOIN pg_roles member_role ON member_role.oid = m.member
+          JOIN pg_roles granted_role ON granted_role.oid = m.roleid
+          WHERE member_role.rolname IN ('service_role','authenticated','anon')
+             OR granted_role.rolname IN ('service_role','authenticated','anon')
+          ORDER BY member_role.rolname, granted_role.rolname;
+
+          SELECT 'FUNCTION_EFFECTIVE_ACL' AS section,
+                 n.nspname AS schema_name,
+                 p.oid::regprocedure::text AS function_signature,
+                 pg_get_userbyid(p.proowner) AS owner_role,
+                 p.proacl AS stored_proacl,
+                 has_function_privilege('service_role',p.oid,'EXECUTE') AS service_role_execute,
+                 has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
+                 has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
+                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                   'grantee', CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE gr.rolname END,
+                   'privilege', x.privilege_type,
+                   'grantable', x.is_grantable
+                 ) ORDER BY x.grantee, x.privilege_type)
+                 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) x
+                 LEFT JOIN pg_roles gr ON gr.oid=x.grantee), '[]'::jsonb) AS effective_acl_entries
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid=p.pronamespace
+          WHERE n.nspname IN ('public','private')
+            AND p.proname IN (
+              'mizan_create_interruption_evidence_upload_intent',
+              'mizan_mark_interruption_evidence_upload_started',
+              'mizan_get_pending_interruption_evidence_upload',
+              'mizan_cancel_interruption_evidence_upload_intent',
+              'mizan_finalize_interruption_evidence_upload_intent',
+              'mizan_capture_interruption_meter_reading',
+              'mizan_capture_water_production_reading',
+              'mizan_interruption_evidence_upload_allowed',
+              'mizan_interruption_evidence_cleanup_allowed',
+              'mizan_commit_interruption_evidence_intent',
+              'mizan_claim_interruption_evidence_upload_cleanup',
+              'mizan_complete_interruption_evidence_upload_cleanup',
+              'mizan_fail_interruption_evidence_upload_cleanup',
+              'mizan_get_interruption_evidence_upload_intent'
+            )
+          ORDER BY n.nspname,p.proname,p.oid::regprocedure::text;
+
+          WITH supabase_admin_public_functions AS (
+            SELECT p.oid,
+                   p.oid::regprocedure::text AS function_signature,
+                   e.extname AS owning_extension
+            FROM pg_proc p
+            JOIN pg_namespace n ON n.oid = p.pronamespace
+            LEFT JOIN pg_depend d
+              ON d.classid = 'pg_proc'::regclass
+             AND d.objid = p.oid
+             AND d.refclassid = 'pg_extension'::regclass
+             AND d.deptype = 'e'
+            LEFT JOIN pg_extension e ON e.oid = d.refobjid
+            WHERE n.nspname = 'public'
+              AND p.proowner = 'supabase_admin'::regrole
+          )
+          SELECT 'SUPABASE_ADMIN_PUBLIC_FUNCTION_OWNERSHIP' AS section,
+                 COALESCE(owning_extension, '<not extension member>') AS creation_source_class,
+                 count(*)::integer AS function_count,
+                 count(*) FILTER (WHERE owning_extension IS NULL)::integer AS non_extension_function_count,
+                 (array_agg(function_signature ORDER BY function_signature))[1:20] AS sample_signatures
+          FROM supabase_admin_public_functions
+          GROUP BY owning_extension
+          ORDER BY creation_source_class;
+          SQL
+
+      - name: Run authenticated interruption evidence runtime integration (isolated local Supabase)
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          status_env="$(supabase status -o env)"
+          # Report exported variable NAMES only; never print local credentials.
+          printf '%s\n' "$status_env" | sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/supabase status exported: \1=<redacted>/p'
+          eval "$status_env"
+          : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL exported by Supabase CLI}"
+          # Supabase CLI v3.4.0 derives these values from local config and running
+          # services: PUBLISHABLE_KEY is current; ANON_KEY is the legacy public key.
+          # Do not accept SECRET_KEY or SERVICE_ROLE_KEY under any circumstances.
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local PUBLISHABLE_KEY/ANON_KEY from Supabase CLI}"
+          # Pass the validated local endpoint and public key to Node diagnostics only.
+          # These are intentionally exported after sourcing the CLI's local status output.
+          export API_URL LOCAL_PUBLIC_API_KEY
+          node -e '
+            const u = new URL(process.argv[1]);
+            if (!["127.0.0.1", "localhost", "::1"].includes(u.hostname) ||
+                !["http:", "https:"].includes(u.protocol)) {
+              throw new Error("API_URL must resolve to the local loopback interface");
+            }
+          ' "$API_URL"
+          echo "Local API endpoint validated as loopback; public key source validated without printing its value."
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_interruption_evidence_fixture.sql
+          # Resolve the local Auth signing public keys from the running stack.
+          # The Edge Runtime is containerized; pass the JWKS inline rather than a
+          # loopback URL that would resolve inside the function container itself.
+          jwks_url="${API_URL%/}/auth/v1/.well-known/jwks.json"
+          jwks_file="$RUNNER_TEMP/mizan-local-auth-jwks.json"
+          jwks_status="$(curl -sS -o "$jwks_file" -w '%{http_code}' "$jwks_url")"
+          if [[ "$jwks_status" != "200" ]]; then
+            echo "::error::Local Auth JWKS endpoint returned HTTP $jwks_status."
+            exit 1
+          fi
+          # Validate the local JWKS structure without logging any key material.
+          node - "$jwks_file" <<'NODE'
+          const fs = await import('node:fs');
+          const jwks = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+          const privateMembers = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
+          const signingKeys = Array.isArray(jwks?.keys) ? jwks.keys.filter((key) =>
+            key && key.use !== 'enc' &&
+            (!Array.isArray(key.key_ops) || key.key_ops.includes('verify')) &&
+            typeof key.kid === 'string' && key.kid.length > 0 &&
+            typeof key.kty === 'string' && key.kty !== 'oct' &&
+            !privateMembers.some((member) => Object.hasOwn(key, member))
+          ) : [];
+          if (signingKeys.length === 0) throw new Error('Local Auth JWKS contains no usable asymmetric public signing keys');
+          console.log(`Local Auth JWKS structure validated: total_keys=${jwks.keys.length}, signing_keys=${signingKeys.length}`);
+          NODE
+          export SUPABASE_JWKS="$(cat "$jwks_file")"
+          supabase functions serve mizan-interruption-evidence-cleanup --no-verify-jwt > "$RUNNER_TEMP/mizan-interruption-evidence-edge.log" 2>&1 &
+          edge_pid=$!
+          trap 'kill "$edge_pid" 2>/dev/null || true' EXIT
+          ready=0
+          last_status="000"
+          for attempt in $(seq 1 60); do
+            # Kong can accept the TCP connection and still return 502 while the
+            # Edge Runtime container is starting. A non-000 status is not readiness.
+            # This unauthenticated request must reach the function wrapper and return
+            # its expected 401 before the runtime is considered available.
+            last_status="$(curl -sS -o "$RUNNER_TEMP/mizan-edge-readiness-body.txt" -w '%{http_code}' -X POST \
+              -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
+              --data '{}' "$API_URL/functions/v1/mizan-interruption-evidence-cleanup" || true)"
+            if [[ "$last_status" == "401" ]]; then ready=1; break; fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            cat "$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
+            echo "::error::Local Edge Function did not reach its expected unauthenticated 401 response (last HTTP status: $last_status)." >&2
+            exit 1
+          fi
+          # Verify actual container delivery without printing SUPABASE_JWKS.
+          # The runtime can be recreated during startup; retry the inspect rather
+          # than failing on a stale ID returned by a concurrent docker ps snapshot.
+          inspected=0
+          for attempt in $(seq 1 10); do
+            edge_container="$(docker ps --format '{{.ID}} {{.Names}}' | awk '$2 ~ /edge_runtime/ {print $1; exit}')"
+            if [[ -n "$edge_container" ]] && \
+              docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$edge_container" \
+                > "$RUNNER_TEMP/mizan-edge-runtime.env" 2>/dev/null; then
+              inspected=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$inspected" != "1" ]]; then
+            echo "::error::Edge Runtime container could not be inspected after the function returned its expected 401 response." >&2
+            exit 1
+          fi
+          python3 - "$jwks_file" "$RUNNER_TEMP/mizan-edge-runtime.env" <<'PY' > "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
+          import hashlib
+          import json
+          import sys
+
+          def public_keys(jwks):
+              result = {}
+              for key in jwks.get("keys", []):
+                  if not isinstance(key, dict) or key.get("kty") == "oct":
+                      continue
+                  if not isinstance(key.get("kid"), str) or not key["kid"]:
+                      continue
+                  if any(member in key for member in ("d", "p", "q", "dp", "dq", "qi", "oth", "k")):
+                      continue
+                  kty = key.get("kty")
+                  if kty == "EC":
+                      material = {name: key.get(name) for name in ("crv", "kty", "x", "y")}
+                  elif kty == "RSA":
+                      material = {name: key.get(name) for name in ("e", "kty", "n")}
+                  elif kty == "OKP":
+                      material = {name: key.get(name) for name in ("crv", "kty", "x")}
+                  else:
+                      continue
+                  if any(value is None for value in material.values()):
+                      continue
+                  thumbprint = hashlib.sha256(
+                      json.dumps(material, sort_keys=True, separators=(",", ":")).encode()
+                  ).hexdigest()
+                  result[(key["kid"], key.get("alg", ""), thumbprint)] = True
+              return result
+
+          with open(sys.argv[1], encoding="utf-8") as source:
+              expected = json.load(source)
+          env = {}
+          with open(sys.argv[2], encoding="utf-8") as source:
+              for line in source:
+                  name, sep, value = line.rstrip("\\n").partition("=")
+                  if sep:
+                      env[name] = value
+          raw = env.get("SUPABASE_JWKS")
+          if not raw:
+              raise SystemExit("SUPABASE_JWKS is absent from Edge Runtime container environment")
+          try:
+              actual = json.loads(raw)
+          except json.JSONDecodeError:
+              raise SystemExit("Edge Runtime SUPABASE_JWKS is not valid JSON")
+          expected_keys = public_keys(expected)
+          actual_keys = public_keys(actual)
+          matches = expected_keys.keys() & actual_keys.keys()
+          print(
+              "Edge Runtime JWKS metadata: present=true, "
+              f"auth_public_keys={len(expected_keys)}, runtime_public_keys={len(actual_keys)}, "
+              f"matching_signing_keys={len(matches)}"
+          )
+          if not matches:
+              raise SystemExit("Edge Runtime JWKS contains no public signing key matching local Auth")
+          PY
+          cat "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
+          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY" node supabase/tests/runtime_interruption_evidence.integration.mjs
+
+      - name: Emit Edge Function runtime logs when integration fails
+        if: failure() && steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          edge_log="$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
+          if [[ -f "$edge_log" ]]; then
+            echo "::group::mizan-interruption-evidence-cleanup Edge Function runtime log"
+            cat "$edge_log"
+            echo "::endgroup::"
+          else
+            echo "::warning::Edge Function runtime log file was not found: $edge_log"
+          fi
+
+          # A gateway 502 can originate below the CLI process. Inspect only local
+          # Edge Runtime/Kong container state and sanitized diagnostic log lines.
+          mapfile -t runtime_containers < <(
+            docker ps -a --format '{{.Names}}' |
+              grep -E '(^|_)(edge_runtime|kong)(_|$)' || true
+          )
+          if [[ ${#runtime_containers[@]} -eq 0 ]]; then
+            echo "No Edge Runtime/Kong containers were present for diagnostics."
+          fi
+          for container in "${runtime_containers[@]}"; do
+            docker inspect --format='container={{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$container" 2>/dev/null || true
+            raw_log="$RUNNER_TEMP/${container##*/}.log"
+            docker logs --tail 200 "$container" > "$raw_log" 2>&1 || true
+            python3 - "$raw_log" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          patterns = re.compile(r'error|fatal|panic|exception|failed|uncaught|listen|runtime|module', re.I)
+          sensitive = re.compile(r'authorization|bearer|api.?key|access.?token|refresh.?token|password|secret|private.?key|jwks', re.I)
+          jwt = re.compile(r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
+          for line in path.read_text(errors='replace').splitlines():
+              if not patterns.search(line) or sensitive.search(line):
+                  continue
+              line = jwt.sub('[JWT_REDACTED]', line)
+              line = re.sub(r'(?i)(bearer\s+)[^\s,;]+', r'\1[REDACTED]', line)
+              print(line[:1000])
+          PY
+          done
+
+      - name: Run operational numbering trigger dispatch regression contract
+        run: supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
 
       - name: Run authorization security contract
         run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
@@ -264,6 +607,284 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
 
+      - name: Run profiles SELECT authorization contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
+
+      - name: Run A3 RLS policy catalog and Table Grants contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/067_a3_rls_policy_catalog_contract.test.sql
+
+      - name: Prepare isolated A3 runtime authorization fixtures
+        id: a3_runtime_fixtures
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql >/dev/null
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/a3_rls_authorization_fixture.sql >/dev/null
+          echo "Synthetic A3 Auth and authorization fixtures prepared in ephemeral local Supabase."
+
+      - name: Run operational cycle browser E2E (isolated local Supabase)
+        id: operational_cycle_e2e
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export MIZAN_A3_FAILURE_CONTEXT_PATH="$RUNNER_TEMP/mizan-a3-failure-artifacts/error-context.md"
+          mkdir -p "$RUNNER_TEMP/mizan-a3-failure-artifacts"
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          export API_URL LOCAL_PUBLIC_API_KEY
+          export MIZAN_A3_SUPABASE_URL="$API_URL"
+          export MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          export VITE_SUPABASE_URL="$API_URL"
+          export VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          npm install --no-save --no-package-lock @playwright/test@1.55.0
+          npx playwright install --with-deps chromium
+          npx playwright test --config=playwright.operational-cycle.config.ts
+
+      - name: Run A3 real Auth authorization behavior tests
+        id: a3_auth_behavior
+        if: always() && steps.a3_runtime_fixtures.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          export API_URL LOCAL_PUBLIC_API_KEY
+          node supabase/tests/a3_rls_authorization.integration.mjs
+
+      - name: A3 authorization catalog evidence (isolated local Supabase)
+        id: a3_authorization_catalog
+        if: always() && steps.local_supabase.outcome == 'success' && steps.operational_cycle_e2e.outcome != 'skipped'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          auth_file="$RUNNER_TEMP/mizan-a3-alpha-auth-session.json"
+          auth_status="$(curl -sS -o "$auth_file" -w '%{http_code}' -X POST "${API_URL%/}/auth/v1/token?grant_type=password" -H "apikey: $LOCAL_PUBLIC_API_KEY" -H 'Content-Type: application/json' --data '{"email":"a3-alpha@test.invalid","password":"A3IsolatedOnly#Run463165#2026"}')"
+          if [[ "$auth_status" != "200" ]]; then
+            echo "::error::A3 Alpha Auth session failed (HTTP $auth_status); response body suppressed."
+            exit 1
+          fi
+          raw_file="$RUNNER_TEMP/mizan-a3-authorization-catalog.raw.json"
+          safe_file="$RUNNER_TEMP/mizan-a3-authorization-catalog.json"
+          python3 - "$auth_file" "$DB_URL" "$raw_file" <<'PY'
+          import base64, json, os, subprocess, sys
+          from pathlib import Path
+          auth_path, db_url, output_path = sys.argv[1:]
+          auth = json.loads(Path(auth_path).read_text(encoding="utf-8"))
+          token = auth.get("access_token")
+          if not isinstance(token, str) or token.count(".") != 2:
+              raise SystemExit("Alpha Auth JWT missing; token suppressed")
+          payload = token.split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+          if claims.get("role") != "authenticated" or not claims.get("sub"):
+              raise SystemExit("Alpha JWT role/subject validation failed; claims suppressed")
+          sql = r"""
+          SELECT jsonb_build_object(
+            'policies', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+              'table', tablename, 'policy', policyname, 'roles', roles, 'qual', qual, 'with_check', with_check
+            ) ORDER BY tablename, policyname), '[]'::jsonb)
+              FROM pg_policies WHERE schemaname='public' AND tablename IN ('pumps','wells')),
+            'table_privileges', jsonb_build_object(
+              'pumps_select', has_table_privilege('authenticated','public.pumps','SELECT'),
+              'wells_select', has_table_privilege('authenticated','public.wells','SELECT')),
+            'function_privileges', jsonb_build_object(
+              'is_super_admin_execute', has_function_privilege('authenticated','public.is_super_admin()','EXECUTE'),
+              'get_user_project_id_execute', has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')),
+            'function_acl', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+              'function',p.proname,'identity_arguments',pg_get_function_identity_arguments(p.oid),'proacl',p.proacl::text
+            ) ORDER BY p.proname,pg_get_function_identity_arguments(p.oid)),'[]'::jsonb)
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public' AND p.proname IN ('is_super_admin','get_user_project_id')),
+            'namespace_acl', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+              'schema',n.nspname,'nspacl',n.nspacl::text) ORDER BY n.nspname),'[]'::jsonb)
+              FROM pg_namespace n WHERE n.nspname IN ('public','private')),
+            'alpha_session_context', jsonb_build_object(
+              'current_user',current_user,'session_user',session_user,
+              'jwt_role',current_setting('request.jwt.claim.role',true))
+          )::text;
+          """
+          # Forward only auth.uid()/auth.role() claims; omit profile metadata and email.
+          env=os.environ.copy()
+          env["PGOPTIONS"]="-c role=authenticated -c request.jwt.claim.sub="+claims["sub"]+" -c request.jwt.claim.role=authenticated"
+          result=subprocess.run(["psql",db_url,"-X","-v","ON_ERROR_STOP=1","-A","-t","-P","pager=off","-c",sql],
+            env=env,capture_output=True,text=True,check=False)
+          if result.returncode != 0:
+              raise SystemExit("Read-only catalog query failed; database output suppressed")
+          lines=[line for line in result.stdout.splitlines() if line.strip()]
+          if len(lines)!=1:
+              raise SystemExit("Unexpected catalog result shape; raw output suppressed")
+          data=json.loads(lines[0])
+          Path(output_path).write_text(json.dumps(data,sort_keys=True),encoding="utf-8")
+          PY
+          python3 - "$raw_file" "$safe_file" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          source,destination=map(Path,sys.argv[1:])
+          data=json.loads(source.read_text(encoding="utf-8"))
+          patterns=[
+            (re.compile(r'(?i)\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b'),'[REDACTED_TOKEN]'),
+            (re.compile(r'(?i)\bBearer\s+\S+'),'Bearer [REDACTED]'),
+            (re.compile(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b'),'[REDACTED_ID]'),
+            (re.compile(r'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b'),'[REDACTED_EMAIL]'),
+            (re.compile(r'(?i)\bhttps?://\S+'),'[REDACTED_URL]'),
+            (re.compile(r'(?i)\b(?:sb_secret|sb_publishable)_[A-Za-z0-9_-]+'),'[REDACTED_KEY]'),
+            (re.compile(r'(?i)\bA3\s+(?:Central|Subtenant|Unrelated|Project)\s+[A-Za-z0-9 _-]*'),'[REDACTED_TENANT_OR_PROJECT]'),
+          ]
+          def clean(v):
+            if isinstance(v,str):
+              for p,r in patterns: v=p.sub(r,v)
+              return v
+            if isinstance(v,list): return [clean(x) for x in v]
+            if isinstance(v,dict): return {k:clean(x) for k,x in v.items()}
+            return v
+          safe=clean(data)
+          rendered=json.dumps(safe,sort_keys=True,indent=2)
+          forbidden=[re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b'),
+            re.compile(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b'),
+            re.compile(r'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b'),re.compile(r'(?i)\bhttps?://')]
+          if any(p.search(rendered) for p in forbidden): raise SystemExit("Sanitization validation failed")
+          if len(rendered.encode())>16384: raise SystemExit("Sanitized output exceeds 16 KiB")
+          destination.write_text(rendered+"\n",encoding="utf-8")
+          print("A3 catalog evidence sanitized; raw claims, IDs, emails, URLs and credentials suppressed.")
+          PY
+
+      - name: Upload sanitized A3 authorization catalog evidence
+        if: always() && steps.a3_authorization_catalog.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-a3-authorization-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-a3-authorization-catalog.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9
+
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
+
+      - name: Prepare allowlisted E2E failure artifact
+        id: prepare_e2e_failure_artifact
+        if: always() && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          artifact_dir="$RUNNER_TEMP/mizan-a3-failure-artifacts"
+          context_file="$artifact_dir/error-context.md"
+          manifest_file="$artifact_dir/manifest.json"
+          python3 - "$RUNNER_TEMP" "$artifact_dir" "$context_file" "$manifest_file" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'PY'
+          import hashlib
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          runner_temp, artifact_dir, context_file, manifest_file, commit_sha, run_id, run_attempt = sys.argv[1:]
+          root = Path(runner_temp).resolve(strict=True)
+          directory = Path(artifact_dir)
+          context = Path(context_file)
+          manifest = Path(manifest_file)
+
+          if directory.is_symlink() or not directory.is_dir():
+              raise SystemExit("Failure artifact directory is missing, not a directory, or a symlink")
+          if directory.resolve(strict=True).parent != root:
+              raise SystemExit("Failure artifact directory escaped RUNNER_TEMP")
+          if context.is_symlink() or not context.is_file():
+              raise SystemExit("Sanitized error-context.md is missing, not a regular file, or a symlink")
+          if context.resolve(strict=True).parent != directory.resolve(strict=True):
+              raise SystemExit("Failure context path escaped the artifact directory")
+
+          raw = context.read_bytes()
+          if not raw or len(raw) > 8192:
+              raise SystemExit("Sanitized error context is empty or exceeds 8192 bytes")
+          try:
+              text = raw.decode("utf-8", errors="strict")
+          except UnicodeDecodeError:
+              raise SystemExit("Sanitized error context is not valid UTF-8")
+
+          allowed = {
+              "schema_version", "checkpoint", "failure_type", "page_closed",
+              "email_input_visible", "password_input_visible", "login_button_visible",
+              "dashboard_button_visible", "login_alert_count", "auth_http_error_count",
+              "auth_request_failure_count", "page_error_count", "console_error_count",
+              "project_selection_message_visible", "no_production_meter_message_visible",
+              "production_heading_visible", "file_input_count", "camera_open_button_count",
+              "system_camera_button_count", "camera_video_count", "reading_input_count", "test_failed",
+              "readiness", "meters_status", "meters_http_status", "meters_error_code", "meters_sqlstate", "meters_row_count",
+              "pumps_status", "pumps_http_status", "pumps_error_code", "pumps_sqlstate", "pumps_row_count",
+              "wells_status", "wells_http_status", "wells_error_code", "wells_sqlstate", "wells_row_count",
+              "cycles_status", "cycles_http_status", "cycles_error_code", "cycles_sqlstate", "cycles_row_count",
+          }
+          values = {}
+          for line in text.splitlines():
+              if line == "# MIZAN A3 E2E failure context" or not line:
+                  continue
+              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|not_applicable|[0-9]+|[A-Z0-9]{5}|PGRST[0-9]{3}|CLIENT_TRANSPORT_ERROR|UNCLASSIFIED|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|A3_TEST_FAILURE_UNCLASSIFIED|A3_PRODUCTION_QUERY_DIAGNOSTIC|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR|NOT_APPLICABLE|idle|loading|ready|empty|error|pending|success)", line)
+              if not match:
+                  raise SystemExit("Failure context contains a non-allowlisted line")
+              key, value = match.groups()
+              if key not in allowed or key in values:
+                  raise SystemExit("Failure context contains an unknown or duplicate field")
+              values[key] = value
+
+          required = {"schema_version", "checkpoint", "failure_type", "page_closed"}
+          if not required.issubset(values) or values["schema_version"] != "1":
+              raise SystemExit("Failure context is missing required schema fields")
+          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE", "A3_TEST_FAILURE_UNCLASSIFIED", "A3_PRODUCTION_QUERY_DIAGNOSTIC"}:
+              raise SystemExit("Failure context checkpoint is not allowlisted")
+          if values["failure_type"] not in {"TIMEOUT", "PLAYWRIGHT_ERROR", "ERROR", "UNKNOWN_ERROR", "NOT_APPLICABLE"}:
+              raise SystemExit("Failure context failure type is not allowlisted")
+          if {path.name for path in directory.iterdir()} != {"error-context.md"}:
+              raise SystemExit("Artifact directory contains unexpected files")
+
+          manifest_data = {
+              "schema_version": 1,
+              "sanitizer": "mizan-a3-allowlist-v1",
+              "workflow_run_id": run_id,
+              "workflow_run_attempt": run_attempt,
+              "commit_sha": commit_sha,
+              "files": [{
+                  "name": "error-context.md",
+                  "bytes": len(raw),
+                  "sha256": hashlib.sha256(raw).hexdigest(),
+              }],
+              "trace_zip_included": False,
+          }
+          manifest_bytes = (json.dumps(manifest_data, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+          if len(manifest_bytes) > 2048:
+              raise SystemExit("Manifest exceeds 2048 bytes")
+          manifest.write_bytes(manifest_bytes)
+          if manifest.is_symlink() or not manifest.is_file():
+              raise SystemExit("Manifest is not a regular file")
+          if len(raw) + len(manifest_bytes) > 16384:
+              raise SystemExit("Combined failure artifact exceeds 16384 bytes")
+          if {path.name for path in directory.iterdir()} != {"error-context.md", "manifest.json"}:
+              raise SystemExit("Final artifact directory does not match the exact file allowlist")
+          print("Failure artifact validated: allowlist=mizan-a3-allowlist-v1, trace_zip=false, total_bytes=" + str(len(raw) + len(manifest_bytes)))
+          PY
+
+      - name: Upload sanitized E2E failure context
+        if: always() && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success' && steps.prepare_e2e_failure_artifact.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-a3-failure-context-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mizan-a3-failure-artifacts/error-context.md
+            ${{ runner.temp }}/mizan-a3-failure-artifacts/manifest.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 9

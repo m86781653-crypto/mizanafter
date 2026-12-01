@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Activity, Wrench, Boxes, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { completeInterruptionEvidence, type InterruptionEvidenceState } from '@/lib/interruption-evidence-lifecycle';
+import { prepareInterruptionEvidenceUpload } from '@/lib/interruption-evidence-upload';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { Modal } from '@/components/ui/Modal';
@@ -57,34 +59,87 @@ export function MaintenancePage() {
   const [executionOrder,setExecutionOrder] = useState<WorkOrder|null>(null);
   const [executionForm,setExecutionForm] = useState<Record<string,string>>({});
 
-  const load = useCallback(async()=>{
-    if(!currentProject){setLoading(false);return;}
-    setLoading(true);setError(null);
-    const pid=currentProject.id;
-    const [f,i,w,a,wl,p,pm] = await Promise.all([
-      supabase.from('faults').select('*').eq('project_id',pid).order('reported_at',{ascending:false}),
-      supabase.from('service_interruptions').select('*').eq('project_id',pid).order('started_at',{ascending:false}),
-      supabase.from('maintenance_work_orders').select('*, faults!fk_work_orders_project_fault(fault_number,severity,description)').eq('project_id',pid).order('created_at',{ascending:false}),
-      supabase.from('assets').select('*').eq('project_id',pid).order('asset_code'),
-      supabase.from('wells').select('*').eq('project_id',pid).order('code'),
-      supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
-      supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
-    ]);
-    const firstError=[f,i,w,a,wl,p,pm].find(x=>x.error);
-    if(firstError?.error){setError(firstError.error.message);}
-    else{
-      setFaults((f.data||[]) as Fault[]);
-      setInterruptions((i.data||[]) as Interruption[]);
-      setWorkOrders((w.data||[]) as WorkOrder[]);
-      setAssets((a.data||[]) as Asset[]);
-      setWells((wl.data||[]) as Well[]);
-      setPumps((p.data||[]) as Pump[]);
-      setProductionMeters(pm.data||[]);
-    }
-    setLoading(false);
-  },[currentProject]);
+  const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
+  const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const evidencePendingIntentIdRef = useRef<string|null>(null);
+  const evidencePendingFileRef = useRef<File|null>(null);
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
+    loadGeneration.current += 1;
+    setFaults([]);
+    setInterruptions([]);
+    setWorkOrders([]);
+    setAssets([]);
+    setWells([]);
+    setPumps([]);
+    setProductionMeters([]);
+    setShow(false);
+    setForm({});
+    setFormError(null);
+    setEvidenceInterruption(null);
+    setEvidencePhoto(null);
+    setEvidenceReading('');
+    setEvidenceOcrSerial(null);
+    setEvidenceOcrConfidence(null);
+    evidencePendingIntentIdRef.current = null;
+    evidencePendingFileRef.current = null;
+    setExecutionOrder(null);
+    setExecutionForm({});
+    setLoading(Boolean(projectId));
+    setError(null);
+  }, [currentProject?.id]);
 
-  useEffect(()=>{load();},[load]);
+  const load = useCallback(async()=>{
+    const pid=currentProject?.id;
+    if(!mountedRef.current||activeProjectId.current!==pid)return;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
+    if(!pid){
+      setFaults([]);setInterruptions([]);setWorkOrders([]);setAssets([]);setWells([]);setPumps([]);setProductionMeters([]);
+      setLoading(false);setError(null);return;
+    }
+    setLoading(true);setError(null);
+    try {
+      const [f,i,w,a,wl,p,pm] = await Promise.all([
+        supabase.from('faults').select('*').eq('project_id',pid).order('reported_at',{ascending:false}),
+        supabase.from('service_interruptions').select('*').eq('project_id',pid).order('started_at',{ascending:false}),
+        supabase.from('maintenance_work_orders').select('*, faults!fk_work_orders_project_fault(fault_number,severity,description)').eq('project_id',pid).order('created_at',{ascending:false}),
+        supabase.from('assets').select('*').eq('project_id',pid).order('asset_code'),
+        supabase.from('wells').select('*').eq('project_id',pid).order('code'),
+        supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
+        supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
+      ]);
+      if(!isCurrent())return;
+      const firstError=[f,i,w,a,wl,p,pm].find(x=>x.error);
+      if(firstError?.error){setError(firstError.error.message);}
+      else{
+        setFaults((f.data||[]) as Fault[]);
+        setInterruptions((i.data||[]) as Interruption[]);
+        setWorkOrders((w.data||[]) as WorkOrder[]);
+        setAssets((a.data||[]) as Asset[]);
+        setWells((wl.data||[]) as Well[]);
+        setPumps((p.data||[]) as Pump[]);
+        setProductionMeters(pm.data||[]);
+      }
+    } catch(e) { if(isCurrent())setError(e instanceof Error?e.message:'تعذر تحميل بيانات الصيانة'); }
+    finally { if(isCurrent())setLoading(false); }
+  },[currentProject?.id]);
+
+  useEffect(()=>{
+    mountedRef.current=true;
+    void load();
+    return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
+  },[load]);
 
   const openFaults=useMemo(()=>faults.filter(x=>!['resolved','closed'].includes(x.status)),[faults]);
   const openOutages=useMemo(()=>interruptions.filter(x=>!['restored','closed'].includes(x.status)),[interruptions]);
@@ -94,161 +149,272 @@ export function MaintenancePage() {
     setTab(kind);setForm({});setFormError(null);setShow(true);
   };
 
-  const createFault=async()=>{
-    if(!currentProject||!profile||!form.fault_type?.trim())throw new Error('نوع العطل مطلوب');
-    const causesInterruption=form.causes_service_interruption==='true';
-    if (causesInterruption && !form.pump_id && !form.asset_id && !form.well_id) throw new Error('عند تسجيل توقف فعلي يجب تحديد الأصل أو البئر أو المضخة.');
-    if (causesInterruption && form.started_at && !form.start_time_reason?.trim()) throw new Error('سبب اختلاف وقت بداية التوقف مطلوب.');
-    const selectedMeter=productionMeters.find((m:any)=>m.id===form.production_meter_id);
+  const createFault=async(projectId: string, actorId: string | undefined, formSnapshot: Record<string,string>)=>{
+    if(!projectId||!actorId||!formSnapshot.fault_type?.trim())throw new Error('نوع العطل مطلوب');
+    const causesInterruption=formSnapshot.causes_service_interruption==='true';
+    if (causesInterruption && !formSnapshot.pump_id && !formSnapshot.asset_id && !formSnapshot.well_id) throw new Error('عند تسجيل توقف فعلي يجب تحديد الأصل أو البئر أو المضخة.');
+    if (causesInterruption && formSnapshot.started_at && !formSnapshot.start_time_reason?.trim()) throw new Error('سبب اختلاف وقت بداية التوقف مطلوب.');
+    const selectedMeter=productionMeters.find((m:any)=>m.id===formSnapshot.production_meter_id);
     const { error: e } = await supabase.rpc('mizan_report_fault_with_impact', {
-      p_project_id: currentProject.id,
-      p_fault_type: form.fault_type,
-      p_severity: form.severity || 'medium',
-      p_description: form.description || null,
-      p_asset_id: form.asset_id || null,
-      p_well_id: form.well_id || null,
-      p_pump_id: form.pump_id || null,
+      p_project_id: projectId,
+      p_fault_type: formSnapshot.fault_type,
+      p_severity: formSnapshot.severity || 'medium',
+      p_description: formSnapshot.description || null,
+      p_asset_id: formSnapshot.asset_id || null,
+      p_well_id: formSnapshot.well_id || null,
+      p_pump_id: formSnapshot.pump_id || null,
       p_causes_service_interruption: causesInterruption,
-      p_interruption_type: form.interruption_type || 'production_stop',
-      p_started_at: causesInterruption && form.started_at ? new Date(form.started_at).toISOString() : null,
-      p_start_time_reason: causesInterruption ? (form.start_time_reason || null) : null,
-      p_cause_category: causesInterruption ? (form.cause_category || null) : null,
-      p_cause_description: causesInterruption ? (form.cause_description || null) : null,
+      p_interruption_type: formSnapshot.interruption_type || 'production_stop',
+      p_started_at: causesInterruption && formSnapshot.started_at ? new Date(formSnapshot.started_at).toISOString() : null,
+      p_start_time_reason: causesInterruption ? (formSnapshot.start_time_reason || null) : null,
+      p_cause_category: causesInterruption ? (formSnapshot.cause_category || null) : null,
+      p_cause_description: causesInterruption ? (formSnapshot.cause_description || null) : null,
       p_production_meter_id: causesInterruption ? (selectedMeter?.id || null) : null,
-      p_coverage_benchmark_lpd: causesInterruption && form.coverage_benchmark_lpd ? Number(form.coverage_benchmark_lpd) : null,
+      p_coverage_benchmark_lpd: causesInterruption && formSnapshot.coverage_benchmark_lpd ? Number(formSnapshot.coverage_benchmark_lpd) : null,
     });
     if (e) throw e;
   };
 
-  const createWorkOrder=async()=>{
-    if(!currentProject||!form.description?.trim())throw new Error('وصف أمر الصيانة مطلوب');
+  const createWorkOrder=async(projectId: string, formSnapshot: Record<string,string>)=>{
+    if(!projectId||!formSnapshot.description?.trim())throw new Error('وصف أمر الصيانة مطلوب');
     const {error:e}=await supabase.rpc('mizan_create_work_order',{
-      p_project_id:currentProject.id,p_description:form.description,p_type:form.type||'corrective',
-      p_priority:form.priority||'medium',p_assigned_to:null,p_scheduled_date:form.scheduled_date||null,
-      p_fault_id:form.fault_id||null,p_asset_id:form.asset_id||null,p_well_id:form.well_id||null,p_pump_id:form.pump_id||null
+      p_project_id:projectId,p_description:formSnapshot.description,p_type:formSnapshot.type||'corrective',
+      p_priority:formSnapshot.priority||'medium',p_assigned_to:null,p_scheduled_date:formSnapshot.scheduled_date||null,
+      p_fault_id:formSnapshot.fault_id||null,p_asset_id:formSnapshot.asset_id||null,p_well_id:formSnapshot.well_id||null,p_pump_id:formSnapshot.pump_id||null
     });
     if(e)throw e;
   };
 
-  const createAsset=async()=>{
-    if(!currentProject||!form.name_ar?.trim())throw new Error('اسم الأصل مطلوب');
+  const createAsset=async(projectId: string, formSnapshot: Record<string,string>)=>{
+    if(!projectId||!formSnapshot.name_ar?.trim())throw new Error('اسم الأصل مطلوب');
     const {error:e}=await supabase.rpc('mizan_register_asset',{
-      p_project_id:currentProject.id,p_name_ar:form.name_ar,p_category:form.category||null,p_type:form.type||null,
-      p_manufacturer:form.manufacturer||null,p_model:form.model||null,p_serial_number:form.serial_number||null,
-      p_status:form.status||'operational',p_purchase_cost:form.purchase_cost?Number(form.purchase_cost):null,
-      p_expected_lifespan_years:form.expected_lifespan_years?Number(form.expected_lifespan_years):null,
-      p_purchase_date:form.purchase_date||null,p_installation_date:form.installation_date||null
+      p_project_id:projectId,p_name_ar:formSnapshot.name_ar,p_category:formSnapshot.category||null,p_type:formSnapshot.type||null,
+      p_manufacturer:formSnapshot.manufacturer||null,p_model:formSnapshot.model||null,p_serial_number:formSnapshot.serial_number||null,
+      p_status:formSnapshot.status||'operational',p_purchase_cost:formSnapshot.purchase_cost?Number(formSnapshot.purchase_cost):null,
+      p_expected_lifespan_years:formSnapshot.expected_lifespan_years?Number(formSnapshot.expected_lifespan_years):null,
+      p_purchase_date:formSnapshot.purchase_date||null,p_installation_date:formSnapshot.installation_date||null
     });
     if(e)throw e;
   };
 
   const save=async()=>{
+    const projectId = currentProject?.id;
+    const tabSnapshot = tab;
+    const formSnapshot = { ...form };
+    const actorId = profile?.id;
+    const isCurrent = beginWrite('save', projectId);
     setSaving(true);setFormError(null);
     try{
-      if(tab==='faults')await createFault();
-      else if(tab==='workorders')await createWorkOrder();
-      else if(tab==='assets')await createAsset();
+      if(tabSnapshot==='faults')await createFault(projectId || '', actorId, formSnapshot);
+      else if(tabSnapshot==='workorders')await createWorkOrder(projectId || '', formSnapshot);
+      else if(tabSnapshot==='assets')await createAsset(projectId || '', formSnapshot);
       else throw new Error('اختر نوع العملية');
-      setShow(false);setForm({});await load();
-    }catch(e){setFormError(e instanceof Error?e.message:'تعذر حفظ العملية');}
-    finally{setSaving(false);}
+      if (isCurrent()) { setShow(false);setForm({});await load(); }
+    }catch(e){if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر حفظ العملية');}
+    finally{if (isCurrent()) setSaving(false);}
   };
 
   const openEvidence=(x:Interruption,phase:'stop'|'restart')=>{
+    evidencePendingIntentIdRef.current = null;
+    evidencePendingFileRef.current = null;
     setEvidenceInterruption(x);setEvidencePhase(phase);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);setError(null);
   };
 
   const captureInterruptionEvidence=async(file:File,previewUrl:string)=>{
+    const projectId = currentProject?.id;
+    const isCurrent = beginWrite('captureInterruptionEvidence', projectId);
+    const interruptionSnapshot = evidenceInterruption ? { ...evidenceInterruption } : null;
     setEvidencePhoto({file,previewUrl});setEvidenceReading('');setEvidenceProcessing(true);setError(null);
     try{
-      const meter=productionMeters.find((m:any)=>m.id===evidenceInterruption?.production_meter_id);
+      const meter=productionMeters.find((m:any)=>m.id===interruptionSnapshot?.production_meter_id);
       const {recognizeMeterImage}=await import('@/lib/meter-ocr');
       const result=await recognizeMeterImage(file,{knownMeterNumber:meter?.serial_number||meter?.meter_number});
       if(result.readingValue==null||result.readingAmbiguous)throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
-      setEvidenceReading(String(result.readingValue));
-      setEvidenceOcrSerial(result.detectedMeterSerialNumber || meter?.serial_number || null);
-      setEvidenceOcrConfidence(result.readingConfidence);
-    }catch(e){setError(e instanceof Error?e.message:'تعذر تحليل صورة عداد الإنتاج.');}
-    finally{setEvidenceProcessing(false);}
+      if (isCurrent()) {
+        setEvidenceReading(String(result.readingValue));
+        setEvidenceOcrSerial(result.detectedMeterSerialNumber || meter?.serial_number || null);
+        setEvidenceOcrConfidence(result.readingConfidence);
+      }
+    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر تحليل صورة عداد الإنتاج.');}
+    finally{if (isCurrent()) setEvidenceProcessing(false);}
   };
 
   const saveInterruptionEvidence=async()=>{
-    if(!currentProject||!evidenceInterruption||!evidencePhoto)throw new Error('صورة عداد الإنتاج مطلوبة.');
-    const value=Number(evidenceReading);if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
+    if(!currentProject||!evidenceInterruption)throw new Error('بيانات التوقف غير متاحة.');
+    const projectId = currentProject.id;
+    const interruptionSnapshot = { ...evidenceInterruption };
+    const photoSnapshot = evidencePhoto;
+    const phaseSnapshot = evidencePhase;
+    const readingSnapshot = evidenceReading;
+    const serialSnapshot = evidenceOcrSerial;
+    const confidenceSnapshot = evidenceOcrConfidence;
+    const isCurrent = beginWrite('saveInterruptionEvidence', projectId);
     setEvidenceSaving(true);
     try{
-      const meter=evidenceInterruption.production_meter_id || productionMeters.find((m:any)=>m.pump_id===evidenceInterruption.pump_id)?.id;
-      if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
-      const ext=evidencePhoto.file.type.includes('png')?'png':evidencePhoto.file.type.includes('webp')?'webp':'jpg';
-      const path=`${currentProject.id}/production/${meter}/interruption/${evidenceInterruption.id}/${crypto.randomUUID()}.${ext}`;
-      const up=await supabase.storage.from('meter-readings').upload(path,evidencePhoto.file,{contentType:evidencePhoto.file.type||'image/jpeg',upsert:false});
-      if(up.error)throw up.error;
-      const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
-        if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
-        navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+      await completeInterruptionEvidence({
+        phase: phaseSnapshot,
+        readState: async () => {
+          const {data,error}=await supabase.from('service_interruptions')
+            .select('status,stop_reading_id,restart_reading_id')
+            .eq('id',interruptionSnapshot.id)
+            .single();
+          if(error)throw error;
+          return data as InterruptionEvidenceState;
+        },
+        capture: async () => {
+          const intent = await prepareInterruptionEvidenceUpload({
+            getPending: async () => {
+              const pendingResult = evidencePendingIntentIdRef.current
+                ? await supabase.rpc('mizan_get_interruption_evidence_upload_intent',{p_intent_id:evidencePendingIntentIdRef.current})
+                : await supabase.rpc('mizan_get_pending_interruption_evidence_upload',{
+                    p_interruption_id:interruptionSnapshot.id,
+                    p_evidence_phase:phaseSnapshot
+                  });
+              if(pendingResult.error)throw pendingResult.error;
+              return pendingResult.data as {
+                intent:{id:string;object_path:string;expected_size:number;expected_content_type:string};
+                object_exists:boolean;
+                object_valid:boolean;
+              } | null;
+            },
+            cancel: async (id) => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+              const {error}=await supabase.rpc('mizan_cancel_interruption_evidence_upload_intent',{p_intent_id:id});
+              if(error)throw error;
+            },
+            create: async () => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+              if(!photoSnapshot)throw new Error('صورة عداد الإنتاج مطلوبة لإثبات القراءة الجديدة.');
+              const value=Number(readingSnapshot);
+              if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
+              const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
+              if(!meter)throw new Error('لا يوجد عداد إنتاج مرتبط بهذا التوقف أو بالمضخة.');
+              const gps=await new Promise<{lat:number|null;lng:number|null;accuracy:number|null}>(resolve=>{
+                if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
+                navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+              });
+              const {data,error}=await supabase.rpc('mizan_create_interruption_evidence_upload_intent',{
+                p_interruption_id:interruptionSnapshot.id,
+                p_evidence_phase:phaseSnapshot,
+                p_idempotency_key:crypto.randomUUID(),
+                p_expected_size:photoSnapshot.file.size,
+                p_expected_content_type:photoSnapshot.file.type||'image/jpeg',
+                p_reading_value:value,
+                p_detected_serial_number:serialSnapshot||productionMeters.find((m:any)=>m.id===meter)?.serial_number||'',
+                p_ai_confidence:confidenceSnapshot,
+                p_ai_model:'local-tesseract',
+                p_gps_lat:gps.lat,
+                p_gps_lng:gps.lng,
+                p_gps_accuracy:gps.accuracy
+              });
+              if(error)throw error;
+              const intent=data as {id:string;object_path:string;expected_size:number;expected_content_type:string}|null;
+              if(!intent?.id||!intent.object_path)throw new Error('INTERRUPTION_EVIDENCE_INTENT_INVALID');
+              evidencePendingIntentIdRef.current = intent.id;
+              evidencePendingFileRef.current = photoSnapshot.file;
+              return intent;
+            },
+            markStarted: async (id) => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+              const {error}=await supabase.rpc('mizan_mark_interruption_evidence_upload_started',{p_intent_id:id});
+              if(error)throw error;
+            },
+            upload: async (objectPath,file) => {
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+              const {error}=await supabase.storage.from('meter-readings').upload(objectPath,file,{
+                contentType:file.type||'image/jpeg',
+                upsert:false
+              });
+              if(error)throw error;
+            },
+            file:photoSnapshot?.file||null,
+            reusablePendingFile:evidencePendingIntentIdRef.current&&evidencePendingFileRef.current
+              ? {intentId:evidencePendingIntentIdRef.current,file:evidencePendingFileRef.current}
+              : null
+          });
+          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+          const {data:objectInfo,error:objectInfoError}=await supabase.storage.from('meter-readings').info(intent.object_path);
+          if(objectInfoError)throw objectInfoError;
+          if(!objectInfo||Number(objectInfo.size)!==intent.expected_size||(objectInfo.contentType&&objectInfo.contentType!==intent.expected_content_type))throw new Error('EVIDENCE_STORAGE_OBJECT_METADATA_MISMATCH');
+          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+          const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intent.id});
+          if(error)throw error;
+          const finalized=data as {reading_id?:string}|null;
+          if(!finalized?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
+          return {reading_id:finalized.reading_id};
+        },
+        restore: async (readingId) => {
+          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
+          const {error}=await supabase.rpc('mizan_restore_service_interruption',{
+            p_interruption_id:interruptionSnapshot.id,
+            p_restart_reading_id:readingId,
+            p_coverage_benchmark_lpd:interruptionSnapshot.coverage_benchmark_lpd
+          });
+          if(error)throw error;
+        }
       });
-      const {data,error:e}=await supabase.rpc('mizan_capture_interruption_meter_reading',{
-        p_interruption_id:evidenceInterruption.id,p_reading_value:value,p_captured_at:new Date().toISOString(),
-        p_image_url:path,p_gps_lat:gps.lat,p_gps_lng:gps.lng,p_gps_accuracy:gps.accuracy,p_notes:null,p_evidence_phase:evidencePhase,
-        p_detected_serial_number:evidenceOcrSerial,p_ai_confidence:evidenceOcrConfidence,p_ai_model:'local-tesseract'
-      });
-      if(e)throw e;
-      if(evidencePhase==='restart'){
-        const {error:restoreError}=await supabase.rpc('mizan_restore_service_interruption',{
-          p_interruption_id:evidenceInterruption.id,
-          p_restart_reading_id:data.reading_id,
-          p_coverage_benchmark_lpd:evidenceInterruption.coverage_benchmark_lpd
-        });
-        if(restoreError)throw restoreError;
-      }
-      setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load();
-    }catch(e){setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
-    finally{setEvidenceSaving(false);}
+      if (isCurrent()) { evidencePendingIntentIdRef.current=null;evidencePendingFileRef.current=null;setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
+    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
+    finally{if (isCurrent()) setEvidenceSaving(false);}
   };
 
   const assignOrder=async(wo:WorkOrder)=>{
+    const projectId = currentProject?.id;
+    const orderId = wo.id;
+    const isCurrent = beginWrite('assignOrder', projectId);
     const name=window.prompt('اسم الشخص الذي سيجري الصيانة',wo.assigned_to||'');
     if(!name?.trim())return;
-    const {error:e}=await supabase.rpc('mizan_assign_work_order',{p_work_order_id:wo.id,p_assigned_to:name.trim(),p_scheduled_date:wo.scheduled_date||null});
-    if(e)setError(e.message);else await load();
+    const {error:e}=await supabase.rpc('mizan_assign_work_order',{p_work_order_id:orderId,p_assigned_to:name.trim(),p_scheduled_date:wo.scheduled_date||null});
+    if(e){if(isCurrent())setError(e.message);}else if(isCurrent())await load();
   };
 
   const recordExecution=async()=>{
     if(!executionOrder)return;
+    const projectId = currentProject?.id;
+    const orderId = executionOrder.id;
+    const executionSnapshot = { ...executionForm };
+    const isCurrent = beginWrite('recordExecution', projectId);
     const {error:e}=await supabase.rpc('mizan_record_work_order_execution',{
-      p_work_order_id:executionOrder.id,
-      p_downtime_hours:executionForm.downtime_hours===''?null:Number(executionForm.downtime_hours||0),
-      p_parts_used:executionForm.parts_used||null,
-      p_cost:Number(executionForm.cost||0),
-      p_notes:executionForm.notes||null,
+      p_work_order_id:orderId,
+      p_downtime_hours:executionSnapshot.downtime_hours===''?null:Number(executionSnapshot.downtime_hours||0),
+      p_parts_used:executionSnapshot.parts_used||null,
+      p_cost:Number(executionSnapshot.cost||0),
+      p_notes:executionSnapshot.notes||null,
     });
-    if(e){setError(e.message);return;}
-    setExecutionOrder(null);setExecutionForm({});await load();
+    if(e){if(isCurrent())setError(e.message);return;}
+    if (isCurrent()) { setExecutionOrder(null);setExecutionForm({});await load(); }
   };
 
   const closeOrder=async(wo:WorkOrder)=>{
+    const projectId = currentProject?.id;
+    const orderId = wo.id;
+    const isCurrent = beginWrite('closeOrder', projectId);
     const notes=window.prompt('ملاحظات الإغلاق (اختياري)',wo.notes||'');
     if(notes===null)return;
-    const {error:e}=await supabase.rpc('mizan_close_work_order',{p_work_order_id:wo.id,p_notes:notes||null});
-    if(e)setError(e.message);else await load();
+    const {error:e}=await supabase.rpc('mizan_close_work_order',{p_work_order_id:orderId,p_notes:notes||null});
+    if(e){if(isCurrent())setError(e.message);}else if(isCurrent())await load();
   };
 
   const printMemo=async(wo:WorkOrder)=>{
     if(!currentProject)return;
+    const projectId = currentProject.id;
+    const orderId = wo.id;
+    const projectName = currentProject.name_ar;
+    const isCurrent = beginWrite('printMemo', projectId);
     const linkedFault=faults.find(f=>f.id===wo.fault_id);
     const issuedAt=new Date().toLocaleString('ar-YE');
     const w=window.open('','_blank','noopener,noreferrer');
-    if(!w){setError('تعذر فتح نافذة المذكرة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');return;}
+    if(!w){if(isCurrent())setError('تعذر فتح نافذة المذكرة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');return;}
     w.document.write('<html dir="rtl"><head><title>مذكرة صيانة '+wo.work_order_number+'</title><style>body{font-family:Arial,sans-serif;padding:36px;color:#111}h1{text-align:center;font-size:22px;margin-bottom:4px}h2{font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px;margin-top:26px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f7f7f7;padding:14px;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #ddd;padding:8px;text-align:right}.sign{margin-top:60px;display:flex;justify-content:space-between}small{color:#666}</style></head><body>');
-    w.document.write('<h1>مذكرة صيانة</h1><div style="text-align:center">'+currentProject.name_ar+'</div>');
+    w.document.write('<h1>مذكرة صيانة</h1><div style="text-align:center">'+projectName+'</div>');
     w.document.write('<h2>بيانات أمر الصيانة</h2><div class="meta"><div><b>رقم الأمر:</b> '+wo.work_order_number+'</div><div><b>النوع:</b> '+wo.type+'</div><div><b>الأولوية:</b> '+wo.priority+'</div><div><b>الحالة:</b> '+(workOrderStatusLabels[wo.status]||wo.status)+'</div><div><b>المنفذ:</b> '+(wo.assigned_to||'لم يخصص بعد')+'</div><div><b>التاريخ المجدول:</b> '+(wo.scheduled_date||'—')+'</div></div>');
     w.document.write('<h2>وصف العمل</h2><p>'+((wo.description||'').replace(/</g,'&lt;'))+'</p>');
     if(linkedFault)w.document.write('<h2>العطل المرتبط</h2><p><b>'+linkedFault.fault_number+'</b> — '+(linkedFault.description||linkedFault.fault_type||'عطل مسجل')+'</p>');
     w.document.write('<h2>نتيجة التنفيذ</h2><p>يُستكمل هذا القسم عند انتهاء العمل، مع تسجيل الأجزاء المستخدمة والتكلفة ومدة التوقف والملاحظات في النظام.</p>');
     w.document.write('<div class="sign"><div>مدير المشروع: __________________</div><div>منفذ الصيانة: __________________</div></div><p><small>تاريخ إصدار المذكرة: '+issuedAt+' · MIZAN AI</small></p></body></html>');
     w.document.close();w.focus();w.print();
-    const {error:e}=await supabase.rpc('mizan_mark_work_order_memo_issued',{p_work_order_id:wo.id});
-    if(!e)await load();
+    const {error:e}=await supabase.rpc('mizan_mark_work_order_memo_issued',{p_work_order_id:orderId});
+    if(!e&&isCurrent())await load();
   };
 
   if(!currentProject)return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
@@ -306,10 +472,14 @@ export function MaintenancePage() {
     <Modal open={!!evidenceInterruption} onClose={()=>setEvidenceInterruption(null)} title={evidencePhase==='stop'?'توثيق قراءة عداد عند التوقف':'توثيق قراءة عداد عند إعادة التشغيل'} size="lg">
       {evidenceInterruption&&<div className="space-y-4">
         <div className="rounded-xl bg-neutral-50 p-4 text-sm"><b>{evidenceInterruption.interruption_number}</b><div className="text-neutral-500 mt-1">الصورة والقراءة والوقت والموقع تحفظ كدليل ميداني مرتبط بالتوقف.</div></div>
-        <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
-        <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
-        <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب.</div>
-        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing||!evidenceReading} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?'حفظ وإعادة الخدمة':'حفظ دليل التوقف'}</button></div>
+        {evidencePhase==='restart'&&evidenceInterruption.restart_reading_id
+          ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">يوجد دليل إعادة تشغيل محفوظ بالفعل. سيُستكمل إجراء إعادة الخدمة بالاعتماد على الدليل المسجل دون إعادة التقاط الصورة أو إنشاء قراءة مكررة.</div>
+          : <>
+              <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
+              <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
+              <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب. إذا اكتمل رفع دليل في محاولة سابقة، يمكن استعادته دون إعادة رفعه؛ ولا يُحذف الملف عند غموض نتيجة الحفظ.</div>
+            </>}
+        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'استكمال إعادة الخدمة':'التحقق والحفظ وإعادة الخدمة'):'حفظ دليل التوقف'}</button></div>
       </div>}
     </Modal>
     <Modal open={show} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">

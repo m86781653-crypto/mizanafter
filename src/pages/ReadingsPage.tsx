@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle, Cloud, CloudOff, Gauge, Loader2, Search, AlertTriangle, Save, Clock3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -30,7 +30,7 @@ function normalizeSearch(value: string) {
 
 export function ReadingsPage() {
   const { currentProject } = useProject();
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const [meters, setMeters] = useState<MeterWithCustomer[]>([]);
   const [readings, setReadings] = useState<MeterReading[]>([]);
   const [tenantName, setTenantName] = useState('');
@@ -53,16 +53,29 @@ export function ReadingsPage() {
   const [queueReadError, setQueueReadError] = useState<string | null>(null);
   const [queueSyncError, setQueueSyncError] = useState<string | null>(null);
   const [queueRefreshing, setQueueRefreshing] = useState(false);
+  const queueRefreshGeneration = useRef(0);
+  const rosterLoadGeneration = useRef(0);
 
   const refreshQueue = useCallback(async () => {
+    const generation = ++queueRefreshGeneration.current;
+    const requestedUserId = user?.id;
+    if (!requestedUserId) {
+      setQueuedReadings([]);
+      setQueueReadError(null);
+      return;
+    }
     try {
       const items = await getPendingReadings();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (generation !== queueRefreshGeneration.current || session?.user.id !== requestedUserId) return;
       setQueuedReadings(items.filter((item) => item.projectId === currentProject?.id));
       setQueueReadError(null);
     } catch {
+      if (generation !== queueRefreshGeneration.current) return;
+      setQueuedReadings([]);
       setQueueReadError('تعذر قراءة طابور المزامنة المحلي. لم يتم اعتبار الطابور فارغاً؛ تحقق من التخزين المحلي قبل متابعة العمل.');
     }
-  }, [currentProject?.id]);
+  }, [currentProject?.id, user?.id]);
 
   const retryQueue = useCallback(async () => {
     setQueueRefreshing(true);
@@ -80,11 +93,18 @@ export function ReadingsPage() {
 
   useEffect(() => {
     return startMeterReadingSync();
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
+    queueRefreshGeneration.current += 1;
+    setQueuedReadings([]);
+    setQueueReadError(null);
     void refreshQueue();
-    return subscribeToMeterQueue(() => { void refreshQueue(); });
+    const unsubscribe = subscribeToMeterQueue(() => { void refreshQueue(); });
+    return () => {
+      queueRefreshGeneration.current += 1;
+      unsubscribe();
+    };
   }, [refreshQueue]);
 
   useEffect(() => {
@@ -97,13 +117,15 @@ export function ReadingsPage() {
 
 
   const load = useCallback(async () => {
-    if (!currentProject) { setLoading(false); return; }
+    const generation = ++rosterLoadGeneration.current;
+    if (!currentProject || !user?.id) { setLoading(false); return; }
     setLoading(true);
     setPageError(null);
     const pid = currentProject.id;
 
     if (!navigator.onLine) {
       const cached = await readFieldCache<RosterCache>(cacheKey(pid));
+      if (generation !== rosterLoadGeneration.current) return;
       if (cached?.data) {
         setMeters(cached.data.meters);
         setReadings(cached.data.readings);
@@ -111,8 +133,10 @@ export function ReadingsPage() {
         setLoading(false);
         return;
       }
-      setLoading(false);
-      setPageError('لا توجد بيانات ميدانية محفوظة على الجهاز لهذا المشروع. اتصل بالإنترنت مرة واحدة لمزامنة قائمة المشتركين والعدادات.');
+      if (generation === rosterLoadGeneration.current) {
+        setLoading(false);
+        setPageError('لا توجد بيانات ميدانية محفوظة على الجهاز لهذا المشروع. اتصل بالإنترنت مرة واحدة لمزامنة قائمة المشتركين والعدادات.');
+      }
       return;
     }
 
@@ -122,6 +146,7 @@ export function ReadingsPage() {
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(100),
         supabase.from('tenants').select('name_ar').eq('id', currentProject.tenant_id).maybeSingle(),
       ]);
+      if (generation !== rosterLoadGeneration.current) return;
       if (meterResult.error) throw meterResult.error;
       if (readingResult.error) throw readingResult.error;
       const roster = {
@@ -135,6 +160,7 @@ export function ReadingsPage() {
       await saveFieldCache(cacheKey(pid), roster);
     } catch (err) {
       const cached = await readFieldCache<RosterCache>(cacheKey(pid));
+      if (generation !== rosterLoadGeneration.current) return;
       if (cached?.data) {
         setMeters(cached.data.meters);
         setReadings(cached.data.readings);
@@ -144,11 +170,32 @@ export function ReadingsPage() {
         setPageError(err instanceof Error ? err.message : 'فشل تحميل بيانات القراءة');
       }
     } finally {
-      setLoading(false);
+      if (generation === rosterLoadGeneration.current) setLoading(false);
     }
-  }, [currentProject]);
+  }, [currentProject, user?.id]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    setMeters([]);
+    setReadings([]);
+    setTenantName('');
+    setSelectedMeter(null);
+    setSearch('');
+    setShowResults(false);
+    setCapturedPhoto(null);
+    setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
+    setFormError(null);
+    setPageError(null);
+    setOcrProcessing(false);
+    setOcrFailed(false);
+    setManualEntry(false);
+    setReviewNotes({});
+    setReviewSaving(null);
+    setQueueSyncError(null);
+    setQueueRefreshing(false);
+    setLoading(!!currentProject && !!user?.id);
+    void load();
+    return () => { rosterLoadGeneration.current += 1; };
+  }, [load, currentProject?.id, user?.id]);
 
   useEffect(() => {
     if (!currentProject) return;
@@ -234,7 +281,7 @@ export function ReadingsPage() {
   };
 
   const save = async () => {
-    if (!selectedMeter || !currentProject || !profile) return;
+    if (!selectedMeter || !currentProject || !profile || !user?.id) return;
     setFormError(null);
     if (alreadyReadToday) { setFormError('لا يمكن تسجيل أكثر من قراءة لنفس العداد في نفس التاريخ.'); return; }
     if (!capturedPhoto) { setFormError('تصوير العداد مطلوب قبل الحفظ.'); return; }
@@ -269,7 +316,7 @@ export function ReadingsPage() {
         aiModel: manualEntry ? null : 'local-ocr',
         detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial,
         notes: form.notes || null,
-      }, capturedPhoto.file);
+      }, capturedPhoto.file, user.id);
 
       // Persist the capture and its evidence before any network request. The queue's
       // clientId is the idempotency key used by both Storage and the governed RPC.
@@ -356,7 +403,7 @@ export function ReadingsPage() {
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <StatCard title="عدادات نشطة" value={formatNumber(meters.length)} icon={Gauge} color="primary"/>
         <StatCard title="قراءات مسجلة" value={formatNumber(readings.length)} icon={CheckCircle} color="success"/>
-        <StatCard title="آخر مزامنة" value={online ? 'متصل' : 'محلي'} icon={Clock3} color={online ? 'success' : 'warning'}/>
+        <StatCard title="حالة الاتصال" value={online ? 'متصل' : 'محلي'} icon={Clock3} color={online ? 'success' : 'warning'}/>
       </div>
 
       <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">

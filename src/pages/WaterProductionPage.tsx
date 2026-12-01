@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Clock3, Droplets, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { MeterCamera } from '@/components/MeterCamera';
 import { Modal } from '@/components/ui/Modal';
 import { formatNumber } from '@/lib/utils';
+import { reconcileAfterRPCError } from '@/lib/water-production-reconcile';
 import type { Pump, Well } from '@/types';
 
 type ProductionMeter = {
@@ -31,6 +32,32 @@ type ProductionCycle = {
 };
 
 type Photo = { file: File; previewUrl: string };
+type ProductionQueryStatus = 'pending' | 'success' | 'error' | 'unavailable';
+type ProductionReadiness = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
+type ProductionQueryStatuses = { meters: ProductionQueryStatus; pumps: ProductionQueryStatus; wells: ProductionQueryStatus; cycles: ProductionQueryStatus };
+type ProductionQueryDiagnostic = { httpStatus: number | null; errorCode: string | null; sqlState: string | null; rowCount: number | null };
+type ProductionQueryDiagnostics = { meters: ProductionQueryDiagnostic; pumps: ProductionQueryDiagnostic; wells: ProductionQueryDiagnostic; cycles: ProductionQueryDiagnostic };
+type ProductionQueryResponse<T> = { data: T[] | null; error: { code?: string } | null; status: number };
+type ProductionQueryOutcome<T> = ProductionQueryResponse<T> | { data: null; error: { code: 'CLIENT_TRANSPORT_ERROR' }; status: null };
+
+function normalizeProductionQuery<T>(result: PromiseSettledResult<ProductionQueryResponse<T>>): ProductionQueryOutcome<T> {
+  return result.status === 'fulfilled'
+    ? result.value
+    : { data: null, error: { code: 'CLIENT_TRANSPORT_ERROR' }, status: null };
+}
+
+function describeProductionQuery<T>(result: ProductionQueryOutcome<T>): ProductionQueryDiagnostic {
+  const rawCode = result.error?.code;
+  const errorCode = rawCode && (/^[0-9A-Z]{5}$/.test(rawCode) || /^PGRST[0-9]{3}$/.test(rawCode))
+    ? rawCode
+    : result.error ? 'UNCLASSIFIED' : null;
+  return {
+    httpStatus: typeof result.status === 'number' && Number.isInteger(result.status) && result.status >= 100 && result.status <= 599 ? result.status : null,
+    errorCode,
+    sqlState: rawCode && /^[0-9A-Z]{5}$/.test(rawCode) ? rawCode : null,
+    rowCount: result.error ? null : (result.data ?? []).length,
+  };
+}
 
 export function WaterProductionPage() {
   const { currentProject } = useProject();
@@ -49,6 +76,14 @@ export function WaterProductionPage() {
   const [saving, setSaving] = useState(false);
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [readiness, setReadiness] = useState<ProductionReadiness>('idle');
+  const [queryStatuses, setQueryStatuses] = useState<ProductionQueryStatuses>({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
+  const [queryDiagnostics, setQueryDiagnostics] = useState<ProductionQueryDiagnostics>({
+    meters: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    pumps: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+  });
   const [showMeterForm, setShowMeterForm] = useState(false);
   const [meterForm, setMeterForm] = useState({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
 
@@ -57,29 +92,118 @@ export function WaterProductionPage() {
   const selectedPump = selectedMeter ? pumps.find((p) => p.id === selectedMeter.pump_id) : null;
   const selectedWell = selectedMeter ? wells.find((w) => w.id === selectedMeter.well_id) : null;
 
-  const load = async () => {
-    if (!currentProject) return;
+  const loadGeneration = useRef(0);
+  const mountedRef = useRef(false);
+  const activeProjectId = useRef(currentProject?.id);
+  const writeSequence = useRef<Record<string, number>>({});
+  const beginWrite = (key: string, projectId: string | undefined) => {
+    const token = (writeSequence.current[key] || 0) + 1;
+    writeSequence.current[key] = token;
+    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+  };
+  useLayoutEffect(() => {
+    const projectId = currentProject?.id;
+    if (activeProjectId.current === projectId) return;
+    activeProjectId.current = projectId;
+    lastLoadedProjectId.current = projectId;
+    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
+    loadGeneration.current += 1;
+    setMeters([]);
+    setPumps([]);
+    setWells([]);
+    setCycles([]);
+    setActiveCycle(null);
+    setSelectedMeterId('');
+    setPhoto(null);
+    setReading('');
+    setDetectedSerial(null);
+    setOcrConfidence(null);
+    setPhase('start');
+    setShowMeterForm(false);
+    setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
     setError(null);
-    const pid = currentProject.id;
-    const [m, p, w, c] = await Promise.all([
-      supabase.from('water_production_meters').select('*').eq('project_id', pid).eq('status', 'active').order('meter_number'),
-      supabase.from('pumps').select('*').eq('project_id', pid).order('code'),
-      supabase.from('wells').select('*').eq('project_id', pid).order('code'),
-      supabase.from('pump_operation_cycles').select('*').eq('project_id', pid).order('started_at', { ascending: false }).limit(30),
-    ]);
-    const firstError = m.error || p.error || w.error || c.error;
-    if (firstError) throw firstError;
-    setMeters((m.data ?? []) as ProductionMeter[]);
-    setPumps((p.data ?? []) as Pump[]);
-    setWells((w.data ?? []) as Well[]);
-    const rows = (c.data ?? []) as ProductionCycle[];
-    setCycles(rows);
-    const running = rows.find((row) => row.status === 'running') ?? null;
-    setActiveCycle(running);
-    if (!selectedMeterId && m.data?.[0]) setSelectedMeterId(m.data[0].id);
+    setReadiness('idle');
+    setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
+    setQueryDiagnostics({
+      meters: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      pumps: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    });
+  }, [currentProject?.id]);
+  const lastLoadedProjectId = useRef(currentProject?.id);
+  const load = async () => {
+    const pid=currentProject?.id;
+    if(!mountedRef.current||activeProjectId.current!==pid)return;
+    const requestId=++loadGeneration.current;
+    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
+    if(!pid){
+      lastLoadedProjectId.current=undefined;
+      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
+    }
+    if(lastLoadedProjectId.current!==pid){
+      lastLoadedProjectId.current=pid;
+      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
+    }
+    setError(null);
+    setReadiness('loading');
+    setQueryStatuses({ meters: 'pending', pumps: 'pending', wells: 'pending', cycles: 'pending' });
+    setQueryDiagnostics({
+      meters: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      pumps: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+      cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
+    });
+    try {
+      const [mSettled, pSettled, wSettled, cSettled] = await Promise.allSettled([
+        supabase.from('water_production_meters').select('*').eq('project_id',pid).eq('status','active').order('meter_number'),
+        supabase.from('pumps').select('*').eq('project_id',pid).order('code'),
+        supabase.from('wells').select('*').eq('project_id',pid).order('code'),
+        supabase.from('pump_operation_cycles').select('*').eq('project_id',pid).order('started_at',{ascending:false}).limit(30),
+      ]);
+      if(!isCurrent())return;
+      const m = normalizeProductionQuery<ProductionMeter>(mSettled);
+      const p = normalizeProductionQuery<Pump>(pSettled);
+      const w = normalizeProductionQuery<Well>(wSettled);
+      const c = normalizeProductionQuery<ProductionCycle>(cSettled);
+      const diagnostics: ProductionQueryDiagnostics = {
+        meters: describeProductionQuery(m),
+        pumps: describeProductionQuery(p),
+        wells: describeProductionQuery(w),
+        cycles: describeProductionQuery(c),
+      };
+      setQueryDiagnostics(diagnostics);
+      setQueryStatuses({
+        meters: m.error ? 'error' : 'success',
+        pumps: p.error ? 'error' : 'success',
+        wells: w.error ? 'error' : 'success',
+        cycles: c.error ? 'error' : 'success',
+      });
+      const firstError=m.error||p.error||w.error||c.error;
+      if(firstError)throw new Error('PRODUCTION_QUERY_FAILED');
+      const meterRows=(m.data??[]) as ProductionMeter[];
+      const rows=(c.data??[]) as ProductionCycle[];
+      setMeters(meterRows);setPumps((p.data??[]) as Pump[]);setWells((w.data??[]) as Well[]);setCycles(rows);
+      const running=rows.find(row=>row.status==='running')??null;
+      setActiveCycle(running);
+      setSelectedMeterId(current=>running?.production_meter_id||(meterRows.some(meter=>meter.id===current)?current:meterRows[0]?.id||''));
+      setReadiness(meterRows.length > 0 ? 'ready' : 'empty');
+    } catch(e) {
+      if(isCurrent()) {
+        setReadiness('error');
+        setQueryStatuses(current => Object.fromEntries(Object.entries(current).map(([key, status]) => [key, status === 'pending' ? 'unavailable' : status])) as ProductionQueryStatuses);
+        setError('تعذر تحميل بيانات إنتاج المياه. يرجى المحاولة لاحقاً.');
+      }
+    }
   };
 
-  useEffect(() => { void load().catch((e) => setError(e instanceof Error ? e.message : 'تعذر تحميل إنتاج المياه.')); }, [currentProject]);
+  useEffect(()=>{
+    mountedRef.current=true;
+    void load();
+    return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
+  },[currentProject?.id]);
 
   useEffect(() => {
     if (activeCycle) {
@@ -108,6 +232,11 @@ export function WaterProductionPage() {
   };
 
   const capture = async (file: File, previewUrl: string) => {
+    const projectId = currentProject?.id;
+    const meterSnapshot = selectedMeter ? { ...selectedMeter } : null;
+    const phaseSnapshot = phase;
+    const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
+    const isCurrent = beginWrite('captureProductionPhoto', projectId);
     setPhoto({ file, previewUrl });
     setReading('');
     setDetectedSerial(null);
@@ -117,29 +246,30 @@ export function WaterProductionPage() {
     try {
       const { recognizeMeterImage } = await import('@/lib/meter-ocr');
       const result = await recognizeMeterImage(file, {
-        knownMeterNumber: selectedMeter?.serial_number || selectedMeter?.meter_number,
-        previousReading: phase === 'stop' && activeCycle ? undefined : selectedMeter?.initial_reading,
+        knownMeterNumber: meterSnapshot?.serial_number || meterSnapshot?.meter_number,
+        previousReading: phaseSnapshot === 'stop' && cycleSnapshot ? undefined : meterSnapshot?.initial_reading,
       });
       if (result.readingValue == null || result.readingAmbiguous) {
         throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
       }
-      setReading(String(result.readingValue));
-      setDetectedSerial(result.detectedMeterSerialNumber || selectedMeter?.serial_number || null);
-      setOcrConfidence(result.readingConfidence);
+      if (isCurrent()) {
+        setReading(String(result.readingValue));
+        setDetectedSerial(result.detectedMeterSerialNumber || meterSnapshot?.serial_number || null);
+        setOcrConfidence(result.readingConfidence);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر تحليل صورة عداد الإنتاج.');
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر تحليل صورة عداد الإنتاج.');
     } finally {
-      setOcrProcessing(false);
+      if (isCurrent()) setOcrProcessing(false);
     }
   };
 
-  const uploadEvidence = async () => {
-    if (!currentProject || !selectedMeter || !photo) throw new Error('صورة العداد مطلوبة.');
+  const uploadEvidence = async (projectId: string, meterId: string, file: File) => {
     const id = crypto.randomUUID();
-    const extension = photo.file.type.includes('png') ? 'png' : photo.file.type.includes('webp') ? 'webp' : 'jpg';
-    const path = `${currentProject.id}/production/${selectedMeter.id}/${id}.${extension}`;
-    const result = await supabase.storage.from('meter-readings').upload(path, photo.file, {
-      contentType: photo.file.type || 'image/jpeg',
+    const extension = file.type.includes('png') ? 'png' : file.type.includes('webp') ? 'webp' : 'jpg';
+    const path = `${projectId}/production/${meterId}/${id}.${extension}`;
+    const result = await supabase.storage.from('meter-readings').upload(path, file, {
+      contentType: file.type || 'image/jpeg',
       upsert: false,
     });
     if (result.error) throw new Error(`تعذر حفظ صورة عداد الإنتاج: ${result.error.message}`);
@@ -148,20 +278,31 @@ export function WaterProductionPage() {
 
   const submit = async () => {
     if (!currentProject || !selectedMeter) return;
-    const value = Number(reading);
+    const projectId = currentProject.id;
+    const meterSnapshot = { ...selectedMeter };
+    const photoSnapshot = photo;
+    const phaseSnapshot = phase;
+    const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
+    const readingSnapshot = reading;
+    const serialSnapshot = detectedSerial;
+    const confidenceSnapshot = ocrConfidence;
+    const isCurrent = beginWrite('submitProductionReading', projectId);
+    const value = Number(readingSnapshot);
     if (!Number.isFinite(value) || value < 0) {
       setError('قراءة عداد الإنتاج غير صحيحة.');
       return;
     }
-    if (!photo) {
+    if (!photoSnapshot) {
       setError('تصوير عداد الإنتاج مطلوب عند بداية التشغيل ونهايته.');
       return;
     }
     setSaving(true);
     setError(null);
     let imagePath: string | null = null;
+    let deleteEvidenceOnCaptureFailure = false;
+    let serverWriteConfirmed = false;
     try {
-      imagePath = await uploadEvidence();
+      imagePath = await uploadEvidence(projectId, meterSnapshot.id, photoSnapshot.file);
       const gps = await new Promise<{ lat: number | null; lng: number | null; accuracy: number | null }>((resolve) => {
         if (!navigator.geolocation) return resolve({ lat: null, lng: null, accuracy: null });
         navigator.geolocation.getCurrentPosition(
@@ -170,57 +311,152 @@ export function WaterProductionPage() {
           { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
         );
       });
-      const { data: readingId, error: captureError } = await supabase.rpc('mizan_capture_water_production_reading', {
-        p_production_meter_id: selectedMeter.id,
+
+      const captureResponse = await supabase.rpc('mizan_capture_water_production_reading', {
+        p_production_meter_id: meterSnapshot.id,
         p_reading_value: value,
         p_captured_at: new Date().toISOString(),
-        p_capture_phase: phase,
+        p_capture_phase: phaseSnapshot,
         p_image_url: imagePath,
         p_gps_lat: gps.lat,
         p_gps_lng: gps.lng,
         p_gps_accuracy: gps.accuracy,
         p_notes: null,
-        p_detected_serial_number: detectedSerial,
-        p_ai_confidence: ocrConfidence,
+        p_detected_serial_number: serialSnapshot,
+        p_ai_confidence: confidenceSnapshot,
         p_ai_model: 'local-tesseract',
       });
-      if (captureError) throw captureError;
 
-      if (phase === 'start') {
+      let readingId = captureResponse.data;
+      if (captureResponse.error) {
+        const reconciliation = await reconcileAfterRPCError({
+          rpcType: 'capture',
+          error: captureResponse.error,
+          fetchServerState: async () => {
+            const { data, error: queryError } = await supabase
+              .from('water_production_readings')
+              .select('id')
+              .eq('project_id', projectId)
+              .eq('production_meter_id', meterSnapshot.id)
+              .eq('capture_phase', phaseSnapshot)
+              .eq('image_url', imagePath)
+              .maybeSingle();
+            if (queryError) throw queryError;
+            return data ? { kind: 'reading' as const, readingId: data.id } : null;
+          },
+        });
+        if (reconciliation.action === 'treat-as-success' && reconciliation.state.kind === 'reading') {
+          readingId = reconciliation.state.readingId;
+          serverWriteConfirmed = true;
+        } else if (reconciliation.action === 'treat-as-failure') {
+          deleteEvidenceOnCaptureFailure = true;
+          throw captureResponse.error;
+        } else {
+          throw new Error('حالة حفظ قراءة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+        }
+      } else {
+        serverWriteConfirmed = true;
+      }
+
+      if (!readingId) throw new Error('لم يُرجع الخادم معرّف قراءة إنتاج صالحاً.');
+
+      if (phaseSnapshot === 'start') {
         const { error: startError } = await supabase.rpc('mizan_start_pump_operation_cycle', {
-          p_production_meter_id: selectedMeter.id,
+          p_production_meter_id: meterSnapshot.id,
           p_reading_id: readingId,
           p_started_at: new Date().toISOString(),
           p_notes: null,
         });
-        if (startError) throw startError;
+        if (startError) {
+          const reconciliation = await reconcileAfterRPCError({
+            rpcType: 'start',
+            error: startError,
+            fetchServerState: async () => {
+              const { data, error: queryError } = await supabase
+                .from('pump_operation_cycles')
+                .select('id,status')
+                .eq('project_id', projectId)
+                .eq('start_reading_id', readingId)
+                .maybeSingle();
+              if (queryError) throw queryError;
+              return data
+                ? { kind: 'cycle' as const, cycleId: data.id, status: data.status as 'running' | 'completed' | 'cancelled' | 'review_required' }
+                : null;
+            },
+          });
+          if (reconciliation.action === 'treat-as-success') {
+            serverWriteConfirmed = true;
+          } else if (reconciliation.action === 'treat-as-failure') {
+            throw startError;
+          } else {
+            throw new Error('حالة بدء دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+          }
+        } else {
+          serverWriteConfirmed = true;
+        }
       } else {
-        if (!activeCycle) throw new Error('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
+        if (!cycleSnapshot) throw new Error('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
         const { error: stopError } = await supabase.rpc('mizan_stop_pump_operation_cycle', {
-          p_cycle_id: activeCycle.id,
+          p_cycle_id: cycleSnapshot.id,
           p_reading_id: readingId,
           p_stopped_at: new Date().toISOString(),
           p_notes: null,
         });
-        if (stopError) throw stopError;
+        if (stopError) {
+          const reconciliation = await reconcileAfterRPCError({
+            rpcType: 'stop',
+            error: stopError,
+            fetchServerState: async () => {
+              const { data, error: queryError } = await supabase
+                .from('pump_operation_cycles')
+                .select('id,status')
+                .eq('project_id', projectId)
+                .eq('id', cycleSnapshot.id)
+                .maybeSingle();
+              if (queryError) throw queryError;
+              return data
+                ? { kind: 'cycle' as const, cycleId: data.id, status: data.status as 'running' | 'completed' | 'cancelled' | 'review_required' }
+                : null;
+            },
+          });
+          if (reconciliation.action === 'treat-as-success') {
+            serverWriteConfirmed = true;
+          } else if (reconciliation.action === 'treat-as-failure') {
+            throw stopError;
+          } else {
+            throw new Error('حالة إيقاف دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+          }
+        } else {
+          serverWriteConfirmed = true;
+        }
       }
 
-      setPhoto(null);
-      setReading('');
-      setDetectedSerial(null);
-      setOcrConfidence(null);
-      await load();
+      if (isCurrent()) {
+        setPhoto(null);
+        setReading('');
+        setDetectedSerial(null);
+        setOcrConfidence(null);
+        await load();
+      }
     } catch (e) {
-      if (imagePath) await supabase.storage.from('meter-readings').remove([imagePath]);
-      setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
+      if (imagePath && deleteEvidenceOnCaptureFailure) {
+        await supabase.storage.from('meter-readings').remove([imagePath]);
+      }
+      if (isCurrent()) {
+        if (serverWriteConfirmed) await load();
+        setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
+      }
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
   const registerMeter = async () => {
     if (!currentProject) return;
-    if (!meterForm.well_id || !meterForm.pump_id || !meterForm.meter_number.trim() || !meterForm.serial_number.trim()) {
+    const projectId = currentProject.id;
+    const meterInput = { ...meterForm };
+    const isCurrent = beginWrite('registerProductionMeter', projectId);
+    if (!meterInput.well_id || !meterInput.pump_id || !meterInput.meter_number.trim() || !meterInput.serial_number.trim()) {
       setError('البئر والمضخة ورقم عداد الإنتاج والرقم التسلسلي الفعلي مطلوبة.');
       return;
     }
@@ -228,24 +464,26 @@ export function WaterProductionPage() {
     setError(null);
     try {
       const { data, error: rpcError } = await supabase.rpc('mizan_register_water_production_meter', {
-        p_project_id: currentProject.id,
-        p_well_id: meterForm.well_id,
-        p_pump_id: meterForm.pump_id,
-        p_meter_number: meterForm.meter_number.trim(),
-        p_serial_number: meterForm.serial_number.trim() || null,
-        p_initial_reading: Number(meterForm.initial_reading || 0),
+        p_project_id: projectId,
+        p_well_id: meterInput.well_id,
+        p_pump_id: meterInput.pump_id,
+        p_meter_number: meterInput.meter_number.trim(),
+        p_serial_number: meterInput.serial_number.trim() || null,
+        p_initial_reading: Number(meterInput.initial_reading || 0),
         p_installed_at: null,
         p_notes: null,
       });
       if (rpcError) throw rpcError;
-      setShowMeterForm(false);
-      setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
-      await load();
-      setSelectedMeterId(data);
+      if (isCurrent()) {
+        setShowMeterForm(false);
+        setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
+        await load();
+        setSelectedMeterId(data);
+      }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر تسجيل عداد الإنتاج.');
+      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر تسجيل عداد الإنتاج.');
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
 
@@ -258,7 +496,32 @@ export function WaterProductionPage() {
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
 
   return (
-    <div className="space-y-6 animate-fade-in" dir="rtl">
+    <div
+      className="space-y-6 animate-fade-in"
+      dir="rtl"
+      data-testid="water-production-readiness"
+      data-readiness={readiness}
+      data-meters-status={queryStatuses.meters}
+      data-pumps-status={queryStatuses.pumps}
+      data-wells-status={queryStatuses.wells}
+      data-cycles-status={queryStatuses.cycles}
+      data-meters-http-status={queryDiagnostics.meters.httpStatus ?? 'unavailable'}
+      data-meters-error-code={queryDiagnostics.meters.errorCode ?? 'not_applicable'}
+      data-meters-sqlstate={queryDiagnostics.meters.sqlState ?? 'not_applicable'}
+      data-meters-row-count={queryDiagnostics.meters.rowCount ?? 'not_applicable'}
+      data-pumps-http-status={queryDiagnostics.pumps.httpStatus ?? 'unavailable'}
+      data-pumps-error-code={queryDiagnostics.pumps.errorCode ?? 'not_applicable'}
+      data-pumps-sqlstate={queryDiagnostics.pumps.sqlState ?? 'not_applicable'}
+      data-pumps-row-count={queryDiagnostics.pumps.rowCount ?? 'not_applicable'}
+      data-wells-http-status={queryDiagnostics.wells.httpStatus ?? 'unavailable'}
+      data-wells-error-code={queryDiagnostics.wells.errorCode ?? 'not_applicable'}
+      data-wells-sqlstate={queryDiagnostics.wells.sqlState ?? 'not_applicable'}
+      data-wells-row-count={queryDiagnostics.wells.rowCount ?? 'not_applicable'}
+      data-cycles-http-status={queryDiagnostics.cycles.httpStatus ?? 'unavailable'}
+      data-cycles-error-code={queryDiagnostics.cycles.errorCode ?? 'not_applicable'}
+      data-cycles-sqlstate={queryDiagnostics.cycles.sqlState ?? 'not_applicable'}
+      data-cycles-row-count={queryDiagnostics.cycles.rowCount ?? 'not_applicable'}
+    >
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900">إنتاج المياه وتشغيل المضخات</h1>
@@ -304,7 +567,7 @@ export function WaterProductionPage() {
                 <span className="text-sm font-semibold text-warning-700">{cycleDuration}</span>
               </div>
               <div className="rounded-xl bg-warning-50 p-4 mb-5 text-sm text-warning-900">صوّر عداد الإنتاج الآن عند إيقاف المضخة. سيحسب النظام إنتاج هذه الدورة من فرق القراءتين.</div>
-              <MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} />
+              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div><label className="label-field">قراءة الإيقاف</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
@@ -319,7 +582,7 @@ export function WaterProductionPage() {
                 <div><h2 className="font-bold">بدء دورة تشغيل</h2><p className="text-sm text-neutral-500 mt-1">صورة + قراءة عداد الإنتاج عند تشغيل المضخة.</p></div>
                 <Play size={22} className="text-primary-700" />
               </div>
-              <MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} />
+              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div><label className="label-field">قراءة البداية</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
