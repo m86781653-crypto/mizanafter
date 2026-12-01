@@ -68,8 +68,8 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(registry["phase"],"image_pull")
         self.assertEqual(registry["phase_basis"],"error_line")
         self.assertIn("registry_rate_limit",registry["error_families"])
-        self.assertEqual(permission["phase"],"unknown")
-        self.assertEqual(permission["phase_basis"],"unknown")
+        self.assertEqual(permission["phase"],"image_pull")
+        self.assertEqual(permission["phase_basis"],"preceding_context")
         self.assertIn("permission_or_execution",permission["error_families"])
 
     def test_line_evidence_is_sanitized_per_record(self):
