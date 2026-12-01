@@ -7,6 +7,8 @@ on:
       - delivery/isolated-engineering-fixes-20261126
     paths:
       - .github/workflows/a3-rls-preparation-diagnostic.yml
+      - supabase/migrations/**
+      - supabase/tests/a3_rls_authorization_fixture.sql
 
 permissions:
   contents: read
@@ -57,7 +59,8 @@ jobs:
           : "${DB_URL:?Missing local DB_URL}"
           supabase db reset --local --no-seed
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql >/dev/null
-          echo "Repository migrations and existing synthetic fixture applied to ephemeral local CI only."
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/a3_rls_authorization_fixture.sql >/dev/null
+          echo "Repository migrations and synthetic A3 Auth fixtures applied to ephemeral local CI only."
 
       - name: Verify permission and role catalogs (read-only)
         id: permissions
@@ -173,19 +176,56 @@ jobs:
           SQL
 
 
-      - name: Measure application query plans (read-only, isolated local Supabase)
+      - name: Measure five application query plans across real Auth sessions (read-only, isolated local Supabase)
         id: performance
         shell: bash
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
           : "${DB_URL:?Missing local DB_URL}"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          export API_URL LOCAL_PUBLIC_API_KEY
           python3 - "$DB_URL" "$RUNNER_TEMP/a3-performance-test-infra.json" "$GITHUB_SHA" "$GITHUB_RUN_ID" <<'PY'
-          import json, math, statistics, subprocess, sys
+          import base64, json, math, statistics, subprocess, sys, os, urllib.request
           from pathlib import Path
 
           db_url, output_path, commit_sha, run_id = sys.argv[1:]
+          api_url = os.environ["API_URL"].rstrip("/")
+          public_key = os.environ["LOCAL_PUBLIC_API_KEY"]
           project = "00000000-0000-4000-8000-000000000924"
+          password = "A3IsolatedOnly#Run463165#2026"
+
+          def auth_subject(email):
+              body = json.dumps({"email": email, "password": password}).encode()
+              request = urllib.request.Request(
+                  api_url + "/auth/v1/token?grant_type=password",
+                  data=body,
+                  headers={"apikey": public_key, "Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      payload = json.loads(response.read())
+              except Exception:
+                  raise RuntimeError("Local Auth sign-in failed for performance session; response suppressed")
+              token = payload.get("access_token")
+              if not isinstance(token, str) or token.count(".") != 2:
+                  raise RuntimeError("Local Auth did not return a valid JWT; token suppressed")
+              encoded = token.split(".")[1]
+              claims = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+              subject = claims.get("sub")
+              if claims.get("role") != "authenticated" or not isinstance(subject, str):
+                  raise RuntimeError("Local Auth JWT role/subject validation failed; claims suppressed")
+              return subject
+
+          sessions = [
+              ("alpha", auth_subject("a3-alpha@test.invalid")),
+              ("beta", auth_subject("a3-beta@test.invalid")),
+              ("central_governance", auth_subject("a3-central@test.invalid")),
+          ]
+
           queries = [
               ("meters", f"""
                 SELECT m.*, c.name_ar AS customer_name_ar, c.customer_number
@@ -233,15 +273,23 @@ jobs:
               ordered = sorted(values)
               return ordered[max(0, math.ceil(p * len(ordered)) - 1)]
 
-          def run_explain(sql):
+          def run_explain(sql, subject):
+              env = os.environ.copy()
+              # Use the Auth-issued subject and authenticated database role as PostgREST does.
+              # No service_role token, service_role database role, or SET LOCAL ROLE is used.
+              env["PGOPTIONS"] = (
+                  "-c role=authenticated"
+                  " -c request.jwt.claim.sub=" + subject +
+                  " -c request.jwt.claim.role=authenticated"
+              )
               command = [
                   "psql", db_url, "-X", "-v", "ON_ERROR_STOP=1",
                   "-A", "-t", "-P", "pager=off",
-                  "-c", "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql
+                  "-c", "EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) " + sql
               ]
-              result = subprocess.run(command, capture_output=True, text=True, check=False)
+              result = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
               if result.returncode != 0:
-                  raise RuntimeError("EXPLAIN ANALYZE failed for an application query; raw database output suppressed")
+                  raise RuntimeError("RLS-enabled EXPLAIN ANALYZE failed; raw database output suppressed")
               try:
                   payload = json.loads(result.stdout.strip())
                   return payload[0]
@@ -253,102 +301,123 @@ jobs:
               for child in node.get("Plans", []):
                   yield from walk(child)
 
+          rls_check = subprocess.run(
+              ["psql", db_url, "-X", "-v", "ON_ERROR_STOP=1", "-A", "-t", "-c",
+               "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+               "WHERE n.nspname='public' AND c.relname IN "
+               "('meters','meter_readings','payments','invoices','customers') AND c.relrowsecurity"],
+              capture_output=True, text=True, check=False
+          )
+          if rls_check.returncode != 0 or rls_check.stdout.strip() != "5":
+              raise RuntimeError("RLS is not enabled on all five measured relations")
+
+          version_result = subprocess.run(
+              ["psql", db_url, "-X", "-v", "ON_ERROR_STOP=1", "-A", "-t", "-c", "SHOW server_version"],
+              capture_output=True, text=True, check=False
+          )
+          if version_result.returncode != 0:
+              raise RuntimeError("Could not capture isolated PostgreSQL version")
+          database_version = version_result.stdout.strip()
+
           results = []
-          stop_all = False
-          for label, sql in queries:
-              warmups = [run_explain(sql) for _ in range(5)]
-              warmup_exec = [float(x["Execution Time"]) for x in warmups]
-              warmup_median = statistics.median(warmup_exec)
-              samples = []
-              sustained = 0
-              trigger = False
-              last_plan = warmups[-1]
+          for session_name, subject in sessions:
+              for label, sql in queries:
+                  warmups = [run_explain(sql, subject) for _ in range(5)]
+                  warmup_exec = [float(x["Execution Time"]) for x in warmups]
+                  warmup_median = statistics.median(warmup_exec)
+                  samples = []
+                  streak = 0
+                  max_streak = 0
+                  for _ in range(31):
+                      plan = run_explain(sql, subject)
+                      sample = {
+                          "planning_ms": float(plan.get("Planning Time", 0.0)),
+                          "execution_ms": float(plan.get("Execution Time", 0.0)),
+                      }
+                      samples.append(sample)
+                      if sample["execution_ms"] > warmup_median * 1.20:
+                          streak += 1
+                          max_streak = max(max_streak, streak)
+                      else:
+                          streak = 0
 
-              for _ in range(31):
-                  plan = run_explain(sql)
                   last_plan = plan
-                  sample = {
-                      "planning_ms": float(plan.get("Planning Time", 0.0)),
-                      "execution_ms": float(plan.get("Execution Time", 0.0)),
+                  root = last_plan.get("Plan", {})
+                  nodes = list(walk(root))
+                  scan_types = {
+                      "Seq Scan", "Index Scan", "Index Only Scan",
+                      "Bitmap Heap Scan", "Bitmap Index Scan", "Tid Scan"
                   }
-                  samples.append(sample)
-                  if sample["execution_ms"] > warmup_median * 1.20:
-                      sustained += 1
-                  else:
-                      sustained = 0
-                  if sustained >= 3:
-                      trigger = True
-                      break
-
-              root = last_plan.get("Plan", {})
-              nodes = list(walk(root))
-              scan_types = {
-                  "Seq Scan", "Index Scan", "Index Only Scan",
-                  "Bitmap Heap Scan", "Bitmap Index Scan", "Tid Scan"
-              }
-              scan_nodes = [
-                  {
-                      "node_type": n.get("Node Type"),
-                      "relation": n.get("Relation Name"),
-                      "actual_rows": n.get("Actual Rows"),
-                      "actual_loops": n.get("Actual Loops"),
-                      "shared_hit_blocks": n.get("Shared Hit Blocks", 0),
-                      "shared_read_blocks": n.get("Shared Read Blocks", 0),
-                  }
-                  for n in nodes if n.get("Node Type") in scan_types
-              ]
-              execution = [x["execution_ms"] for x in samples]
-              planning = [x["planning_ms"] for x in samples]
-              results.append({
-                  "table_query": label,
-                  "status": "STOPPED_SUSTAINED_GT20_PERCENT" if trigger else "MEASURED",
-                  "warmup_count": len(warmups),
-                  "measured_count": len(samples),
-                  "warmup_execution_median_ms": round(warmup_median, 6),
-                  "planning_median_ms": round(statistics.median(planning), 6) if planning else None,
-                  "planning_p95_ms": round(percentile(planning, .95), 6) if len(planning) >= 20 else None,
-                  "execution_median_ms": round(statistics.median(execution), 6) if execution else None,
-                  "execution_p95_ms": round(percentile(execution, .95), 6) if len(execution) >= 20 else None,
-                  "root_node_type": root.get("Node Type"),
-                  "root_actual_rows": root.get("Actual Rows"),
-                  "root_actual_loops": root.get("Actual Loops"),
-                  "root_shared_hit_blocks": root.get("Shared Hit Blocks", 0),
-                  "root_shared_read_blocks": root.get("Shared Read Blocks", 0),
-                  "scan_nodes": scan_nodes,
-                  "p95_status": "AVAILABLE" if len(samples) >= 20 else "INSUFFICIENT_SAMPLES_STOPPED_EARLY",
-                  "regression_baseline": "median of 5 warm-up execution times; 3 consecutive measured samples >120% stops the entire round",
-              })
-              if trigger:
-                  stop_all = True
-                  break
+                  scan_nodes = [
+                      {
+                          "node_type": n.get("Node Type"),
+                          "relation": n.get("Relation Name"),
+                          "actual_rows": n.get("Actual Rows"),
+                          "actual_loops": n.get("Actual Loops"),
+                          "shared_hit_blocks": n.get("Shared Hit Blocks", 0),
+                          "shared_read_blocks": n.get("Shared Read Blocks", 0),
+                      }
+                      for n in nodes if n.get("Node Type") in scan_types
+                  ]
+                  execution = [x["execution_ms"] for x in samples]
+                  planning = [x["planning_ms"] for x in samples]
+                  results.append({
+                      "session": session_name,
+                      "table_query": label,
+                      "status": "MEASURED",
+                      "warmup_count": len(warmups),
+                      "measured_count": len(samples),
+                      "warmup_execution_median_ms": round(warmup_median, 6),
+                      "planning_median_ms": round(statistics.median(planning), 6),
+                      "planning_p95_ms": round(percentile(planning, .95), 6),
+                      "execution_median_ms": round(statistics.median(execution), 6),
+                      "execution_p95_ms": round(percentile(execution, .95), 6),
+                      "root_node_type": root.get("Node Type"),
+                      "root_actual_rows": root.get("Actual Rows"),
+                      "root_actual_loops": root.get("Actual Loops"),
+                      "root_shared_hit_blocks": root.get("Shared Hit Blocks", 0),
+                      "root_shared_read_blocks": root.get("Shared Read Blocks", 0),
+                      "scan_nodes": scan_nodes,
+                      "regression_samples_over_20_percent": sum(1 for x in execution if x > warmup_median * 1.20),
+                      "max_consecutive_samples_over_20_percent": max_streak,
+                      "sustained_regression_observed": max_streak >= 3,
+                      "samples": samples,
+                  })
 
           report = {
-              "schema_version": 1,
+              "schema_version": 2,
               "commit": commit_sha,
               "workflow_run_id": run_id,
               "environment": "ephemeral local Supabase CI only",
+              "database_version": database_version,
               "measurement": {
-                  "method": "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)",
-                  "warmup_per_query": 5,
-                  "target_measured_repetitions_per_query": 31,
+                  "method": "EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)",
+                  "target_tables": ["meters", "meter_readings", "payments", "invoices", "customers"],
+                  "authenticated_sessions": ["alpha", "beta", "central_governance"],
+                  "warmup_per_session_query": 5,
+                  "measured_repetitions_per_session_query": 31,
                   "median_and_nearest_rank_p95": True,
-                  "queries_are_application_read_paths": True,
+                  "rls_enabled_for_all_target_tables": True,
+                  "auth_subjects_derived_from_local_password_grant_sessions": True,
                   "data_mutation": False,
-                  "migration_or_schema_change": False,
-                  "sustained_regression_stop_triggered": stop_all,
+                  "repository_migration_chain_applied_before_measurement": True,
+                  "synthetic_fixture_only": True,
+                  "pre_migration_comparison_available": False,
               },
               "queries": results,
               "limitations": [
-                  "Results describe only the ephemeral CI database and its fixture/data cardinality.",
+                  "Results describe only the ephemeral CI database, its synthetic fixture, and the captured PostgreSQL version.",
                   "They are not production latency measurements or a production capacity baseline.",
-                  "No index, migration, RLS, grant, RPC, or fixture was changed."
+                  "No pre-migration comparable measurement was captured in this run.",
               ]
           }
           rendered = json.dumps(report, sort_keys=True, indent=2) + "\n"
-          if any(x in rendered for x in (project, "postgres://", "postgresql://", "Bearer ", "eyJ")):
+          if len(results) != 15 or any(x["measured_count"] != 31 for x in results):
+              raise SystemExit("Five-table x three-session performance sample set is incomplete")
+          if any(x in rendered for x in (project, "postgres://", "postgresql://", "Bearer ", "eyJ", "A3IsolatedOnly")):
               raise SystemExit("Performance artifact sanitization validation failed")
           Path(output_path).write_text(rendered, encoding="utf-8")
-          print("Read-only query-plan measurement completed; aggregate metrics only, sensitive values suppressed.")
+          print("Five-table RLS query-plan measurement completed for three local Auth sessions; 31 samples per query; sensitive values suppressed.")
           PY
 
       - name: Upload sanitized performance evidence

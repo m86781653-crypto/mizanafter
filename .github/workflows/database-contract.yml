@@ -590,6 +590,22 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
 
+      - name: Run A3 RLS policy catalog and Table Grants contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/067_a3_rls_policy_catalog_contract.test.sql
+
+      - name: Prepare isolated A3 runtime authorization fixtures
+        id: a3_runtime_fixtures
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL}"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql >/dev/null
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/a3_rls_authorization_fixture.sql >/dev/null
+          echo "Synthetic A3 Auth and authorization fixtures prepared in ephemeral local Supabase."
+
       - name: Run operational cycle browser E2E (isolated local Supabase)
         id: operational_cycle_e2e
         if: steps.local_supabase.outcome == 'success'
@@ -604,7 +620,6 @@ jobs:
           LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
           : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
           export API_URL LOCAL_PUBLIC_API_KEY
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql
           export MIZAN_A3_SUPABASE_URL="$API_URL"
           export MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
           export VITE_SUPABASE_URL="$API_URL"
@@ -612,6 +627,19 @@ jobs:
           npm install --no-save --no-package-lock @playwright/test@1.55.0
           npx playwright install --with-deps chromium
           npx playwright test --config=playwright.operational-cycle.config.ts
+
+      - name: Run A3 real Auth authorization behavior tests
+        id: a3_auth_behavior
+        if: always() && steps.a3_runtime_fixtures.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${API_URL:?Missing local API_URL}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
+          export API_URL LOCAL_PUBLIC_API_KEY
+          node supabase/tests/a3_rls_authorization.integration.mjs
 
       - name: A3 authorization catalog evidence (isolated local Supabase)
         id: a3_authorization_catalog
