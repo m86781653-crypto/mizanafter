@@ -134,11 +134,23 @@ const deletedMeter = oneRow(
 );
 assert.ok(deletedMeter.id, 'project_manager meter delete did not return the affected row');
 
-const deletedCustomer = oneRow(
-  await api(projectManager, 'customers?id=eq.00000000-0000-4000-8000-000000000940&select=id', 'DELETE'),
-  'project_manager customer delete'
+const deniedCustomerDelete = await api(
+  projectManager,
+  'customers?id=eq.00000000-0000-4000-8000-000000000940&select=id',
+  'DELETE'
 );
-assert.ok(deletedCustomer.id, 'project_manager customer delete did not return the affected row');
+assert.ok([200, 204, 401, 403].includes(deniedCustomerDelete.status),
+  'customer DELETE did not return a controlled denial/empty result');
+if (Array.isArray(deniedCustomerDelete.data)) {
+  assert.equal(deniedCustomerDelete.data.length, 0,
+    'customer DELETE unexpectedly returned an affected row; del_customers is out of scope');
+}
+const customerAfterDeniedDelete = rows(
+  await api(projectManager, 'customers?id=eq.00000000-0000-4000-8000-000000000940&select=id', 'GET'),
+  'project_manager customer remains after denied DELETE'
+);
+assert.equal(customerAfterDeniedDelete.length, 1,
+  'customer DELETE changed a row despite del_customers being intentionally absent');
 
 const notification = oneRow(
   await api(projectManager, 'notifications?select=id,is_read', 'POST', {
