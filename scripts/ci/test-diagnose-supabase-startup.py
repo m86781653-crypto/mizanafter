@@ -1,31 +1,67 @@
 #!/usr/bin/env python3
-import importlib.util, json, unittest
+import importlib.util
+import json
+import unittest
 from pathlib import Path
 from unittest.mock import patch
-p=Path(__file__).with_name("diagnose-supabase-startup.py")
-s=importlib.util.spec_from_file_location("diag",p); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+
+source=Path(__file__).with_name("diagnose-supabase-startup.py")
+spec=importlib.util.spec_from_file_location("startup_diag",source)
+module=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
 class DiagnosticTests(unittest.TestCase):
- def test_signatures_are_counted_not_echoed(self):
-  x=m.counts("failed to pull image\ncontext deadline exceeded\nfatal opaque")
-  self.assertEqual(x["category_counts"]["image_pull_or_registry"],1)
-  self.assertEqual(x["category_counts"]["network_or_dns"],1)
-  self.assertEqual(x["signature_counts"]["context_deadline_exceeded"],1)
-  self.assertEqual(x["unclassified_error_line_count"],1)
-  self.assertNotIn("failed to pull",str(x))
- def test_signature_service_correlation_is_allowlisted(self):
-  x=m.counts("Error: toomanyrequests while pulling kong image")
-  self.assertEqual(x["service_signature_counts"]["registry_rate_limited"]["kong"],1)
-  self.assertNotIn("tenant-alpha",str(x))
- def test_service_allowlist(self):
-  self.assertEqual(m.service_name({"com.docker.compose.service":"db"}),"db")
-  self.assertEqual(m.service_name({"com.docker.compose.service":"tenant-alpha"}),"unknown_service")
- def test_snapshot_excludes_ids_images_and_env(self):
-  item=[{"Config":{"Labels":{"com.docker.compose.service":"auth"},"Env":["SECRET=hidden"]},"State":{"Status":"exited","ExitCode":1,"OOMKilled":False,"Error":""},"RestartCount":2}]
-  class R:
-   def __init__(self,code,out="",err=""): self.returncode=code; self.stdout=out; self.stderr=err
-  with patch.object(m,"docker",side_effect=[R(0,"container-id\n"),R(0,json.dumps(item)),R(0,"fatal error")]):
-   result=m.snapshot()
-  self.assertEqual(result["services"][0]["service"],"auth")
-  self.assertEqual(result["services"][0]["state"],"exited")
-  self.assertNotIn("container-id",str(result)); self.assertNotIn("SECRET",str(result)); self.assertNotIn("hidden",str(result))
-if __name__=="__main__": unittest.main()
+    def test_known_signatures_and_unclassified_line_evidence(self):
+        raw="Pulling image from registry\nfailed to pull image\ncontext deadline exceeded\nfatal opaque failure"
+        result=module.counts(raw)
+        self.assertEqual(result["category_counts"]["image_pull_or_registry"],1)
+        self.assertEqual(result["category_counts"]["network_or_dns"],1)
+        self.assertEqual(result["signature_counts"]["context_deadline_exceeded"],1)
+        self.assertEqual(result["unclassified_error_line_count"],1)
+        unknown=result["line_evidence"][-1]
+        self.assertEqual(unknown["classification"],"unclassified")
+        self.assertEqual(unknown["phase"],"image_pull")
+        self.assertIn("fatal",unknown["safe_terms"])
+        self.assertNotIn("fatal opaque failure",json.dumps(result))
+
+    def test_sensitive_values_never_enter_line_evidence(self):
+        raw=("failed request for tenant-acme 123e4567-e89b-12d3-a456-426614174000 "
+             "https://private.example/path?token=secret user@example.com bearer abc.def.ghi")
+        rendered=json.dumps(module.counts(raw))
+        self.assertNotIn("tenant-acme",rendered)
+        self.assertNotIn("123e4567",rendered)
+        self.assertNotIn("https://",rendered)
+        self.assertNotIn("private.example",rendered)
+        self.assertNotIn("user@example.com",rendered)
+        self.assertNotIn("secret",rendered)
+        self.assertNotIn("abc.def.ghi",rendered)
+
+    def test_service_correlation_is_allowlisted_and_contextual(self):
+        result=module.counts("Error: toomanyrequests while pulling kong image")
+        self.assertEqual(result["service_signature_counts"]["registry_rate_limited"]["kong"],1)
+        self.assertNotIn("tenant-alpha",str(result))
+
+    def test_service_allowlist(self):
+        self.assertEqual(module.service_name({"com.docker.compose.service":"db"}),"db")
+        self.assertEqual(module.service_name({"com.docker.compose.service":"tenant-alpha"}),"unknown_service")
+
+    def test_snapshot_excludes_ids_images_and_environment(self):
+        item=[{"Config":{"Labels":{"com.docker.compose.service":"auth"},"Env":["SECRET=hidden"],
+                         "Image":"private/image:tag"},
+               "State":{"Status":"exited","ExitCode":1,"OOMKilled":False,"Error":""},
+               "RestartCount":2}]
+        class Result:
+            def __init__(self,code,out="",err=""):
+                self.returncode=code; self.stdout=out; self.stderr=err
+        with patch.object(module,"docker",side_effect=[
+            Result(0,"container-id\n"),Result(0,json.dumps(item)),Result(0,"fatal error")
+        ]):
+            snapshot=module.snapshot()
+        rendered=json.dumps(snapshot)
+        self.assertEqual(snapshot["services"][0]["service"],"auth")
+        self.assertEqual(snapshot["services"][0]["state"],"exited")
+        for forbidden in ("container-id","SECRET","hidden","private/image:tag"):
+            self.assertNotIn(forbidden,rendered)
+
+if __name__=="__main__":
+    unittest.main()
