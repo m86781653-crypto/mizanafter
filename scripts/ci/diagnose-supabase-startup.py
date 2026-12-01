@@ -189,11 +189,11 @@ def registry_pull_evidence(text,attempt,config_path=None):
             continue
         # Fingerprint the actual result line, using adjacent lines only for safe metadata.
         result=pull_result_for_context(line)
-        if result=="unknown" and re.search(r"(?i)^\\s*pulling (?:image|images)\\b",line):
+        if result=="unknown" and re.search(r"(?i)^\s*pulling (?:image|images)\b",line):
             continue
-        context="\\n".join(lines[max(0,index-2):min(len(lines),index+3)])
+        context="\n".join(lines[max(0,index-2):min(len(lines),index+3)])
         registry_class=registry_class_for_context(context)
-        if result=="unknown" and not re.search(r"(?i)\\b(?:pull|image)\\b",context) and registry_class=="unknown":
+        if result=="unknown" and not re.search(r"(?i)\b(?:pull|image)\b",context) and registry_class=="unknown":
             continue
         response_code=None
         for pattern in HTTP_CODE_PATTERNS:
