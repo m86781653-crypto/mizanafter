@@ -173,6 +173,38 @@ jobs:
               --config-validation-log "$config_validation_log" \
               --resource-before "$resource_before" --events-since "$event_since"
 
+            # Emit only schema-validated service names, exit codes, fixed reason enums,
+            # and allowlisted excerpts. Raw Docker/CLI output remains runner-local.
+            python3 - "$diagnostics_dir/attempt-$attempt.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          for service in report.get("docker", {}).get("services", []):
+              if service.get("state") not in {"exited", "dead"} and service.get("health") != "unhealthy":
+                  continue
+              print("::error::Supabase container failure: "
+                    f"service={service.get('service', 'unknown_service')} "
+                    f"state={service.get('state', 'unknown')} "
+                    f"exit_code={service.get('exit_code')} "
+                    f"reason={service.get('state_error_reason', 'unclassified')} "
+                    f"detail={service.get('state_error_excerpt', '')}")
+              for item in service.get("container_log_diagnostics", {}).get("line_evidence", []):
+                  reason = item.get("error_reason", "unclassified")
+                  excerpt = item.get("sanitized_error_excerpt", "")
+                  if reason != "unclassified" or excerpt:
+                      print("::error::Supabase container log evidence: "
+                            f"service={service.get('service', 'unknown_service')} "
+                            f"reason={reason} detail={excerpt}")
+          for item in report.get("startup", {}).get("line_evidence", []):
+              reason = item.get("error_reason", "unclassified")
+              excerpt = item.get("sanitized_error_excerpt", "")
+              if reason != "unclassified" or excerpt:
+                  print("::error::Supabase CLI startup evidence: "
+                        f"reason={reason} detail={excerpt}")
+          PY
+
             # All evidence collection completes before cleanup.
             supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
