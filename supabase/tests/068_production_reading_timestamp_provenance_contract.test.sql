@@ -25,6 +25,8 @@ SELECT ok(
     WHERE n.nspname = 'public' AND p.proname = 'mizan_capture_water_production_reading'
       AND pg_get_functiondef(p.oid) LIKE '%p_reading_value IS DISTINCT FROM p_ocr_reading_value%'
       AND pg_get_functiondef(p.oid) LIKE '%reading_source%' AND pg_get_functiondef(p.oid) LIKE '%manual_override%'
+      AND pg_get_functiondef(p.oid) LIKE '%IF p_ocr_reading_value IS NULL%'
+      AND pg_get_functiondef(p.oid) LIKE '%legacy_unclassified%'
   ),
   'RPC derives manual provenance from the persisted value versus original OCR value'
 );
