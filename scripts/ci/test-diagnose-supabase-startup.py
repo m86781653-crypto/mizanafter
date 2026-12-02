@@ -319,7 +319,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
     def test_diagnostic_schema_version_tracks_structural_evidence(self):
-        self.assertEqual(module.SCHEMA_VERSION,10)
+        self.assertEqual(module.SCHEMA_VERSION,11)
 
     def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
         repeated="Exception failed check for tenant-private /srv/private/config.yaml"
@@ -469,6 +469,47 @@ class DiagnosticTests(unittest.TestCase):
                           "tenant-private","private.registry","team/app:tag","public.ecr.aws"):
             self.assertNotIn(forbidden,rendered)
         module.assert_safe_serialized_report(rendered)
+
+    def test_docker_event_infers_allowlisted_service_and_captures_exit_health_state(self):
+        class Result:
+            returncode=0
+            stderr=""
+            def __init__(self,events):
+                self.stdout="\\n".join(json.dumps(item) for item in events)
+        events=[
+            {"Type":"container","Action":"die","Actor":{"ID":"private-id","Attributes":{
+                "image":"public.ecr.aws/supabase/realtime:v2","exitCode":"137","name":"private-realtime-1"}}},
+            {"Type":"container","Action":"health_status: unhealthy","Actor":{"ID":"private-id-2","Attributes":{
+                "image":"public.ecr.aws/supabase/postgres:v2","name":"private-db-1"}}},
+            {"Type":"container","Action":"die","Actor":{"ID":"private-id-3","Attributes":{
+                "image":"private.registry/team/unknown:v2","exitCode":"999"}}},
+        ]
+        with patch.object(module,"docker",return_value=Result(events)):
+            evidence=module.docker_event_evidence(123)
+        rows=evidence["events"]
+        self.assertEqual(rows[0]["service"],"realtime")
+        self.assertEqual(rows[0]["exit_code"],137)
+        self.assertFalse(rows[0]["oom_killed"])
+        self.assertEqual(rows[1]["service"],"db")
+        self.assertEqual(rows[1]["health_status"],"unhealthy")
+        self.assertIsNone(rows[2]["exit_code"])
+        rendered=json.dumps(evidence)
+        for forbidden in ("private-id","private-realtime-1","private-db-1","private.registry","team/unknown","public.ecr.aws"):
+            self.assertNotIn(forbidden,rendered)
+        module.assert_safe_serialized_report(rendered)
+
+    def test_nearby_failure_hints_are_fixed_enum_and_explicitly_contextual(self):
+        raw=("Starting postgres initialization\\n"
+             "health check for realtime service returned unhealthy\\n"
+             "Exception failed check for tenant-private /private/config.yaml")
+        item=module.counts(raw)["line_evidence"][-1]
+        self.assertEqual(item["classification"],"unclassified")
+        self.assertEqual(item["error_reason"],"unclassified")
+        self.assertIn({"line_offset":-1,"reason":"container_healthcheck"},item["nearby_failure_reasons"])
+        self.assertEqual(item["nearby_service_hints"],["realtime"])
+        rendered=json.dumps(item)
+        self.assertNotIn("tenant-private",rendered)
+        self.assertNotIn("/private/config.yaml",rendered)
 
     def test_docker_event_collection_failure_is_safe(self):
         class Result:
