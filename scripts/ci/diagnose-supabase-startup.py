@@ -326,7 +326,9 @@ def config_validation_diagnostics(raw):
             if pattern.search(line):
                 counts_by_kind[name]+=1
                 matched=True
-        if not matched and (ERR.search(line) or re.search(r"(?i)\b(?:error|invalid|failed|must|required)\b",line)):
+        if not matched:
+            # Count the line without retaining any of its content; validator output
+            # may contain a sensitive value even when it lacks an error keyword.
             counts_by_kind["generic_validation_error"]+=1
         for match in re.finditer(r"\[([a-zA-Z_][a-zA-Z0-9_]*)\]",line):
             section=match.group(1).lower()
