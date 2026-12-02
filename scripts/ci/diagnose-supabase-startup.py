@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Secret-safe Supabase startup evidence. Raw logs remain runner-local and are never serialized."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -249,22 +250,71 @@ def registry_pull_evidence(text,attempt,config_path=None):
         })
     return evidence
 
+def structural_error_shape(line,exception_types):
+    """Return a fixed structural label; never return arbitrary exception names or message text."""
+    if exception_types:
+        return "known_exception_type"
+    if re.search(r"\b[a-z_][a-z0-9_.]*(?:error|exception)\s*:",line,re.I):
+        return "unknown_exception_prefix"
+    shapes=(
+        ("generic_exception_failed_check",r"\bexception\b.*\bfailed\b.*\bcheck\b"),
+        ("generic_exception_failed",r"\bexception\b.*\bfailed\b"),
+        ("generic_exception_token",r"\bexception\b"),
+        ("generic_error_failed_check",r"\berror\b.*\bfailed\b.*\bcheck\b"),
+        ("generic_error_failed",r"\berror\b.*\bfailed\b"),
+        ("generic_error_token",r"\berror\b"),
+        ("generic_failure_token",r"\bfailure\b|\bfailed\b"),
+        ("generic_fatal_token",r"\bfatal\b|\bpanic\b"),
+        ("generic_timeout_token",r"\btimeout\b"),
+    )
+    for name,pattern in shapes:
+        if re.search(pattern,line,re.I):
+            return name
+    return "other_error_shape"
+
+
+def normalized_error_evidence(line):
+    categories,signatures=line_matches(line)
+    families,exception_types,image_pull_signal=classify_error(line)
+    reason=safe_error_reason(line)
+    if reason=="unclassified":
+        if families:
+            reason=families[0]
+        elif exception_types:
+            reason="known_exception_type"
+        elif categories or signatures:
+            reason="known_category_signature"
+    if reason!="unclassified" and not families:
+        families=[reason]
+    elif reason=="known_exception_type" and "known_exception_type" not in families:
+        families.append("known_exception_type")
+    classification="classified" if reason!="unclassified" else "unclassified"
+    return {
+        "categories":categories,"signatures":signatures,"error_families":families,
+        "exception_types":exception_types,"image_pull_signal":image_pull_signal,
+        "error_reason":reason,"classification":classification,
+        "structural_error_shape":structural_error_shape(line,exception_types),
+    }
+
+
 def counts(text):
     lines=text.splitlines()
     errors=[(i,line) for i,line in enumerate(lines) if ERR.search(line) or any(p.search(line) for group in COMPILED.values() for p in group)]
+    fingerprints=[hashlib.sha256(line.encode("utf-8","replace")).hexdigest() for _,line in errors]
+    fingerprint_counts=Counter(fingerprints)
     category_counts={name:0 for name in COMPILED}
     signature_counts={name:0 for name in SIGNATURE_RE}
     service_signature_counts={}
     evidence=[]
     unclassified=0
-    for i,line in errors:
-        categories,signatures=line_matches(line)
-        error_families,exception_types,image_pull_signal=classify_error(line)
-        phase,phase_basis,phase_evidence_line_number=phase_evidence_detail(lines,i)
+    for (i,line),fingerprint in zip(errors,fingerprints):
+        normalized=normalized_error_evidence(line)
+        categories=normalized["categories"]
+        signatures=normalized["signatures"]
+        phase,phase_basis,phase_line=phase_evidence_detail(lines,i)
         for name in categories: category_counts[name]+=1
         for name in signatures: signature_counts[name]+=1
-        if not categories: unclassified+=1
-        # Service names are emitted only from a fixed allowlist and remain contextual mentions.
+        if normalized["classification"]=="unclassified": unclassified+=1
         context=" ".join(lines[max(0,i-2):min(len(lines),i+3)])
         for sig in signatures:
             for service in ALLOW:
@@ -272,24 +322,57 @@ def counts(text):
                     bucket=service_signature_counts.setdefault(sig,{})
                     bucket[service]=bucket.get(service,0)+1
         evidence.append({
-            "line_number":i+1,
-            "phase":phase,
-            "phase_basis":phase_basis,
-            "phase_evidence_line_number":phase_evidence_line_number,
+            "line_number":i+1,"phase":phase,"phase_basis":phase_basis,
+            "phase_evidence_line_number":phase_line,
             "sanitized_error_excerpt":sanitized_error_excerpt(line),
-            "error_reason":safe_error_reason(line),
-            "classification":"classified" if categories else "unclassified",
-            "categories":categories,
-            "signatures":signatures,
-            "error_families":error_families,
-            "exception_types":exception_types,
-            "image_pull_signal":image_pull_signal,
-            "safe_terms":safe_terms(line),
-            "line_fingerprint_sha256":hashlib.sha256(line.encode("utf-8","replace")).hexdigest()
+            "error_reason":normalized["error_reason"],
+            "classification":normalized["classification"],
+            "categories":categories,"signatures":signatures,
+            "error_families":normalized["error_families"],
+            "exception_types":normalized["exception_types"],
+            "image_pull_signal":normalized["image_pull_signal"],
+            "structural_error_shape":normalized["structural_error_shape"],
+            "fingerprint_occurrence_count":fingerprint_counts[fingerprint],
+            "safe_terms":safe_terms(line),"line_fingerprint_sha256":fingerprint
         })
     return {"error_line_count":len(errors),"category_counts":category_counts,
       "signature_counts":signature_counts,"service_signature_counts":service_signature_counts,
       "unclassified_error_line_count":unclassified,"line_evidence":evidence}
+
+
+SENSITIVE_OUTPUT_PATTERNS=(
+    re.compile(r"(?i)https?://"),
+    re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
+    re.compile(r"(?i)\bBearer\s+\S+"),
+    re.compile(r"(?i)\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+    re.compile(r"(?i)\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+"),
+    re.compile(r"(?i)\b(?:password|secret|token|api[_-]?key|access[_-]?key|authorization)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)\b[A-Z][A-Z0-9_]{2,}=\S+"),
+    re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b"),
+    re.compile(r"(?i)(?<![a-z0-9])[a-z0-9._-]+\.(?:com|net|org|io|dev|local|internal|example|test|co|uk|ye)\b"),
+    re.compile(r"(?i)(?<![a-z0-9])/(?:[a-z0-9._-]+/)+[a-z0-9._-]*"),
+    re.compile(r"(?i)\b[a-z0-9._-]+/[a-z0-9._/-]+:[a-z0-9._-]+\b"),
+    re.compile(r"(?i)(?<![0-9a-f])[0-9a-f]{12}(?![0-9a-f])"),
+)
+
+
+def assert_safe_serialized_report(rendered):
+    """Fail closed if serialized values contain secrets or private identifier shapes."""
+    report=json.loads(rendered)
+    def visit(value,key=""):
+        if isinstance(value,dict):
+            for child_key,child in value.items():
+                visit(child,child_key)
+        elif isinstance(value,list):
+            for child in value: visit(child,key)
+        elif isinstance(value,str):
+            if key in {"line_fingerprint_sha256","error_fingerprint"}:
+                if not re.fullmatch(r"[0-9a-f]{64}",value):
+                    raise SystemExit("Diagnostic fingerprint failed validation")
+                return
+            if any(pattern.search(value) for pattern in SENSITIVE_OUTPUT_PATTERNS):
+                raise SystemExit("Sanitized diagnostics failed sensitive-value validation")
+    visit(report)
 def docker(args):
     try:
         return subprocess.run(args,capture_output=True,text=True,encoding="utf-8",errors="replace",check=False,timeout=4)
@@ -377,8 +460,7 @@ def main():
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
       "evidence_excerpt_policy":"allowlisted_generic_terms_only","phase_context_policy":"preceding_context_is_inferred_not_direct_evidence","docker_environment_collection":"read_only","listening_ports_collection":"read_only"}
     rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
-    if UUID.search(rendered) or SECRET.search(rendered):
-        raise SystemExit("Sanitized diagnostics failed sensitive-value validation")
+    assert_safe_serialized_report(rendered)
     args.destination.parent.mkdir(parents=True,exist_ok=True)
     args.destination.write_text(rendered,encoding="utf-8")
     print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, containers={report['docker']['container_count']}")
