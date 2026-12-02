@@ -285,5 +285,82 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(success[0]["registry_class"],"github_container_registry")
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
+    def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
+        repeated="Exception failed check for tenant-private /srv/private/config.yaml"
+        raw="\n".join((
+            "ERROR failed check for https://private.example/path?token=secret",
+            repeated,
+            repeated,
+            "Exception failed",
+            "Error",
+            "VendorPrivateError: failed to initialize /private/runtime",
+        ))
+        result=module.counts(raw)
+        evidence=result["line_evidence"]
+        self.assertEqual(result["unclassified_error_line_count"],6)
+        self.assertEqual(
+            [item["structural_error_shape"] for item in evidence],
+            ["generic_error_failed_check","generic_exception_failed_check",
+             "generic_exception_failed_check","generic_exception_failed",
+             "generic_error_token","unknown_exception_prefix"]
+        )
+        self.assertEqual(evidence[1]["fingerprint_occurrence_count"],2)
+        self.assertEqual(evidence[2]["fingerprint_occurrence_count"],2)
+        for item in evidence:
+            self.assertEqual(item["classification"],"unclassified")
+            self.assertEqual(item["error_reason"],"unclassified")
+            self.assertEqual(item["error_families"],[])
+            self.assertRegex(item["line_fingerprint_sha256"],r"^[0-9a-f]{64}$")
+        rendered=json.dumps(result)
+        for forbidden in ("tenant-private","/srv/private","https://","private.example",
+                          "token=secret","VendorPrivateError","/private/runtime"):
+            self.assertNotIn(forbidden,rendered)
+
+    def test_known_exception_type_reason_family_and_classification_are_consistent(self):
+        result=module.counts("ConnectionError: failed to connect to upstream")
+        item=result["line_evidence"][0]
+        self.assertIn("ConnectionError",item["exception_types"])
+        self.assertEqual(item["error_reason"],"known_exception_type")
+        self.assertIn("known_exception_type",item["error_families"])
+        self.assertEqual(item["classification"],"classified")
+        self.assertEqual(item["structural_error_shape"],"known_exception_type")
+        self.assertEqual(result["unclassified_error_line_count"],0)
+
+    def test_specific_known_reason_keeps_family_and_reason_aligned(self):
+        result=module.counts("Error response from daemon: toomanyrequests: rate limit")
+        item=result["line_evidence"][0]
+        self.assertEqual(item["error_reason"],"registry_rate_limit")
+        self.assertIn("registry_rate_limit",item["error_families"])
+        self.assertEqual(item["classification"],"classified")
+
+    def test_output_guard_rejects_sensitive_values_across_serialized_paths(self):
+        forbidden_values=(
+            "https://private.example/path","operator@private.example",
+            "Bearer synthetic-secret","eyJabcdefgh.payloadsegment.signaturepart",
+            "sb_secret_syntheticcredential","password=hunter2","GITHUB_TOKEN=synthetic",
+            "123e4567-e89b-12d3-a456-426614174000","abcdef123456",
+            "private.example","/srv/private/config.yaml",
+            "registry.example/team/image:tag",
+        )
+        for value in forbidden_values:
+            with self.subTest(value=value):
+                with self.assertRaises(SystemExit):
+                    module.assert_safe_serialized_report(json.dumps({"nested":{"diagnostic_value":value}}))
+
+    def test_all_diagnostic_output_surfaces_pass_recursive_secret_guard(self):
+        raw=("Pulling image from private.registry.example/team/image:tag\n"
+             "ConnectionError: failed to connect to https://private.example/path "
+             "Bearer synthetic-secret 123e4567-e89b-12d3-a456-426614174000")
+        combined={
+            "startup":module.counts(raw),
+            "registry_pull_evidence":module.registry_pull_evidence(raw,1),
+            "docker":{"context_class":"unknown","services":[]},
+        }
+        module.assert_safe_serialized_report(json.dumps(combined))
+        rendered=json.dumps(combined)
+        for forbidden in ("private.registry.example","team/image:tag","https://",
+                          "private.example","synthetic-secret","123e4567"):
+            self.assertNotIn(forbidden,rendered)
+
 if __name__=="__main__":
     unittest.main()
