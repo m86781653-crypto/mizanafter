@@ -160,18 +160,33 @@ jobs:
             # after failure and before cleanup, retaining only allowlisted metadata.
             event_since="$(date +%s)"
             startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
-            if supabase start > "$startup_log" 2>&1; then
+            watch_report="$diagnostics_dir/watch-attempt-$attempt.json"
+            watch_stop="$RUNNER_TEMP/mizan-supabase-watch-stop-$attempt"
+            rm -f "$watch_stop" "$watch_report"
+            python3 scripts/ci/diagnose-supabase-startup.py "$watch_report" \
+              --attempt "$attempt" --watch --watch-stop-file "$watch_stop" &
+            watch_pid=$!
+
+            # Debug output is retained only in the mode-600 runner-local startup log.
+            # A concurrent read-only Docker watcher captures short-lived containers
+            # before the Supabase CLI tears them down after a failed start.
+            if supabase --debug start > "$startup_log" 2>&1; then
+              touch "$watch_stop"
+              wait "$watch_pid" || echo "::warning::Sanitized Docker watch did not complete."
               exit 0
             else
               start_exit_code=$?
             fi
+            touch "$watch_stop"
+            wait "$watch_pid" || echo "::warning::Sanitized Docker watch did not complete."
 
             python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" \
               --attempt "$attempt" --cli-version "$cli_version" \
               --command-exit-code "$start_exit_code" \
               --config-validation-exit-code "$config_validation_exit_code" \
               --config-validation-log "$config_validation_log" \
-              --resource-before "$resource_before" --events-since "$event_since"
+              --resource-before "$resource_before" --events-since "$event_since" \
+              --watch-report "$watch_report"
 
             # Emit only schema-validated service names, exit codes, fixed reason enums,
             # and allowlisted excerpts. Raw Docker/CLI output remains runner-local.
@@ -195,6 +210,27 @@ jobs:
                   excerpt = item.get("sanitized_error_excerpt", "")
                   if reason != "unclassified" or excerpt:
                       print("::error::Supabase container log evidence: "
+                            f"service={service.get('service', 'unknown_service')} "
+                            f"reason={reason} detail={excerpt}")
+          watch = report.get("docker_watch") or {}
+          for service in watch.get("services", []):
+              diagnostics = service.get("container_log_diagnostics", {})
+              if (service.get("state") in {"exited", "dead"}
+                      or service.get("health") == "unhealthy"
+                      or diagnostics.get("error_line_count", 0) > 0):
+                  print("::error::Supabase watched container evidence: "
+                        f"service={service.get('service', 'unknown_service')} "
+                        f"state={service.get('state', 'unknown')} "
+                        f"health={service.get('health', 'not_configured')} "
+                        f"exit_code={service.get('exit_code')} "
+                        f"reason={service.get('state_error_reason', 'unclassified')} "
+                        f"detail={service.get('state_error_excerpt', '')} "
+                        f"log_errors={diagnostics.get('error_line_count', 0)}")
+              for item in diagnostics.get("line_evidence", []):
+                  reason = item.get("error_reason", "unclassified")
+                  excerpt = item.get("sanitized_error_excerpt", "")
+                  if reason != "unclassified" or excerpt:
+                      print("::error::Supabase watched container log evidence: "
                             f"service={service.get('service', 'unknown_service')} "
                             f"reason={reason} detail={excerpt}")
           for event in report.get("docker_events", {}).get("events", []):
@@ -223,7 +259,33 @@ jobs:
             # All evidence collection completes before cleanup.
             supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
-              sleep "$((attempt * 15))"
+              # Cool down specifically after observed public-ECR throttling.
+              # No AWS identity or secret is assumed; the wait is bounded and
+              # honors a sanitized Retry-After value when one is available.
+              retry_delay="$(python3 - "$diagnostics_dir/attempt-$attempt.json" "$attempt" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          attempt = int(sys.argv[2])
+          limited = [
+              item for item in report.get("registry_pull_evidence", [])
+              if item.get("registry_class") == "aws_public_ecr"
+              and item.get("pull_result") == "rate-limited"
+          ]
+          if limited:
+              retry_after = max(
+                  (item.get("retry_after_value") or 0 for item in limited),
+                  default=0,
+              )
+              print(min(max(retry_after, 60 * attempt), 180))
+          else:
+              print(attempt * 15)
+          PY
+              )"
+              echo "Applying targeted Supabase startup retry cooldown."
+              sleep "$retry_delay"
             fi
           done
           echo "::error::Local Supabase failed to start after 4 attempts." >&2
