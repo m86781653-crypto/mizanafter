@@ -133,6 +133,7 @@ jobs:
               "$diagnostics_dir/config-validation.json" \
               --attempt 0 --cli-version "$cli_version" \
               --config-validation-exit-code "$config_validation_exit_code" \
+              --config-validation-log "$config_validation_log" \
               --events-since "$(date +%s)" \
               || { echo "::error::Sanitized config-validation diagnostics failed closed." >&2; exit 1; }
             echo "::error::Supabase project configuration validation failed; startup was not attempted." >&2
@@ -160,6 +161,7 @@ jobs:
               --attempt "$attempt" --cli-version "$cli_version" \
               --command-exit-code "$start_exit_code" \
               --config-validation-exit-code "$config_validation_exit_code" \
+              --config-validation-log "$config_validation_log" \
               --resource-before "$resource_before" --events-since "$event_since"
 
             # All evidence collection completes before cleanup.
