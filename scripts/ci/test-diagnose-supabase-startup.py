@@ -468,6 +468,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_config_validation_diagnostics_are_sanitized_and_keep_only_fixed_evidence(self):
         raw=("ERROR invalid configuration auth signing_keys_path\n"
              "password=synthetic-secret https://private.example/config\n")
+        # Raw CLI output is never accepted as a report field; only fixed evidence is serialized.
         # The raw CLI text itself must fail the serialized-report safety gate.
         with self.assertRaises(SystemExit):
             module.assert_safe_serialized_report(json.dumps({"raw_config_validation":raw}))
