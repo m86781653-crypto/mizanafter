@@ -108,12 +108,15 @@ jobs:
 
           # Validate the effective project config before any local services start.
           # Output is retained only on the runner and is never uploaded or printed.
+          # Keep raw validator output runner-local and owner-readable only.
+          umask 077
           config_validation_log="$RUNNER_TEMP/mizan-supabase-config-validation.log"
           if supabase config validate > "$config_validation_log" 2>&1; then
             config_validation_exit_code=0
           else
             config_validation_exit_code=$?
           fi
+          chmod 600 "$config_validation_log"
 
           # Generate a fresh ES256 key for this isolated CI stack only.
           # The private JWK is ignored by Git and never printed or included in diagnostics.
