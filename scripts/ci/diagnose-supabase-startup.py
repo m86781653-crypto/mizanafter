@@ -3,7 +3,7 @@
 import argparse
 from collections import Counter
 
-SCHEMA_VERSION=9
+SCHEMA_VERSION=10
 import hashlib
 import json
 import os
@@ -108,6 +108,9 @@ ERROR_REASON_PATTERNS = [
     ("migration_execution", re.compile(r"migration.*(?:failed|error)|applying migration.*failed", re.I)),
     ("configuration_parse", re.compile(r"invalid configuration|failed to parse|unknown field|jsondecodeerror|yaml.*error", re.I)),
     ("container_startup", re.compile(r"container .* (?:exited|not running)|failed to start|service .* failed", re.I)),
+    ("oci_runtime_startup", re.compile(r"failed to create shim task|oci runtime create failed|failed to create task|error during container init", re.I)),
+    ("container_mount_failure", re.compile(r"mount.*(?:failed|error)|failed to mount|invalid mount config", re.I)),
+    ("container_exec_failure", re.compile(r"exec format error|executable file not found|no such file or directory", re.I)),
 ]
 def safe_error_reason(line):
     """Map raw diagnostics to a fixed enum; never serialize source text."""
@@ -488,7 +491,10 @@ def snapshot():
           "health":health_status if health_status in ("healthy","unhealthy","starting") else "not_configured",
           "exit_code":state.get("ExitCode") if isinstance(state.get("ExitCode"),int) else None,
           "oom_killed":bool(state.get("OOMKilled")),"restart_count":item.get("RestartCount",0) if isinstance(item.get("RestartCount"),int) else 0,
-          "state_error_present":bool(state.get("Error")),"container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
+          "state_error_present":bool(state.get("Error")),
+          "state_error_reason":safe_error_reason(state.get("Error") or ""),
+          "state_error_excerpt":sanitized_error_excerpt(state.get("Error") or ""),
+          "container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
     return {**environment,"listening_ports":ports,"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
 def resource_metrics():
