@@ -110,7 +110,8 @@ jobs:
           diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
           for attempt in 1 2 3 4; do
-            # Keep raw CLI output runner-local and snapshot containers before cleanup.
+            # Keep raw CLI output runner-local. On failure, collect sanitized startup,
+            # Docker daemon/context and listening-port evidence before any cleanup.
             startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
             if supabase start > "$startup_log" 2>&1; then
               exit 0
