@@ -299,6 +299,49 @@ def normalized_error_evidence(line):
     }
 
 
+CONFIG_VALIDATION_ERROR_KINDS = {
+    "invalid_configuration": re.compile(r"(?i)invalid configuration|configuration is invalid"),
+    "configuration_parse_error": re.compile(r"(?i)failed to parse|parse error|invalid toml|toml decode|syntax error"),
+    "unknown_config_key": re.compile(r"(?i)unknown (?:config(?:uration)? )?(?:field|key|property)|unrecognized (?:field|key|property)"),
+    "missing_config_field": re.compile(r"(?i)missing (?:required )?(?:field|key|property)|required (?:field|key|property).*(?:missing|not set)"),
+    "invalid_config_value": re.compile(r"(?i)expected (?:a |an )?(?:boolean|integer|number|string|array|table)|invalid (?:type|value)|must be (?:a |an )?(?:boolean|integer|number|string|array|table)"),
+    "unsupported_config_option": re.compile(r"(?i)unsupported (?:config(?:uration)? )?(?:option|setting)|deprecated (?:config(?:uration)? )?(?:option|setting)"),
+}
+SAFE_CONFIG_SECTIONS = {
+    "api", "auth", "db", "studio", "storage", "realtime", "edge_runtime",
+    "analytics", "functions", "inbucket", "migrations", "seed", "telemetry",
+    "experimental", "network", "pooler",
+}
+
+
+def config_validation_diagnostics(raw):
+    """Summarize config-validator output using fixed enums and allowlisted section names only."""
+    lines=[line for line in raw.splitlines() if line.strip()]
+    counts_by_kind={name:0 for name in CONFIG_VALIDATION_ERROR_KINDS}
+    counts_by_kind["generic_validation_error"]=0
+    section_hints=set()
+    for line in lines:
+        matched=False
+        for name,pattern in CONFIG_VALIDATION_ERROR_KINDS.items():
+            if pattern.search(line):
+                counts_by_kind[name]+=1
+                matched=True
+        if not matched and (ERR.search(line) or re.search(r"(?i)\b(?:error|invalid|failed|must|required)\b",line)):
+            counts_by_kind["generic_validation_error"]+=1
+        for match in re.finditer(r"\[([a-zA-Z_][a-zA-Z0-9_]*)\]",line):
+            section=match.group(1).lower()
+            if section in SAFE_CONFIG_SECTIONS:
+                section_hints.add(section)
+    return {
+        "diagnostic_line_count":len(lines),
+        "error_kind_counts":counts_by_kind,
+        "section_hints":sorted(section_hints),
+        "raw_diagnostic_text_included":False,
+        "config_values_included":False,
+        "config_keys_included":False,
+    }
+
+
 def counts(text):
     lines=text.splitlines()
     errors=[(i,line) for i,line in enumerate(lines) if ERR.search(line) or any(p.search(line) for group in COMPILED.values() for p in group)]
@@ -580,7 +623,7 @@ def main():
                            "result":"passed" if validation_code==0 else ("failed" if validation_code is not None else "unknown"),
                            "diagnostic_log_present":validation_log_exists,
                            "diagnostic_log_bytes":len(validation_raw.encode("utf-8")),
-                           "diagnostics":counts(validation_raw) if validation_log_exists else None},
+                           "diagnostics":config_validation_diagnostics(validation_raw) if validation_log_exists else None},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
       "docker_events":docker_event_evidence(args.events_since),
