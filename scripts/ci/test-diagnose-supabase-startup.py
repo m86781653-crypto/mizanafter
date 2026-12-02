@@ -189,7 +189,8 @@ class DiagnosticTests(unittest.TestCase):
     def test_snapshot_excludes_ids_images_and_environment(self):
         item=[{"Config":{"Labels":{"com.docker.compose.service":"auth"},"Env":["SECRET=hidden"],
                          "Image":"private/image:tag"},
-               "State":{"Status":"exited","ExitCode":1,"OOMKilled":False,"Error":""},
+               "State":{"Status":"exited","ExitCode":137,"OOMKilled":True,
+                        "Error":"OCI runtime create failed: failed to create shim task for private-container"},
                "RestartCount":2}]
         class Result:
             def __init__(self,code,out="",err=""):
@@ -201,9 +202,41 @@ class DiagnosticTests(unittest.TestCase):
         rendered=json.dumps(snapshot)
         self.assertEqual(snapshot["services"][0]["service"],"auth")
         self.assertEqual(snapshot["services"][0]["state"],"exited")
-        for forbidden in ("container-id","SECRET","hidden","private/image:tag"):
+        self.assertEqual(snapshot["services"][0]["exit_code"],137)
+        self.assertTrue(snapshot["services"][0]["oom_killed"])
+        self.assertEqual(snapshot["services"][0]["state_error_reason"],"oci_runtime_startup")
+        self.assertIn("oci runtime startup",snapshot["services"][0]["state_error_excerpt"])
+        for forbidden in ("container-id","SECRET","hidden","private/image:tag","private-container"):
             self.assertNotIn(forbidden,rendered)
 
+
+
+    def test_container_state_error_is_classified_and_sanitized(self):
+        raw=("OCI runtime create failed: failed to create shim task for "
+             "private-project-auth-1 https://private.example/path "
+             "Bearer abc.def.ghi password=secret")
+        reason=module.safe_error_reason(raw)
+        excerpt=module.sanitized_error_excerpt(raw)
+        self.assertEqual(reason,"oci_runtime_startup")
+        self.assertIn("oci runtime startup",excerpt)
+        self.assertNotIn("private-project-auth-1",excerpt)
+        self.assertNotIn("private.example",excerpt)
+        self.assertNotIn("abc.def.ghi",excerpt)
+        self.assertNotIn("secret",excerpt)
+        module.assert_safe_serialized_report(json.dumps({
+            "service":"auth","exit_code":128,"state_error_reason":reason,
+            "state_error_excerpt":excerpt
+        }))
+
+    def test_container_mount_and_exec_failures_have_fixed_reason_codes(self):
+        self.assertEqual(
+            module.safe_error_reason("invalid mount config for type bind: source path missing"),
+            "container_mount_failure"
+        )
+        self.assertEqual(
+            module.safe_error_reason('exec: "/usr/local/bin/start": no such file or directory'),
+            "container_exec_failure"
+        )
 
     def test_registry_evidence_captures_allowlisted_class_and_rate_limit(self):
         raw=("Pulling image from ghcr.io/supabase/auth:v1\n"
@@ -286,7 +319,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
     def test_diagnostic_schema_version_tracks_structural_evidence(self):
-        self.assertEqual(module.SCHEMA_VERSION,9)
+        self.assertEqual(module.SCHEMA_VERSION,10)
 
     def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
         repeated="Exception failed check for tenant-private /srv/private/config.yaml"
