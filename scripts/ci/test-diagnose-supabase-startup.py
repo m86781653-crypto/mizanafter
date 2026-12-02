@@ -350,7 +350,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
     def test_diagnostic_schema_version_tracks_structural_evidence(self):
-        self.assertEqual(module.SCHEMA_VERSION,13)
+        self.assertEqual(module.SCHEMA_VERSION,14)
 
     def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
         repeated="Exception failed check for tenant-private /srv/private/config.yaml"
@@ -467,6 +467,56 @@ class DiagnosticTests(unittest.TestCase):
         rendered=json.dumps(unknown)
         self.assertNotIn("private.registry",rendered)
         self.assertNotIn("team/private-image",rendered)
+
+    def test_db_lifecycle_summary_detects_healthy_then_die_and_destroy_without_cause(self):
+        events = {"events": [
+            {"event_type":"container","service":"db","action":"create","health_status":"not_reported","exit_code":None},
+            {"event_type":"container","service":"db","action":"health_status","health_status":"healthy","exit_code":None},
+            {"event_type":"container","service":"db","action":"die","health_status":"not_reported","exit_code":1},
+            {"event_type":"container","service":"db","action":"destroy","health_status":"not_reported","exit_code":None},
+            {"event_type":"container","service":"realtime","action":"die","health_status":"not_reported","exit_code":1},
+        ]}
+        result = module.lifecycle_transition_diagnostics(events)
+        self.assertEqual(result["db_event_count"],4)
+        self.assertEqual(result["db_healthy_event_count"],1)
+        self.assertEqual(result["db_healthy_then_die_count"],1)
+        self.assertEqual(result["db_healthy_then_destroy_count"],1)
+        self.assertTrue(result["healthy_to_exit_transition_observed"])
+        self.assertFalse(result["causal_reason_established"])
+        rendered = json.dumps(result)
+        module.assert_safe_serialized_report(rendered)
+        self.assertNotIn("realtime",rendered)
+
+    def test_db_lifecycle_summary_does_not_infer_transition_without_healthy_event(self):
+        result = module.lifecycle_transition_diagnostics({"events":[
+            {"event_type":"container","service":"db","action":"die","health_status":"not_reported","exit_code":1}
+        ]})
+        self.assertFalse(result["healthy_to_exit_transition_observed"])
+        self.assertEqual(result["db_healthy_then_die_count"],0)
+        self.assertFalse(result["causal_reason_established"])
+
+    def test_realtime_context_is_bounded_and_secret_safe_for_snapshot_and_watch(self):
+        row = {
+            "service":"realtime","state":"exited","health":"unhealthy","exit_code":1,
+            "state_error_reason":"unclassified",
+            "container_log_diagnostics":{
+                "error_line_count":2,"reason_counts":{"unclassified":2},
+                "structural_shape_counts":{"generic_error_token":2},
+                "raw":"private-value-must-not-appear"
+            },
+            "healthcheck_diagnostics":{"check_count":2,"failed_check_count":1,
+                                       "last_exit_code":1,"last_output_reason":"unclassified",
+                                       "last_output_excerpt":"health check error"},
+            "postgres_init_diagnostics":{"error_line_count":0,"context_is_causal_proof":False}
+        }
+        result = module.realtime_service_diagnostics([row],[row])
+        self.assertEqual(result["snapshot"]["observation_count"],1)
+        self.assertEqual(result["watch"]["observations"][0]["error_line_count"],2)
+        self.assertFalse(result["causal_reason_established"])
+        rendered = json.dumps(result)
+        module.assert_safe_serialized_report(rendered)
+        self.assertNotIn("private-value",rendered)
+        self.assertNotIn('"raw"',rendered)
 
     def test_docker_events_capture_service_image_relation_without_identifiers(self):
         class Result:
