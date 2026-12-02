@@ -11,6 +11,37 @@ module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 class DiagnosticTests(unittest.TestCase):
+    def test_healthcheck_diagnostics_keep_only_bounded_sanitized_fields(self):
+        health={"Log":[
+            {"ExitCode":0,"Start":"2026-12-02T10:00:00Z","End":"2026-12-02T10:00:00.125Z","Output":"healthy"},
+            {"ExitCode":1,"Start":"2026-12-02T10:00:01Z","End":"2026-12-02T10:00:02Z",
+             "Output":"FATAL no space left /srv/private/tenant-secret"}
+        ]}
+        result=module.healthcheck_diagnostics(health)
+        self.assertEqual(result["check_count"],2)
+        self.assertEqual(result["failed_check_count"],1)
+        self.assertEqual(result["successful_check_count"],1)
+        self.assertEqual(result["last_exit_code"],1)
+        self.assertEqual(result["duration_ms_max"],1000)
+        self.assertEqual(result["last_output_reason"],"filesystem_capacity")
+        rendered=json.dumps(result)
+        self.assertNotIn("/srv/private",rendered)
+        self.assertNotIn("tenant-secret",rendered)
+        module.assert_safe_serialized_report(rendered)
+
+    def test_postgres_init_phase_summary_marks_context_as_non_causal(self):
+        raw=("Starting postgres initialization\n"
+             "Exception failed check for tenant-private /private/config.yaml\n"
+             "health check for realtime returned unhealthy\n")
+        result=module.postgres_init_diagnostics(raw)
+        self.assertEqual(result["error_line_count"],1)
+        self.assertEqual(result["reason_counts"],{"unclassified":1})
+        self.assertFalse(result["context_is_causal_proof"])
+        rendered=json.dumps(result)
+        self.assertNotIn("tenant-private",rendered)
+        self.assertNotIn("/private/config.yaml",rendered)
+        module.assert_safe_serialized_report(rendered)
+
     def test_known_signatures_and_unclassified_line_evidence(self):
         raw="Pulling image from registry\nfailed to pull image\ncontext deadline exceeded\nfatal opaque failure"
         result=module.counts(raw)
