@@ -350,6 +350,7 @@ SENSITIVE_OUTPUT_PATTERNS=(
     re.compile(r"(?i)\bsb_(?:secret|publishable)_[A-Za-z0-9_-]+"),
     re.compile(r"(?i)\b(?:password|secret|token|api[_-]?key|access[_-]?key|authorization)\s*[:=]\s*\S+"),
     re.compile(r"(?i)\b[A-Z][A-Z0-9_]{2,}=\S+"),
+    re.compile(r"(?i)\b(?:signing_keys\.json|private[-_ ]?jwk)\b"),
     re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b"),
     re.compile(r"(?i)(?<![a-z0-9])[a-z0-9._-]+\.(?:com|net|org|io|dev|local|internal|example|test|co|uk|ye)\b"),
     re.compile(r"(?i)(?<![a-z0-9])/(?:[a-z0-9._-]+/)+[a-z0-9._-]*"),
