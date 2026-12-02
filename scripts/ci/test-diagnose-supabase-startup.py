@@ -350,7 +350,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
     def test_diagnostic_schema_version_tracks_structural_evidence(self):
-        self.assertEqual(module.SCHEMA_VERSION,12)
+        self.assertEqual(module.SCHEMA_VERSION,13)
 
     def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
         repeated="Exception failed check for tenant-private /srv/private/config.yaml"
