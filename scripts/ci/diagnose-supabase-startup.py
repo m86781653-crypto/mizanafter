@@ -3,7 +3,7 @@
 import argparse
 from collections import Counter
 
-SCHEMA_VERSION=13
+SCHEMA_VERSION=14
 import hashlib
 import json
 import os
@@ -762,6 +762,61 @@ def docker_event_evidence(since_epoch):
     return {"collection_succeeded":True,"event_count":len(rows),"events":rows}
 
 
+
+def lifecycle_transition_diagnostics(events):
+    """Describe observed db lifecycle ordering without asserting a causal explanation."""
+    rows = events.get("events", []) if isinstance(events, dict) else []
+    db_rows = [item for item in rows if isinstance(item, dict)
+               and item.get("event_type") == "container" and item.get("service") == "db"]
+    healthy_indexes = [i for i, item in enumerate(db_rows) if item.get("health_status") == "healthy"]
+    first_healthy = healthy_indexes[0] if healthy_indexes else None
+    after_healthy = db_rows[first_healthy + 1:] if first_healthy is not None else []
+    exit_actions = [item for item in after_healthy if item.get("action") == "die"]
+    destroy_actions = [item for item in after_healthy if item.get("action") == "destroy"]
+    unhealthy_actions = [item for item in after_healthy if item.get("health_status") == "unhealthy"]
+    return {
+        "db_event_count": len(db_rows),
+        "db_healthy_event_count": len(healthy_indexes),
+        "db_healthy_then_die_count": len(exit_actions),
+        "db_healthy_then_destroy_count": len(destroy_actions),
+        "db_healthy_then_unhealthy_count": len(unhealthy_actions),
+        "healthy_to_exit_transition_observed": bool(exit_actions or destroy_actions),
+        "causal_reason_established": False,
+        "ordered_events": [
+            {"sequence": i + 1, "action": item.get("action", "unknown"),
+             "health_status": item.get("health_status", "not_reported"),
+             "exit_code": item.get("exit_code")}
+            for i, item in enumerate(db_rows[-30:])
+        ],
+    }
+
+
+def realtime_service_diagnostics(snapshot_services, watch_services):
+    """Expose bounded realtime state and sanitized error summaries from both collectors."""
+    def summarize(rows):
+        matches = [item for item in rows if isinstance(item, dict) and item.get("service") == "realtime"]
+        output = []
+        for item in matches[-4:]:
+            logs = item.get("container_log_diagnostics") or {}
+            output.append({
+                "state": item.get("state", "unknown"),
+                "health": item.get("health", "not_configured"),
+                "exit_code": item.get("exit_code"),
+                "state_error_reason": item.get("state_error_reason", "unclassified"),
+                "error_line_count": logs.get("error_line_count", 0),
+                "reason_counts": logs.get("reason_counts", {}),
+                "structural_shape_counts": logs.get("structural_shape_counts", {}),
+                "healthcheck_diagnostics": item.get("healthcheck_diagnostics", {}),
+                "postgres_init_diagnostics": item.get("postgres_init_diagnostics", {}),
+            })
+        return {"observation_count": len(matches), "observations": output}
+    return {
+        "snapshot": summarize(snapshot_services if isinstance(snapshot_services, list) else []),
+        "watch": summarize(watch_services if isinstance(watch_services, list) else []),
+        "causal_reason_established": False,
+    }
+
+
 def read_resource_snapshot(path):
     if not path:
         return None
@@ -820,6 +875,8 @@ def main():
     validation_log_exists=bool(validation_log_path and validation_log_path.is_file())
     validation_raw=validation_log_path.read_text(encoding="utf-8",errors="replace") if validation_log_exists else ""
     watch_report=read_watch_report(args.watch_report)
+    docker_events = docker_event_evidence(args.events_since)
+    docker_snapshot = snapshot()
     report={"schema_version":SCHEMA_VERSION,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "supabase_cli":{"version":cli_version,"start_exit_code":exit_code},
       "config_validation":{"executed":validation_code is not None,"exit_code":validation_code,
@@ -830,9 +887,12 @@ def main():
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"postgres_init_diagnostics":postgres_init_diagnostics(raw),
       "registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
-      "docker_events":docker_event_evidence(args.events_since),"docker_watch":watch_report,
+      "docker_events":docker_events,"docker_lifecycle_diagnostics":lifecycle_transition_diagnostics(docker_events),
+      "realtime_service_diagnostics":realtime_service_diagnostics(
+          docker_snapshot.get("services",[]),(watch_report or {}).get("services",[])),
+      "docker_watch":watch_report,
       "resources":{"before":read_resource_snapshot(args.resource_before),"after":resource_metrics()},
-      "docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
+      "docker":docker_snapshot,"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
       "signing_keys_included":False,"internal_urls_included":False,
       "evidence_excerpt_policy":"allowlisted_generic_terms_only",
