@@ -197,12 +197,27 @@ jobs:
                       print("::error::Supabase container log evidence: "
                             f"service={service.get('service', 'unknown_service')} "
                             f"reason={reason} detail={excerpt}")
+          for event in report.get("docker_events", {}).get("events", []):
+              if event.get("event_type") != "container":
+                  continue
+              if event.get("action") == "die" or event.get("action") == "oom" or event.get("health_status") == "unhealthy":
+                  print("::error::Supabase Docker lifecycle evidence: "
+                        f"service={event.get('service', 'unknown_service')} "
+                        f"image_family={event.get('image_family', 'unknown')} "
+                        f"action={event.get('action', 'unknown')} "
+                        f"exit_code={event.get('exit_code')} "
+                        f"health={event.get('health_status', 'not_reported')} "
+                        f"oom_killed={event.get('oom_killed', False)}")
           for item in report.get("startup", {}).get("line_evidence", []):
               reason = item.get("error_reason", "unclassified")
               excerpt = item.get("sanitized_error_excerpt", "")
               if reason != "unclassified" or excerpt:
                   print("::error::Supabase CLI startup evidence: "
-                        f"reason={reason} detail={excerpt}")
+                        f"reason={reason} detail={excerpt} "
+                        f"shape={item.get('structural_error_shape', 'unknown')} "
+                        f"phase={item.get('phase', 'unknown')} "
+                        f"nearby_reasons={json.dumps(item.get('nearby_failure_reasons', []), sort_keys=True)} "
+                        f"nearby_services={','.join(item.get('nearby_service_hints', []))}")
           PY
 
             # All evidence collection completes before cleanup.
