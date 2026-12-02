@@ -115,6 +115,23 @@ class DiagnosticTests(unittest.TestCase):
         for forbidden in ("https","private.example","password","secret","abc.def.ghi","eyJ","sb_secret","hunter2","tenant-private"):
             self.assertNotIn(forbidden,excerpt)
 
+    def test_error_reason_enum_identifies_known_failure_without_raw_text(self):
+        cases = {
+            "Cannot connect to the Docker daemon at unix:///private/docker.sock": "docker_daemon_socket",
+            "Error response from daemon: toomanyrequests: rate limit": "registry_rate_limit",
+            "failed to bind port: address already in use": "port_binding_conflict",
+            "temporary failure in name resolution for private.registry": "network_dns_resolution",
+            "database system was interrupted": "postgres_startup",
+            "failed to parse config file /private/path/config.toml": "configuration_parse",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(module.safe_error_reason(raw), expected)
+            excerpt = module.sanitized_error_excerpt(raw)
+            self.assertIn(expected.replace("_", " "), excerpt)
+            self.assertNotIn("/private", excerpt)
+            self.assertNotIn("private.registry", excerpt)
+            self.assertNotIn("docker.sock", excerpt)
+
     def test_phase_evidence_distinguishes_direct_from_context_and_points_to_source(self):
         lines=["Starting local postgres service","opaque failure"]
         self.assertEqual(module.phase_evidence_detail(lines,1),("postgres_init","preceding_context",1))
