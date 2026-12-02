@@ -3,12 +3,13 @@
 import argparse
 from collections import Counter
 
-SCHEMA_VERSION=11
+SCHEMA_VERSION=12
 import hashlib
 import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 ALLOW={"auth","db","edge_runtime","functions","imgproxy","inbucket","kong","logflare","meta","pooler","realtime","rest","studio","supavisor","vector"}
@@ -524,6 +525,63 @@ def snapshot():
           "container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
     return {**environment,"listening_ports":ports,"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
+
+def merge_watch_services(existing, services, sample_number):
+    """Retain the strongest sanitized observation for each allowlisted service."""
+    for item in services:
+        service = item.get("service", "unknown_service")
+        if service not in ALLOW:
+            service = "unknown_service"
+        state = item.get("state", "unknown")
+        health = item.get("health", "not_configured")
+        failed = state in {"exited", "dead"} or health == "unhealthy" or bool(item.get("state_error_present"))
+        diagnostics = item.get("container_log_diagnostics") or {}
+        errors = diagnostics.get("error_line_count", 0)
+        if not isinstance(errors, int) or errors < 0:
+            errors = 0
+        rank = (int(failed), errors, sample_number)
+        previous = existing.get(service)
+        if previous is None or rank > previous["rank"]:
+            record = dict(item)
+            record["service"] = service
+            record["last_seen_sample"] = sample_number
+            existing[service] = {"rank": rank, "record": record}
+
+
+def docker_watch(stop_file, interval_seconds=1.0):
+    """Poll Docker while Supabase starts; persist only sanitized service/log evidence."""
+    stop_path = Path(stop_file)
+    latest = {}
+    sample_count = 0
+    while not stop_path.exists():
+        current = snapshot()
+        sample_count += 1
+        merge_watch_services(latest, current.get("services", []), sample_count)
+        time.sleep(interval_seconds)
+    services = [value["record"] for value in latest.values()]
+    services.sort(key=lambda item: item["service"])
+    report = {"sample_count": sample_count, "services": services}
+    rendered = json.dumps(report, sort_keys=True, indent=2) + "\n"
+    assert_safe_serialized_report(rendered)
+    return report
+
+
+def read_watch_report(path):
+    if not path:
+        return None
+    try:
+        report = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        raise SystemExit("Docker watch diagnostics could not be read safely")
+    if (not isinstance(report, dict)
+            or not isinstance(report.get("sample_count"), int)
+            or report["sample_count"] < 0
+            or not isinstance(report.get("services"), list)):
+        raise SystemExit("Docker watch diagnostics schema is invalid")
+    assert_safe_serialized_report(json.dumps(report))
+    return report
+
+
 def resource_metrics():
     """Collect numeric-only memory and workspace capacity; never serialize paths."""
     memory = {}
@@ -661,7 +719,20 @@ def main():
     parser.add_argument("--resource-before")
     parser.add_argument("--events-since",type=int,default=None)
     parser.add_argument("--snapshot-only",action="store_true")
+    parser.add_argument("--watch",action="store_true")
+    parser.add_argument("--watch-stop-file")
+    parser.add_argument("--watch-report")
     args=parser.parse_args()
+    if args.watch:
+        if not args.watch_stop_file:
+            parser.error("--watch requires --watch-stop-file")
+        report=docker_watch(args.watch_stop_file)
+        rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
+        assert_safe_serialized_report(rendered)
+        args.destination.parent.mkdir(parents=True,exist_ok=True)
+        args.destination.write_text(rendered,encoding="utf-8")
+        print(f"Sanitized Docker watch evidence generated: samples={report['sample_count']}, services={len(report['services'])}")
+        return
     if args.snapshot_only:
         rendered=json.dumps(resource_metrics(),sort_keys=True,indent=2)+"\n"
         assert_safe_serialized_report(rendered)
@@ -677,6 +748,7 @@ def main():
     validation_log_path=Path(args.config_validation_log) if args.config_validation_log else None
     validation_log_exists=bool(validation_log_path and validation_log_path.is_file())
     validation_raw=validation_log_path.read_text(encoding="utf-8",errors="replace") if validation_log_exists else ""
+    watch_report=read_watch_report(args.watch_report)
     report={"schema_version":SCHEMA_VERSION,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "supabase_cli":{"version":cli_version,"start_exit_code":exit_code},
       "config_validation":{"executed":validation_code is not None,"exit_code":validation_code,
@@ -686,7 +758,7 @@ def main():
                            "diagnostics":config_validation_diagnostics(validation_raw) if validation_log_exists else None},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
-      "docker_events":docker_event_evidence(args.events_since),
+      "docker_events":docker_event_evidence(args.events_since),"docker_watch":watch_report,
       "resources":{"before":read_resource_snapshot(args.resource_before),"after":resource_metrics()},
       "docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
@@ -699,5 +771,5 @@ def main():
     assert_safe_serialized_report(rendered)
     args.destination.parent.mkdir(parents=True,exist_ok=True)
     args.destination.write_text(rendered,encoding="utf-8")
-    print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, docker_events={report['docker_events']['event_count']}, containers={report['docker']['container_count']}")
+    print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, docker_events={report['docker_events']['event_count']}, containers={report['docker']['container_count']}, watched_services={len(watch_report['services']) if watch_report else 0}")
 if __name__=="__main__": main()
