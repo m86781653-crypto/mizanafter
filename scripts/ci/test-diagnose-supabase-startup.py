@@ -189,7 +189,7 @@ class DiagnosticTests(unittest.TestCase):
     def test_snapshot_excludes_ids_images_and_environment(self):
         item=[{"Config":{"Labels":{"com.docker.compose.service":"auth"},"Env":["SECRET=hidden"],
                          "Image":"private/image:tag"},
-               "State":{"Status":"exited","ExitCode":137,"OOMKilled":True,
+               "State":{"Status":"exited","ExitCode":125,"OOMKilled":False,
                         "Error":"OCI runtime create failed: failed to create shim task for private-container"},
                "RestartCount":2}]
         class Result:
@@ -202,8 +202,8 @@ class DiagnosticTests(unittest.TestCase):
         rendered=json.dumps(snapshot)
         self.assertEqual(snapshot["services"][0]["service"],"auth")
         self.assertEqual(snapshot["services"][0]["state"],"exited")
-        self.assertEqual(snapshot["services"][0]["exit_code"],137)
-        self.assertTrue(snapshot["services"][0]["oom_killed"])
+        self.assertEqual(snapshot["services"][0]["exit_code"],125)
+        self.assertFalse(snapshot["services"][0]["oom_killed"])
         self.assertEqual(snapshot["services"][0]["state_error_reason"],"oci_runtime_startup")
         self.assertIn("oci runtime startup",snapshot["services"][0]["state_error_excerpt"])
         for forbidden in ("container-id","SECRET","hidden","private/image:tag","private-container"):
@@ -224,7 +224,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("abc.def.ghi",excerpt)
         self.assertNotIn("secret",excerpt)
         module.assert_safe_serialized_report(json.dumps({
-            "service":"auth","exit_code":128,"state_error_reason":reason,
+            "service":"auth","exit_code":125,"state_error_reason":reason,
             "state_error_excerpt":excerpt
         }))
 
