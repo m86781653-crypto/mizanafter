@@ -22,6 +22,7 @@ on:
       - main
       - integration/reference-mirror-sync-complete-v2
       - delivery/isolated-engineering-fixes-20261126
+      - feat/water-production-timestamp-ocr-provenance
 
 concurrency:
   group: database-contract-${{ github.workflow }}-${{ github.ref }}
