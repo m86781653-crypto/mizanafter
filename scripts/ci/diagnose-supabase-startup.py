@@ -48,24 +48,8 @@ PHASES=[
 ("postgres_init",re.compile(r"database system|postgres|applying migration|migration",re.I)),
 ("cli_config",re.compile(r"reading config|config.*(?:parse|valid)|supabase start|starting supabase",re.I))]
 def phase_evidence(lines,index):
-    # Phase is a fixed enum. Record whether it came from the error line or prior context.
-    for line in [lines[index]]:
-        for name,pattern in PHASES:
-            if pattern.search(line):
-                return name,"error_line"
-    for line in reversed(lines[max(0,index-8):index]):
-        # Do not reuse a preceding error record as phase context for another
-        # error. Keep searching for the actual non-error phase marker.
-        if ERR.search(line) or any(
-            pattern.search(line)
-            for patterns in COMPILED.values()
-            for pattern in patterns
-        ):
-            continue
-        for name,pattern in PHASES:
-            if pattern.search(line):
-                return name,"preceding_context"
-    return "unknown","unknown"
+    phase,basis,_=phase_evidence_detail(lines,index)
+    return phase,basis
 def phase_for(lines,index):
     return phase_evidence(lines,index)[0]
 ERROR_FAMILIES=[
@@ -105,6 +89,26 @@ def line_matches(line):
     categories=[name for name,patterns in COMPILED.items() if any(p.search(line) for p in patterns)]
     signatures=[name for name,p in SIGNATURE_RE.items() if p.search(line)]
     return categories,signatures
+
+def sanitized_error_excerpt(line,max_chars=180):
+    """Return only allowlisted generic terms; never copy arbitrary source substrings."""
+    words=re.findall(r"[a-zA-Z][a-zA-Z_-]{1,30}|\b[1-5][0-9]{2}\b",line.lower())
+    safe=[word for word in words if word in SAFE_TERMS or re.fullmatch(r"[1-5][0-9]{2}",word)]
+    return " ".join(safe)[:max_chars].rstrip()
+
+
+def phase_evidence_detail(lines,index):
+    for name,pattern in PHASES:
+        if pattern.search(lines[index]):
+            return name,"error_line",index+1
+    for prior_index in range(index-1,max(-1,index-9),-1):
+        line=lines[prior_index]
+        if ERR.search(line) or any(pattern.search(line) for patterns in COMPILED.values() for pattern in patterns):
+            continue
+        for name,pattern in PHASES:
+            if pattern.search(line):
+                return name,"preceding_context",prior_index+1
+    return "unknown","unknown",None
 
 REGISTRY_CLASS_HOSTS={
     "github_container_registry":("ghcr.io",),
@@ -230,7 +234,7 @@ def counts(text):
     for i,line in errors:
         categories,signatures=line_matches(line)
         error_families,exception_types,image_pull_signal=classify_error(line)
-        phase,phase_basis=phase_evidence(lines,i)
+        phase,phase_basis,phase_evidence_line_number=phase_evidence_detail(lines,i)
         for name in categories: category_counts[name]+=1
         for name in signatures: signature_counts[name]+=1
         if not categories: unclassified+=1
@@ -245,6 +249,8 @@ def counts(text):
             "line_number":i+1,
             "phase":phase,
             "phase_basis":phase_basis,
+            "phase_evidence_line_number":phase_evidence_line_number,
+            "sanitized_error_excerpt":sanitized_error_excerpt(line),
             "classification":"classified" if categories else "unclassified",
             "categories":categories,
             "signatures":signatures,
@@ -270,10 +276,42 @@ def service_name(labels):
     for key,value in labels.items():
         if key.startswith("com.supabase") and value in ALLOW: return value
     return "unknown_service"
+def docker_environment():
+    info=docker(["docker","info","--format","{{.ServerVersion}}"])
+    context=docker(["docker","context","show"])
+    version=(info.stdout or "").strip()
+    version=version if info.returncode==0 and re.fullmatch(r"[0-9A-Za-z.+_-]{1,40}",version) else None
+    raw_context=(context.stdout or "").strip()
+    context_class=raw_context if context.returncode==0 and raw_context in {"default","desktop-linux","rootless"} else ("custom_context" if context.returncode==0 and raw_context else "unknown")
+    return {"docker_info_succeeded":info.returncode==0,"server_version":version,
+            "docker_context_succeeded":context.returncode==0,"context_class":context_class}
+
+
+def listening_ports():
+    result=docker(["ss","-ltnH"])
+    if result.returncode:
+        return {"collection_succeeded":False,"listener_count":0,"listeners":[]}
+    listeners={}
+    for line in (result.stdout or "").splitlines():
+        fields=line.split()
+        if len(fields)<4: continue
+        local=fields[3]
+        if ":" not in local: continue
+        port_text=local.rsplit(":",1)[-1]
+        if not port_text.isdigit() or not 0<int(port_text)<65536: continue
+        host=local.rsplit(":",1)[0]
+        bind_class="wildcard" if host in {"0.0.0.0","[::]","*","::"} else ("loopback" if host in {"127.0.0.1","[::1]","::1"} else "specific")
+        listeners[(int(port_text),bind_class)]={"port":int(port_text),"bind_class":bind_class}
+    rows=sorted(listeners.values(),key=lambda item:(item["port"],item["bind_class"]))[:100]
+    return {"collection_succeeded":True,"listener_count":len(listeners),"listeners":rows}
+
+
 def snapshot():
+    environment=docker_environment()
+    ports=listening_ports()
     listing=docker(["docker","ps","--all","--quiet"])
     if listing.returncode:
-        return {"docker_ps_succeeded":False,"container_count":0,"inspected_count":0,"failure_state_count":0,"services":[]}
+        return {**environment,"listening_ports":ports,"docker_ps_succeeded":False,"container_count":0,"inspected_count":0,"failure_state_count":0,"services":[]}
     ids=[x.strip() for x in listing.stdout.splitlines() if x.strip()]
     services=[]; inspected=failed=0
     for cid in ids:
@@ -293,18 +331,18 @@ def snapshot():
           "oom_killed":bool(state.get("OOMKilled")),"restart_count":item.get("RestartCount",0) if isinstance(item.get("RestartCount"),int) else 0,
           "state_error_present":bool(state.get("Error")),"container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
-    return {"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
+    return {**environment,"listening_ports":ports,"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("startup_log",type=Path); parser.add_argument("destination",type=Path)
     parser.add_argument("--attempt",type=int,required=True); args=parser.parse_args()
     exists=args.startup_log.is_file()
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
-    report={"schema_version":5,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
+    report={"schema_version":6,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
-      "evidence_excerpt_policy":"allowlisted_generic_terms_only"}
+      "evidence_excerpt_policy":"allowlisted_generic_terms_only","phase_context_policy":"preceding_context_is_inferred_not_direct_evidence","docker_environment_collection":"read_only","listening_ports_collection":"read_only"}
     rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
     if UUID.search(rendered) or SECRET.search(rendered):
         raise SystemExit("Sanitized diagnostics failed sensitive-value validation")
