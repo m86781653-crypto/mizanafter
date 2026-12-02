@@ -319,7 +319,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
     def test_diagnostic_schema_version_tracks_structural_evidence(self):
-        self.assertEqual(module.SCHEMA_VERSION,11)
+        self.assertEqual(module.SCHEMA_VERSION,12)
 
     def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
         repeated="Exception failed check for tenant-private /srv/private/config.yaml"
@@ -510,6 +510,32 @@ class DiagnosticTests(unittest.TestCase):
         rendered=json.dumps(item)
         self.assertNotIn("tenant-private",rendered)
         self.assertNotIn("/private/config.yaml",rendered)
+
+    def test_watch_merge_prefers_failure_and_retains_sanitized_container_logs(self):
+        existing = {}
+        first = {
+            "service": "db", "state": "running", "health": "starting",
+            "state_error_present": False, "exit_code": 0,
+            "container_log_diagnostics": module.counts("postgres starting")
+        }
+        failed = {
+            "service": "db", "state": "exited", "health": "not_configured",
+            "state_error_present": True, "state_error_reason": "filesystem_capacity",
+            "state_error_excerpt": "filesystem capacity no space left", "exit_code": 1,
+            "container_log_diagnostics": module.counts(
+                "FATAL no space left on device /var/private/tenant-secret"
+            )
+        }
+        module.merge_watch_services(existing, [first], 1)
+        module.merge_watch_services(existing, [failed], 2)
+        record = existing["db"]["record"]
+        self.assertEqual(record["state"], "exited")
+        self.assertEqual(record["exit_code"], 1)
+        self.assertEqual(record["container_log_diagnostics"]["error_line_count"], 1)
+        rendered = json.dumps({"sample_count": 2, "services": [record]})
+        module.assert_safe_serialized_report(rendered)
+        self.assertNotIn("/var/private", rendered)
+        self.assertNotIn("tenant-secret", rendered)
 
     def test_docker_event_collection_failure_is_safe(self):
         class Result:
