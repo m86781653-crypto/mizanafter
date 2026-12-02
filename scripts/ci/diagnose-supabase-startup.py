@@ -3,7 +3,7 @@
 import argparse
 from collections import Counter
 
-SCHEMA_VERSION=8
+SCHEMA_VERSION=9
 import hashlib
 import json
 import os
@@ -377,7 +377,7 @@ def assert_safe_serialized_report(rendered):
     visit(report)
 def docker(args):
     try:
-        return subprocess.run(args,capture_output=True,text=True,encoding="utf-8",errors="replace",check=False,timeout=4)
+        return subprocess.run(args,capture_output=True,text=True,encoding="utf-8",errors="replace",check=False,timeout=8)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args,124,"","diagnostic docker command timed out")
     except OSError:
@@ -444,26 +444,149 @@ def snapshot():
           "state_error_present":bool(state.get("Error")),"container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
     return {**environment,"listening_ports":ports,"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
+def resource_metrics():
+    """Collect numeric-only memory and workspace capacity; never serialize paths."""
+    memory = {}
+    try:
+        values = {}
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            key, _, rest = line.partition(":")
+            fields = rest.strip().split()
+            if fields and fields[0].isdigit():
+                values[key] = int(fields[0])
+        for source, target in (("MemTotal","memory_total_kib"),("MemAvailable","memory_available_kib"),
+                               ("SwapTotal","swap_total_kib"),("SwapFree","swap_free_kib")):
+            memory[target] = values.get(source)
+    except (OSError, ValueError):
+        memory = {"memory_total_kib":None,"memory_available_kib":None,
+                  "swap_total_kib":None,"swap_free_kib":None}
+    try:
+        usage = __import__("shutil").disk_usage(Path.cwd())
+        disk = {"workspace_disk_total_bytes":usage.total,
+                "workspace_disk_free_bytes":usage.free,
+                "workspace_disk_used_bytes":usage.used}
+    except OSError:
+        disk = {"workspace_disk_total_bytes":None,"workspace_disk_free_bytes":None,
+                "workspace_disk_used_bytes":None}
+    return {"memory":memory,"disk":disk}
+
+
+def safe_image_identity(image):
+    """Reduce image refs to a known service family and registry class only."""
+    if not isinstance(image,str) or not image:
+        return {"registry_class":"unknown","image_family":"unknown","tag_present":False}
+    registry_class = registry_class_for_context(image)
+    family = "unknown"
+    match = re.search(r"(?:^|/)supabase/(auth|postgres|edge-runtime|functions|imgproxy|inbucket|kong|logflare|postgres-meta|pooler|realtime|rest|studio|supavisor|vector)(?=[:@]|$)", image, re.I)
+    if match:
+        component = match.group(1).lower()
+        family = "supabase/" + component
+    elif re.search(r"(?:^|/)library/postgres(?=[:@]|$)|^postgres(?=[:@]|$)", image, re.I):
+        family = "postgres"
+    return {"registry_class":registry_class,"image_family":family,
+            "tag_present":bool(":" in image.rsplit("/",1)[-1])}
+
+
+def docker_event_evidence(since_epoch):
+    """Capture lifecycle/pull events and retain only allowlisted, non-identifying metadata."""
+    if not isinstance(since_epoch,int) or since_epoch < 0:
+        return {"collection_succeeded":False,"event_count":0,"events":[]}
+    now = __import__("time").time()
+    result = docker(["docker","events","--since",str(since_epoch),"--until",str(int(now)),
+                     "--filter","type=container","--filter","type=image","--format","{{json .}}"])
+    if result.returncode:
+        return {"collection_succeeded":False,"event_count":0,"events":[]}
+    allowed_actions = {"create","start","die","destroy","oom","health_status","pull","pulling","tag","untag"}
+    rows = []
+    for raw in (result.stdout or "").splitlines():
+        try:
+            event = json.loads(raw)
+        except (ValueError,TypeError):
+            continue
+        event_type = event.get("Type") or event.get("type")
+        action = str(event.get("Action") or event.get("status") or "").lower().split(":",1)[0]
+        if event_type not in {"container","image"} or action not in allowed_actions:
+            continue
+        actor = event.get("Actor") or event.get("actor") or {}
+        attrs = actor.get("Attributes") or actor.get("attributes") or {}
+        if not isinstance(attrs,dict):
+            attrs = {}
+        service = attrs.get("com.docker.compose.service") or attrs.get("com.supabase.service") or "unknown_service"
+        if service not in ALLOW:
+            service = "unknown_service"
+        image = attrs.get("image") or attrs.get("name") or ""
+        identity = safe_image_identity(image)
+        rows.append({
+            "event_type":event_type,
+            "action":action,
+            "service":service if event_type=="container" else "unknown_service",
+            "image_family":identity["image_family"],
+            "registry_class":identity["registry_class"],
+            "tag_present":identity["tag_present"],
+        })
+    # Bound the report size while retaining event order.
+    rows = rows[-250:]
+    return {"collection_succeeded":True,"event_count":len(rows),"events":rows}
+
+
+def read_resource_snapshot(path):
+    if not path:
+        return None
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError,ValueError,TypeError):
+        return None
+    if not isinstance(value,dict) or set(value) != {"memory","disk"}:
+        return None
+    for section in value.values():
+        if not isinstance(section,dict):
+            return None
+        if any(v is not None and (not isinstance(v,int) or v < 0) for v in section.values()):
+            return None
+    return value
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("startup_log",type=Path); parser.add_argument("destination",type=Path)
     parser.add_argument("--attempt",type=int,required=True)
     parser.add_argument("--cli-version",default="unknown")
     parser.add_argument("--command-exit-code",type=int,default=None)
+    parser.add_argument("--config-validation-exit-code",type=int,default=None)
+    parser.add_argument("--resource-before")
+    parser.add_argument("--events-since",type=int,default=None)
+    parser.add_argument("--snapshot-only",action="store_true")
     args=parser.parse_args()
+    if args.snapshot_only:
+        rendered=json.dumps(resource_metrics(),sort_keys=True,indent=2)+"\n"
+        assert_safe_serialized_report(rendered)
+        args.destination.parent.mkdir(parents=True,exist_ok=True)
+        args.destination.write_text(rendered,encoding="utf-8")
+        print("Sanitized pre-start resource snapshot generated")
+        return
     exists=args.startup_log.is_file()
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
     cli_version=args.cli_version if re.fullmatch(r"[0-9A-Za-z.+_-]{1,40}",args.cli_version) else "unknown"
     exit_code=args.command_exit_code if isinstance(args.command_exit_code,int) and 0 <= args.command_exit_code <= 255 else None
+    validation_code=args.config_validation_exit_code if isinstance(args.config_validation_exit_code,int) and 0 <= args.config_validation_exit_code <= 255 else None
     report={"schema_version":SCHEMA_VERSION,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "supabase_cli":{"version":cli_version,"start_exit_code":exit_code},
+      "config_validation":{"executed":validation_code is not None,"exit_code":validation_code,
+                           "result":"passed" if validation_code==0 else ("failed" if validation_code is not None else "unknown")},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
-      "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
+      "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
+      "docker_events":docker_event_evidence(args.events_since),
+      "resources":{"before":read_resource_snapshot(args.resource_before),"after":resource_metrics()},
+      "docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
-      "evidence_excerpt_policy":"allowlisted_generic_terms_only","phase_context_policy":"preceding_context_is_inferred_not_direct_evidence","docker_environment_collection":"read_only","listening_ports_collection":"read_only"}
+      "signing_keys_included":False,"internal_urls_included":False,
+      "evidence_excerpt_policy":"allowlisted_generic_terms_only",
+      "phase_context_policy":"preceding_context_is_inferred_not_direct_evidence",
+      "docker_environment_collection":"read_only","docker_events_collection":"read_only",
+      "resource_collection":"numeric_only_read_only"}
     rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
     assert_safe_serialized_report(rendered)
     args.destination.parent.mkdir(parents=True,exist_ok=True)
     args.destination.write_text(rendered,encoding="utf-8")
-    print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, containers={report['docker']['container_count']}")
+    print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, docker_events={report['docker_events']['event_count']}, containers={report['docker']['container_count']}")
 if __name__=="__main__": main()
