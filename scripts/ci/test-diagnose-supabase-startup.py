@@ -616,7 +616,8 @@ class DiagnosticTests(unittest.TestCase):
                    "RestartCount":0}
         with patch.object(module,"docker",side_effect=[
             Result(0,"1.2.3"), Result(0,"default"), Result(0,""),
-            Result(0,json.dumps([inspected])), Result(0,"Exception failed check")
+            Result(0,"container-id"), Result(0,json.dumps([inspected])),
+            Result(0,"Exception failed check")
         ]):
             result=module.snapshot()
         self.assertEqual(result["services"][0]["service"],"db")
