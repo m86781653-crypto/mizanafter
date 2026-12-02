@@ -3,7 +3,7 @@
 import argparse
 from collections import Counter
 
-SCHEMA_VERSION=10
+SCHEMA_VERSION=11
 import hashlib
 import json
 import os
@@ -107,6 +107,7 @@ ERROR_REASON_PATTERNS = [
     ("postgres_startup", re.compile(r"database system.*(?:starting|interrupted)|postgres.*(?:failed|error)|could not connect to server", re.I)),
     ("migration_execution", re.compile(r"migration.*(?:failed|error)|applying migration.*failed", re.I)),
     ("configuration_parse", re.compile(r"invalid configuration|failed to parse|unknown field|jsondecodeerror|yaml.*error", re.I)),
+    ("container_healthcheck", re.compile(r"unhealthy|health.?check|health status", re.I)),
     ("container_startup", re.compile(r"container .* (?:exited|not running)|failed to start|service .* failed", re.I)),
     ("oci_runtime_startup", re.compile(r"failed to create shim task|oci runtime create failed|failed to create task|error during container init", re.I)),
     ("container_mount_failure", re.compile(r"mount.*(?:failed|error)|failed to mount|invalid mount config", re.I)),
@@ -348,6 +349,26 @@ def config_validation_diagnostics(raw):
     }
 
 
+def contextual_failure_hints(lines,index):
+    """Extract nearby fixed-enum failure clues; proximity is context, not proof of causation."""
+    reasons=[]
+    services=set()
+    for line_index in range(max(0,index-8),min(len(lines),index+4)):
+        if line_index==index:
+            continue
+        reason=safe_error_reason(lines[line_index])
+        if reason!="unclassified":
+            item={"line_offset":line_index-index,"reason":reason}
+            if item not in reasons:
+                reasons.append(item)
+        for service in ALLOW:
+            if re.search(r"\b"+re.escape(service)+r"\b",lines[line_index],re.I):
+                services.add(service)
+        if re.search(r"\bpostgres(?:ql)?\b",lines[line_index],re.I):
+            services.add("db")
+    return {"nearby_failure_reasons":reasons[:8],"nearby_service_hints":sorted(services)}
+
+
 def counts(text):
     lines=text.splitlines()
     errors=[(i,line) for i,line in enumerate(lines) if ERR.search(line) or any(p.search(line) for group in COMPILED.values() for p in group)]
@@ -383,6 +404,7 @@ def counts(text):
             "exception_types":normalized["exception_types"],
             "image_pull_signal":normalized["image_pull_signal"],
             "structural_error_shape":normalized["structural_error_shape"],
+            **contextual_failure_hints(lines,i),
             "fingerprint_occurrence_count":fingerprint_counts[fingerprint],
             "safe_terms":safe_terms(line),"line_fingerprint_sha256":fingerprint
         })
@@ -540,6 +562,16 @@ def safe_image_identity(image):
             "tag_present":bool(":" in image.rsplit("/",1)[-1])}
 
 
+IMAGE_FAMILY_SERVICES={
+    "supabase/auth":"auth","supabase/postgres":"db","postgres":"db",
+    "supabase/edge-runtime":"edge_runtime","supabase/functions":"functions",
+    "supabase/imgproxy":"imgproxy","supabase/inbucket":"inbucket",
+    "supabase/kong":"kong","supabase/logflare":"logflare","supabase/postgres-meta":"meta",
+    "supabase/pooler":"pooler","supabase/realtime":"realtime","supabase/rest":"rest",
+    "supabase/studio":"studio","supabase/supavisor":"supavisor","supabase/vector":"vector",
+}
+
+
 def docker_event_evidence(since_epoch):
     """Capture lifecycle/pull events and retain only allowlisted, non-identifying metadata."""
     if not isinstance(since_epoch,int) or since_epoch < 0:
@@ -557,18 +589,29 @@ def docker_event_evidence(since_epoch):
         except (ValueError,TypeError):
             continue
         event_type = event.get("Type") or event.get("type")
-        action = str(event.get("Action") or event.get("status") or "").lower().split(":",1)[0]
+        raw_action = str(event.get("Action") or event.get("status") or "").lower()
+        action, _, action_detail = raw_action.partition(":")
+        action=action.strip()
+        action_detail=action_detail.strip()
         if event_type not in {"container","image"} or action not in allowed_actions:
             continue
         actor = event.get("Actor") or event.get("actor") or {}
         attrs = actor.get("Attributes") or actor.get("attributes") or {}
         if not isinstance(attrs,dict):
             attrs = {}
-        service = attrs.get("com.docker.compose.service") or attrs.get("com.supabase.service") or "unknown_service"
-        if service not in ALLOW:
-            service = "unknown_service"
         image = attrs.get("image") or attrs.get("name") or ""
         identity = safe_image_identity(image)
+        service = attrs.get("com.docker.compose.service") or attrs.get("com.supabase.service") or "unknown_service"
+        if service not in ALLOW:
+            service = IMAGE_FAMILY_SERVICES.get(identity["image_family"],"unknown_service")
+        raw_exit=attrs.get("exitCode",attrs.get("exit_code"))
+        try:
+            exit_code=int(raw_exit)
+        except (TypeError,ValueError):
+            exit_code=None
+        if exit_code is not None and not 0<=exit_code<=255:
+            exit_code=None
+        health_status=action_detail if action=="health_status" and action_detail in {"healthy","unhealthy","starting"} else "not_reported"
         rows.append({
             "event_type":event_type,
             "action":action,
@@ -576,6 +619,9 @@ def docker_event_evidence(since_epoch):
             "image_family":identity["image_family"],
             "registry_class":identity["registry_class"],
             "tag_present":identity["tag_present"],
+            "exit_code":exit_code if event_type=="container" else None,
+            "health_status":health_status if event_type=="container" else "not_applicable",
+            "oom_killed":bool(action=="oom" and event_type=="container"),
         })
     # Bound the report size while retaining event order.
     rows = rows[-250:]
