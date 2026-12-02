@@ -90,38 +90,73 @@ jobs:
             previous="$file"
           done
 
-      - name: Start local Supabase
+      - name: Validate config and start local Supabase
         id: local_supabase
         shell: bash
         run: |
           set -euo pipefail
-          # Runtime integration requires the complete local API/Auth/Storage stack,
-          # not only PostgreSQL. CLI status exports API_URL and public auth keys only
-          # for services that are actually running. Never use a remote project.
+          # Runtime integration requires the complete local API/Auth/Storage stack.
+          # Never use a remote project. Raw CLI output remains runner-local.
           cli_version="$(supabase --version)"
           if [[ "$cli_version" != *"3.4.0"* ]]; then
-            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.4.0)." >&2
+            echo "::error::Unexpected Supabase CLI version (expected 3.4.0)." >&2
             exit 1
           fi
-          # Generate a fresh ES256 key for this isolated CI stack only.
-          # Supabase CLI resolves auth.signing_keys_path relative to supabase/.
-          # The generated private JWK is ignored by Git and never printed.
-          printf '[]\n' > supabase/signing_keys.json
-          supabase gen signing-key --algorithm ES256 --append
+
           diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
+
+          # Validate the effective project config before any local services start.
+          # Output is retained only on the runner and is never uploaded or printed.
+          config_validation_log="$RUNNER_TEMP/mizan-supabase-config-validation.log"
+          if supabase config validate > "$config_validation_log" 2>&1; then
+            config_validation_exit_code=0
+          else
+            config_validation_exit_code=$?
+          fi
+
+          # Generate a fresh ES256 key for this isolated CI stack only.
+          # The private JWK is ignored by Git and never printed or included in diagnostics.
+          printf '[]\n' > supabase/signing_keys.json
+          supabase gen signing-key --algorithm ES256 --append
+
+          if [[ "$config_validation_exit_code" -ne 0 ]]; then
+            : > "$RUNNER_TEMP/mizan-supabase-config-validation-failed.log"
+            python3 scripts/ci/diagnose-supabase-startup.py \
+              "$RUNNER_TEMP/mizan-supabase-config-validation-failed.log" \
+              "$diagnostics_dir/config-validation.json" \
+              --attempt 0 --cli-version "$cli_version" \
+              --config-validation-exit-code "$config_validation_exit_code" \
+              --events-since "$(date +%s)" \
+              || { echo "::error::Sanitized config-validation diagnostics failed closed." >&2; exit 1; }
+            echo "::error::Supabase project configuration validation failed; startup was not attempted." >&2
+            exit 1
+          fi
+
           for attempt in 1 2 3 4; do
-            # Keep raw CLI output runner-local. On failure, collect sanitized startup,
-            # Docker daemon/context and listening-port evidence before any cleanup.
+            # Capture numeric-only capacity before each start attempt.
+            resource_before="$diagnostics_dir/resources-before-attempt-$attempt.json"
+            python3 scripts/ci/diagnose-supabase-startup.py \
+              "$RUNNER_TEMP/mizan-empty-startup.log" "$resource_before" \
+              --attempt "$attempt" --snapshot-only
+
+            # Event window starts immediately before supabase start. Events are read
+            # after failure and before cleanup, retaining only allowlisted metadata.
+            event_since="$(date +%s)"
             startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
             if supabase start > "$startup_log" 2>&1; then
               exit 0
             else
               start_exit_code=$?
             fi
+
             python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" \
-              --attempt "$attempt" --cli-version "$cli_version" --command-exit-code "$start_exit_code" \
-              || echo "::warning::Sanitized startup diagnostics could not be completed for attempt $attempt."
+              --attempt "$attempt" --cli-version "$cli_version" \
+              --command-exit-code "$start_exit_code" \
+              --config-validation-exit-code "$config_validation_exit_code" \
+              --resource-before "$resource_before" --events-since "$event_since"
+
+            # All evidence collection completes before cleanup.
             supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
               sleep "$((attempt * 15))"
