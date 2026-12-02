@@ -537,6 +537,10 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("/var/private", rendered)
         self.assertNotIn("tenant-secret", rendered)
 
+    def test_missing_optional_watch_report_does_not_hide_startup_diagnostics(self):
+        self.assertIsNone(module.read_watch_report(None))
+        self.assertIsNone(module.read_watch_report("/tmp/mizan-watch-report-that-does-not-exist.json"))
+
     def test_docker_event_collection_failure_is_safe(self):
         class Result:
             returncode=1
