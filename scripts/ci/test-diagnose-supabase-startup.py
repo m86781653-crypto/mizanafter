@@ -464,5 +464,21 @@ class DiagnosticTests(unittest.TestCase):
                     module.assert_safe_serialized_report(json.dumps({"diagnostic":value}))
 
 
+
+    def test_config_validation_diagnostics_are_sanitized_and_keep_only_fixed_evidence(self):
+        raw=("ERROR invalid configuration auth signing_keys_path\n"
+             "password=synthetic-secret https://private.example/config\n")
+        evidence=module.counts(raw)
+        rendered=json.dumps({"config_validation":{"diagnostics":evidence}})
+        # Unsafe validation text must never pass through into the report.
+        with self.assertRaises(SystemExit):
+            module.assert_safe_serialized_report(rendered)
+        safe_raw="ERROR invalid configuration auth signing_keys_path\n"
+        safe_evidence=module.counts(safe_raw)
+        safe_rendered=json.dumps({"config_validation":{"diagnostics":safe_evidence}})
+        module.assert_safe_serialized_report(safe_rendered)
+        self.assertEqual(safe_evidence["error_line_count"],1)
+        self.assertNotIn("signing_keys_path",safe_rendered)
+
 if __name__=="__main__":
     unittest.main()
