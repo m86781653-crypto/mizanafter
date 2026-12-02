@@ -367,7 +367,7 @@ def contextual_failure_hints(lines,index):
         if reason == "unclassified" and not ERR.search(lines[line_index]):
             continue
         for service in ALLOW:
-            if re.search(r"\\b"+re.escape(service)+r"\\b",lines[line_index],re.I):
+            if re.search(r"\b"+re.escape(service)+r"\b",lines[line_index],re.I):
                 services.add(service)
         if re.search(r"\\bpostgres(?:ql)?\\b",lines[line_index],re.I):
             services.add("db")
