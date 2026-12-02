@@ -93,7 +93,7 @@ export function WaterProductionPage() {
   const selectedMeter = meters.find((m) => m.id === selectedMeterId) ?? null;
   const selectedPump = selectedMeter ? pumps.find((p) => p.id === selectedMeter.pump_id) : null;
   const selectedWell = selectedMeter ? wells.find((w) => w.id === selectedMeter.well_id) : null;
-  const readingProvenance = ocrReading !== null && reading !== '' && Number.isFinite(Number(reading))
+  const readingProvenance = ocrReading !== null && reading !== '' && Number.isFinite(Number(reading)) && Number(reading) >= 0
     ? getProductionReadingProvenance(ocrReading, Number(reading))
     : null;
 
