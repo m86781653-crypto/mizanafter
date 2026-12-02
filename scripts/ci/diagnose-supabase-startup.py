@@ -460,12 +460,15 @@ def docker(args):
         return subprocess.CompletedProcess(args,124,"","diagnostic docker command timed out")
     except OSError:
         return subprocess.CompletedProcess(args,127,"","docker command unavailable")
-def service_name(labels):
+def service_name(labels,image=None):
     value=labels.get("com.docker.compose.service","")
     if value in ALLOW: return value
     for key,value in labels.items():
         if key.startswith("com.supabase") and value in ALLOW: return value
-    return "unknown_service"
+    # Supabase's short-lived init containers may not carry the usual Compose
+    # service label. Infer only from an explicitly allowlisted image family.
+    family=safe_image_identity(image).get("image_family","unknown")
+    return IMAGE_FAMILY_SERVICES.get(family,"unknown_service")
 def docker_environment():
     info=docker(["docker","info","--format","{{.ServerVersion}}"])
     context=docker(["docker","context","show"])
@@ -514,7 +517,10 @@ def snapshot():
         bad=status in ("exited","dead") or health_status=="unhealthy" or bool(state.get("Error"))
         failed+=int(bad)
         logs=docker(["docker","logs","--tail","250",cid])
-        services.append({"service":service_name(item.get("Config",{}).get("Labels") or {}),
+        image_ref=(item.get("Config") or {}).get("Image","")
+        image_identity=safe_image_identity(image_ref)
+        services.append({"service":service_name(item.get("Config",{}).get("Labels") or {},image_ref),
+          "image_family":image_identity["image_family"],
           "state":status if status in ("created","restarting","running","paused","exited","dead") else "unknown",
           "health":health_status if health_status in ("healthy","unhealthy","starting") else "not_configured",
           "exit_code":state.get("ExitCode") if isinstance(state.get("ExitCode"),int) else None,

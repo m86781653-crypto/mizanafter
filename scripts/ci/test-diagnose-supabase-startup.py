@@ -600,5 +600,30 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(safe["error_kind_counts"]["invalid_config_value"],1)
         self.assertEqual(safe["section_hints"],["auth"])
 
+    def test_service_name_falls_back_to_allowlisted_image_family_for_init_containers(self):
+        self.assertEqual(module.service_name({}, "public.ecr.aws/supabase/postgres:15.8.1"), "db")
+        self.assertEqual(module.service_name({}, "public.ecr.aws/supabase/realtime:v2"), "realtime")
+        self.assertEqual(module.service_name({}, "private.registry/team/private-image:tag"), "unknown_service")
+        self.assertEqual(module.service_name({"com.docker.compose.service":"realtime"},
+                                             "public.ecr.aws/supabase/postgres:v2"), "realtime")
+
+    def test_snapshot_records_only_allowlisted_image_family(self):
+        class Result:
+            def __init__(self,code,out=""):
+                self.returncode=code; self.stdout=out; self.stderr=""
+        inspected={"Config":{"Image":"public.ecr.aws/supabase/postgres:v2","Labels":{}},
+                   "State":{"Status":"exited","ExitCode":0,"Health":{"Status":"unhealthy"}},
+                   "RestartCount":0}
+        with patch.object(module,"docker",side_effect=[
+            Result(0,"1.2.3"), Result(0,"default"), Result(0,""),
+            Result(0,json.dumps([inspected])), Result(0,"Exception failed check")
+        ]):
+            result=module.snapshot()
+        self.assertEqual(result["services"][0]["service"],"db")
+        self.assertEqual(result["services"][0]["image_family"],"supabase/postgres")
+        rendered=json.dumps(result)
+        self.assertNotIn("public.ecr.aws",rendered)
+        module.assert_safe_serialized_report(rendered)
+
 if __name__=="__main__":
     unittest.main()

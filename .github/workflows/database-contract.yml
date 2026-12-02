@@ -275,14 +275,29 @@ jobs:
               if item.get("registry_class") == "aws_public_ecr"
               and item.get("pull_result") == "rate-limited"
           ]
+          retry_after = max(
+              (item.get("retry_after_value") or 0 for item in limited),
+              default=0,
+          )
+          startup_lines = report.get("startup", {}).get("line_evidence", [])
+          postgres_or_healthcheck = any(
+              item.get("phase") in {"postgres_init", "healthcheck"}
+              or item.get("error_reason") == "container_healthcheck"
+              for item in startup_lines
+          )
+          watched_services = report.get("docker_watch", {}).get("services", [])
+          postgres_or_healthcheck = postgres_or_healthcheck or any(
+              item.get("health") == "unhealthy"
+              or item.get("image_family") == "supabase/postgres"
+              or item.get("service") == "db" and item.get("state") in {"exited", "dead"}
+              for item in watched_services
+          )
           if limited:
-              retry_after = max(
-                  (item.get("retry_after_value") or 0 for item in limited),
-                  default=0,
-              )
               print(min(max(retry_after, 60 * attempt), 180))
+          elif postgres_or_healthcheck:
+              print(min(max(retry_after, 30 * attempt), 120))
           else:
-              print(attempt * 15)
+              print(min(max(retry_after, 15 * attempt), 60))
           PY
               )"
               echo "Applying targeted Supabase startup retry cooldown."
