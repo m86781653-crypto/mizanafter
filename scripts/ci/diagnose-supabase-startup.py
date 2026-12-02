@@ -567,7 +567,7 @@ def docker_watch(stop_file, interval_seconds=1.0):
 
 
 def read_watch_report(path):
-    if not path:
+    if not path or not Path(path).is_file():
         return None
     try:
         report = json.loads(Path(path).read_text(encoding="utf-8"))
