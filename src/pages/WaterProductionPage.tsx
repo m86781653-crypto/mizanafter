@@ -146,12 +146,12 @@ export function WaterProductionPage() {
     if(!pid){
       lastLoadedProjectId.current=undefined;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
+      setPhoto(null);setReading('');setOcrReading(null);setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
     }
     if(lastLoadedProjectId.current!==pid){
       lastLoadedProjectId.current=pid;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
+      setPhoto(null);setReading('');setOcrReading(null);setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
     }
     setError(null);
     setReadiness('loading');
