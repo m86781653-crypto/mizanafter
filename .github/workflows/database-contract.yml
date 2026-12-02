@@ -163,7 +163,8 @@ jobs:
             watch_report="$diagnostics_dir/watch-attempt-$attempt.json"
             watch_stop="$RUNNER_TEMP/mizan-supabase-watch-stop-$attempt"
             rm -f "$watch_stop" "$watch_report"
-            python3 scripts/ci/diagnose-supabase-startup.py "$watch_report" \
+            python3 scripts/ci/diagnose-supabase-startup.py \
+              "$RUNNER_TEMP/mizan-empty-startup.log" "$watch_report" \
               --attempt "$attempt" --watch --watch-stop-file "$watch_stop" &
             watch_pid=$!
 
