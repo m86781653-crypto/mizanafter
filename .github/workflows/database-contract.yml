@@ -115,8 +115,11 @@ jobs:
             startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
             if supabase start > "$startup_log" 2>&1; then
               exit 0
+            else
+              start_exit_code=$?
             fi
-            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" --attempt "$attempt" \
+            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" \
+              --attempt "$attempt" --cli-version "$cli_version" --command-exit-code "$start_exit_code" \
               || echo "::warning::Sanitized startup diagnostics could not be completed for attempt $attempt."
             supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
