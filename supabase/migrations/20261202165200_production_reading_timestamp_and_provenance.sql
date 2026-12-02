@@ -71,7 +71,7 @@ BEGIN
     RAISE EXCEPTION 'PRODUCTION_CAPTURE_FORBIDDEN' USING errcode = '42501';
   END IF;
   IF p_reading_value IS NULL OR p_reading_value < 0 THEN RAISE EXCEPTION 'READING_VALUE_INVALID' USING errcode = '22023'; END IF;
-  IF p_ocr_reading_value IS NULL OR p_ocr_reading_value < 0 THEN RAISE EXCEPTION 'PRODUCTION_OCR_READING_REQUIRED' USING errcode = '22023'; END IF;
+  IF p_ocr_reading_value IS NOT NULL AND p_ocr_reading_value < 0 THEN RAISE EXCEPTION 'PRODUCTION_OCR_READING_INVALID' USING errcode = '22023'; END IF;
   IF p_capture_phase NOT IN ('start', 'stop', 'check') THEN RAISE EXCEPTION 'CAPTURE_PHASE_INVALID' USING errcode = '22023'; END IF;
 
   SELECT * INTO v_meter FROM public.water_production_meters
@@ -92,8 +92,14 @@ BEGIN
   v_prefix := v_meter.project_id::text || '/production/' || v_meter.id::text || '/';
   IF left(p_image_url, length(v_prefix)) <> v_prefix THEN RAISE EXCEPTION 'PRODUCTION_EVIDENCE_PATH_INVALID' USING errcode = '22023'; END IF;
 
-  v_manual_override := p_reading_value IS DISTINCT FROM p_ocr_reading_value;
-  v_reading_source := CASE WHEN v_manual_override THEN 'manual' ELSE 'ocr' END;
+  IF p_ocr_reading_value IS NULL THEN
+    -- Compatibility path for pre-upgrade clients: retain an unknown provenance instead of falsely asserting OCR.
+    v_manual_override := false;
+    v_reading_source := 'legacy_unclassified';
+  ELSE
+    v_manual_override := p_reading_value IS DISTINCT FROM p_ocr_reading_value;
+    v_reading_source := CASE WHEN v_manual_override THEN 'manual' ELSE 'ocr' END;
+  END IF;
 
   INSERT INTO public.water_production_readings (
     project_id, production_meter_id, well_id, pump_id, reading_value,
