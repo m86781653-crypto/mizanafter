@@ -2,6 +2,8 @@
 """Secret-safe Supabase startup evidence. Raw logs remain runner-local and are never serialized."""
 import argparse
 from collections import Counter
+
+SCHEMA_VERSION=8
 import hashlib
 import json
 import os
@@ -453,7 +455,7 @@ def main():
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
     cli_version=args.cli_version if re.fullmatch(r"[0-9A-Za-z.+_-]{1,40}",args.cli_version) else "unknown"
     exit_code=args.command_exit_code if isinstance(args.command_exit_code,int) and 0 <= args.command_exit_code <= 255 else None
-    report={"schema_version":7,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
+    report={"schema_version":SCHEMA_VERSION,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "supabase_cli":{"version":cli_version,"start_exit_code":exit_code},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
