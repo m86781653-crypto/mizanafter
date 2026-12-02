@@ -90,11 +90,37 @@ def line_matches(line):
     signatures=[name for name,p in SIGNATURE_RE.items() if p.search(line)]
     return categories,signatures
 
+ERROR_REASON_PATTERNS = [
+    ("docker_daemon_socket", re.compile(r"cannot connect to the docker daemon|docker daemon.*not running|error during connect", re.I)),
+    ("docker_socket_permission", re.compile(r"permission denied.*docker\.sock|connect: permission denied", re.I)),
+    ("registry_rate_limit", re.compile(r"toomanyrequests|rate.?limit|too many requests", re.I)),
+    ("registry_authentication", re.compile(r"unauthorized: authentication required|pull access denied", re.I)),
+    ("registry_manifest_or_reference", re.compile(r"manifest unknown|no matching manifest|failed to resolve reference", re.I)),
+    ("network_dns_resolution", re.compile(r"temporary failure in name resolution|no such host|network is unreachable", re.I)),
+    ("network_transport_timeout", re.compile(r"context deadline exceeded|i/o timeout|tls handshake timeout|connection reset", re.I)),
+    ("port_binding_conflict", re.compile(r"address already in use|port is already allocated|failed to bind", re.I)),
+    ("filesystem_capacity", re.compile(r"no space left|disk quota exceeded|read-only file system", re.I)),
+    ("memory_or_process_limit", re.compile(r"out of memory|cannot allocate memory|too many open files", re.I)),
+    ("postgres_startup", re.compile(r"database system.*(?:starting|interrupted)|postgres.*(?:failed|error)|could not connect to server", re.I)),
+    ("migration_execution", re.compile(r"migration.*(?:failed|error)|applying migration.*failed", re.I)),
+    ("configuration_parse", re.compile(r"invalid configuration|failed to parse|unknown field|jsondecodeerror|yaml.*error", re.I)),
+    ("container_startup", re.compile(r"container .* (?:exited|not running)|failed to start|service .* failed", re.I)),
+]
+def safe_error_reason(line):
+    """Map raw diagnostics to a fixed enum; never serialize source text."""
+    for name, pattern in ERROR_REASON_PATTERNS:
+        if pattern.search(line):
+            return name
+    return "unclassified"
+
+
 def sanitized_error_excerpt(line,max_chars=180):
-    """Return only allowlisted generic terms; never copy arbitrary source substrings."""
+    """Return allowlisted terms and fixed reason labels; never copy arbitrary source substrings."""
     words=re.findall(r"[a-zA-Z][a-zA-Z_-]{1,30}|\b[1-5][0-9]{2}\b",line.lower())
     safe=[word for word in words if word in SAFE_TERMS or re.fullmatch(r"[1-5][0-9]{2}",word)]
-    return " ".join(safe)[:max_chars].rstrip()
+    reason=safe_error_reason(line)
+    rendered=" ".join(([reason.replace("_"," ")] if reason != "unclassified" else []) + safe)
+    return rendered[:max_chars].rstrip()
 
 
 def phase_evidence_detail(lines,index):
@@ -251,6 +277,7 @@ def counts(text):
             "phase_basis":phase_basis,
             "phase_evidence_line_number":phase_evidence_line_number,
             "sanitized_error_excerpt":sanitized_error_excerpt(line),
+            "error_reason":safe_error_reason(line),
             "classification":"classified" if categories else "unclassified",
             "categories":categories,
             "signatures":signatures,
@@ -335,10 +362,16 @@ def snapshot():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("startup_log",type=Path); parser.add_argument("destination",type=Path)
-    parser.add_argument("--attempt",type=int,required=True); args=parser.parse_args()
+    parser.add_argument("--attempt",type=int,required=True)
+    parser.add_argument("--cli-version",default="unknown")
+    parser.add_argument("--command-exit-code",type=int,default=None)
+    args=parser.parse_args()
     exists=args.startup_log.is_file()
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
-    report={"schema_version":6,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
+    cli_version=args.cli_version if re.fullmatch(r"[0-9A-Za-z.+_-]{1,40}",args.cli_version) else "unknown"
+    exit_code=args.command_exit_code if isinstance(args.command_exit_code,int) and 0 <= args.command_exit_code <= 255 else None
+    report={"schema_version":7,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
+      "supabase_cli":{"version":cli_version,"start_exit_code":exit_code},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
