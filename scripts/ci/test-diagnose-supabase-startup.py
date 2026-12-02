@@ -467,6 +467,7 @@ class DiagnosticTests(unittest.TestCase):
 
     def test_config_validation_diagnostics_are_sanitized_and_keep_only_fixed_evidence(self):
         raw=("ERROR invalid configuration auth signing_keys_path\n"
+             "signing keys file is missing, unreadable or invalid\n"
              "password=synthetic-secret https://private.example/config\n")
         # Raw CLI output is never accepted as a report field; only fixed evidence is serialized.
         # The raw CLI text itself must fail the serialized-report safety gate.
@@ -476,10 +477,12 @@ class DiagnosticTests(unittest.TestCase):
         evidence=module.config_validation_diagnostics(raw)
         rendered=json.dumps({"config_validation":{"diagnostics":evidence}})
         module.assert_safe_serialized_report(rendered)
-        self.assertEqual(evidence["diagnostic_line_count"],2)
+        self.assertEqual(evidence["diagnostic_line_count"],3)
         self.assertEqual(evidence["error_kind_counts"]["invalid_configuration"],1)
+        self.assertEqual(evidence["error_kind_counts"]["signing_keys_file_issue"],1)
         self.assertEqual(evidence["error_kind_counts"]["generic_validation_error"],1)
         self.assertNotIn("signing_keys_path",rendered)
+        self.assertNotIn("signing keys file",rendered)
         self.assertNotIn("synthetic-secret",rendered)
         self.assertNotIn("private.example",rendered)
 

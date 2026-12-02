@@ -106,10 +106,16 @@ jobs:
           diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
 
-          # Validate the effective project config before any local services start.
-          # Output is retained only on the runner and is never uploaded or printed.
-          # Keep raw validator output runner-local and owner-readable only.
+          # Prepare the configured signing-keys file before validation: Supabase CLI
+          # validates that the referenced file exists, is readable, and contains a JWK array.
+          # The empty array is a valid bootstrap value; a fresh key is appended only after
+          # config validation succeeds. Keep all key material runner-local.
           umask 077
+          printf '[]\n' > supabase/signing_keys.json
+          chmod 600 supabase/signing_keys.json
+
+          # Validate the effective project config before any local services start.
+          # Raw validator output is retained only on the runner and is never printed or uploaded.
           config_validation_log="$RUNNER_TEMP/mizan-supabase-config-validation.log"
           if supabase config validate > "$config_validation_log" 2>&1; then
             config_validation_exit_code=0
@@ -117,11 +123,6 @@ jobs:
             config_validation_exit_code=$?
           fi
           chmod 600 "$config_validation_log"
-
-          # Generate a fresh ES256 key for this isolated CI stack only.
-          # The private JWK is ignored by Git and never printed or included in diagnostics.
-          printf '[]\n' > supabase/signing_keys.json
-          supabase gen signing-key --algorithm ES256 --append
 
           if [[ "$config_validation_exit_code" -eq 0 ]]; then
             echo "Supabase config validation: passed."
@@ -142,6 +143,11 @@ jobs:
             echo "::error::Supabase project configuration validation failed; startup was not attempted." >&2
             exit 1
           fi
+
+          # Generate a fresh ES256 key only after config validation succeeds.
+          # The private JWK remains ignored by Git, mode-restricted, and absent from logs/artifacts.
+          supabase gen signing-key --algorithm ES256 --append
+          chmod 600 supabase/signing_keys.json
 
           for attempt in 1 2 3 4; do
             # Capture numeric-only capacity before each start attempt.
