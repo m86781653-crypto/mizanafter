@@ -300,7 +300,7 @@ def normalized_error_evidence(line):
 
 
 CONFIG_VALIDATION_ERROR_KINDS = {
-    "signing_keys_file_issue": re.compile(r"(?i)signing keys file is missing|signing keys.{0,40}(?:missing|unreadable|invalid)|signing_keys_path"),
+    "signing_keys_file_issue": re.compile(r"(?i)signing keys file is missing|signing keys.{0,40}(?:missing|unreadable|invalid)"),
     "invalid_configuration": re.compile(r"(?i)invalid configuration|configuration is invalid"),
     "configuration_parse_error": re.compile(r"(?i)failed to parse|parse error|invalid toml|toml decode|syntax error"),
     "unknown_config_key": re.compile(r"(?i)unknown (?:config(?:uration)? )?(?:field|key|property)|unrecognized (?:field|key|property)"),
