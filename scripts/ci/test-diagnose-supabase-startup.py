@@ -286,7 +286,7 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(unknown[0]["registry_class"],"github_container_registry")
 
     def test_diagnostic_schema_version_tracks_structural_evidence(self):
-        self.assertEqual(module.SCHEMA_VERSION,8)
+        self.assertEqual(module.SCHEMA_VERSION,9)
 
     def test_unknown_shapes_are_structural_safe_and_fingerprint_occurrences_are_counted(self):
         repeated="Exception failed check for tenant-private /srv/private/config.yaml"
@@ -364,6 +364,105 @@ class DiagnosticTests(unittest.TestCase):
         for forbidden in ("private.registry.example","team/image:tag","https://",
                           "private.example","synthetic-secret","123e4567"):
             self.assertNotIn(forbidden,rendered)
+
+
+    def test_resource_metrics_are_numeric_only_and_schema_safe(self):
+        metrics=module.resource_metrics()
+        self.assertEqual(set(metrics),{"memory","disk"})
+        for section in metrics.values():
+            for value in section.values():
+                self.assertTrue(value is None or (isinstance(value,int) and value >= 0))
+        module.assert_safe_serialized_report(json.dumps(metrics))
+
+    def test_read_resource_snapshot_rejects_invalid_and_accepts_numeric_schema(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"before.json"
+            path.write_text(json.dumps({
+                "memory":{"memory_total_kib":100,"memory_available_kib":50,
+                          "swap_total_kib":0,"swap_free_kib":0},
+                "disk":{"workspace_disk_total_bytes":1000,
+                        "workspace_disk_free_bytes":500,"workspace_disk_used_bytes":500}
+            }),encoding="utf-8")
+            self.assertEqual(module.read_resource_snapshot(path)["memory"]["memory_available_kib"],50)
+            path.write_text(json.dumps({"memory":{"path":"/private/runner"},"disk":{}}),encoding="utf-8")
+            self.assertIsNone(module.read_resource_snapshot(path))
+
+    def test_safe_image_identity_maps_only_allowlisted_image_families(self):
+        self.assertEqual(
+            module.safe_image_identity("public.ecr.aws/supabase/auth:v2"),
+            {"registry_class":"aws_public_ecr","image_family":"supabase/auth","tag_present":True}
+        )
+        self.assertEqual(
+            module.safe_image_identity("docker.io/library/postgres:16"),
+            {"registry_class":"docker_hub","image_family":"postgres","tag_present":True}
+        )
+        unknown=module.safe_image_identity("private.registry.example/team/private-image:tag")
+        self.assertEqual(unknown["registry_class"],"unknown")
+        self.assertEqual(unknown["image_family"],"unknown")
+        rendered=json.dumps(unknown)
+        self.assertNotIn("private.registry",rendered)
+        self.assertNotIn("team/private-image",rendered)
+
+    def test_docker_events_capture_service_image_relation_without_identifiers(self):
+        class Result:
+            def __init__(self,code,out="",err=""):
+                self.returncode=code; self.stdout=out; self.stderr=err
+        events=[
+            {"Type":"container","Action":"create","Actor":{"ID":"container-secret-id","Attributes":{
+                "com.docker.compose.service":"auth","image":"public.ecr.aws/supabase/auth:v2",
+                "name":"private-project-auth-1"}}},
+            {"Type":"container","Action":"die","Actor":{"ID":"container-secret-id","Attributes":{
+                "com.docker.compose.service":"auth","image":"public.ecr.aws/supabase/auth:v2",
+                "name":"private-project-auth-1"}}},
+            {"Type":"image","Action":"pull","Actor":{"ID":"image-secret-id","Attributes":{
+                "name":"public.ecr.aws/supabase/studio:v2"}}},
+            {"Type":"container","Action":"start","Actor":{"ID":"another-id","Attributes":{
+                "com.docker.compose.service":"tenant-private","image":"private.registry/team/app:tag"}}}
+        ]
+        with patch.object(module,"docker",return_value=Result(0,"\n".join(json.dumps(x) for x in events))):
+            result=module.docker_event_evidence(123)
+        self.assertTrue(result["collection_succeeded"])
+        self.assertEqual(result["event_count"],4)
+        auth=result["events"][0]
+        self.assertEqual(auth["service"],"auth")
+        self.assertEqual(auth["image_family"],"supabase/auth")
+        self.assertEqual(auth["registry_class"],"aws_public_ecr")
+        self.assertEqual(result["events"][1]["action"],"die")
+        self.assertEqual(result["events"][2]["image_family"],"supabase/studio")
+        self.assertEqual(result["events"][3]["service"],"unknown_service")
+        rendered=json.dumps(result)
+        for forbidden in ("container-secret-id","image-secret-id","private-project-auth-1",
+                          "tenant-private","private.registry","team/app:tag","public.ecr.aws"):
+            self.assertNotIn(forbidden,rendered)
+        module.assert_safe_serialized_report(rendered)
+
+    def test_docker_event_collection_failure_is_safe(self):
+        class Result:
+            returncode=1
+            stdout=""
+            stderr="token=synthetic-secret private.registry"
+        with patch.object(module,"docker",return_value=Result()):
+            result=module.docker_event_evidence(123)
+        self.assertEqual(result,{"collection_succeeded":False,"event_count":0,"events":[]})
+        self.assertNotIn("synthetic-secret",json.dumps(result))
+
+    def test_validation_and_extended_diagnostics_output_rejects_secrets(self):
+        report={
+            "config_validation":{"executed":True,"exit_code":0,"result":"passed"},
+            "resources":{"before":module.resource_metrics(),"after":module.resource_metrics()},
+            "docker_events":{"collection_succeeded":True,"event_count":0,"events":[]},
+            "signing_keys_included":False,"internal_urls_included":False
+        }
+        module.assert_safe_serialized_report(json.dumps(report))
+        forbidden=("https://internal.example/path","SUPABASE_DB_PASSWORD=secret",
+                   "signing_keys.json private-jwk","Bearer synthetic-jwt",
+                   "container-id-123456789012","registry.internal/team/image:tag")
+        for value in forbidden:
+            with self.subTest(value=value):
+                with self.assertRaises(SystemExit):
+                    module.assert_safe_serialized_report(json.dumps({"diagnostic":value}))
+
 
 if __name__=="__main__":
     unittest.main()
