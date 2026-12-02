@@ -3,13 +3,14 @@
 import argparse
 from collections import Counter
 
-SCHEMA_VERSION=12
+SCHEMA_VERSION=13
 import hashlib
 import json
 import os
 import re
 import subprocess
 import time
+from datetime import datetime
 from pathlib import Path
 
 ALLOW={"auth","db","edge_runtime","functions","imgproxy","inbucket","kong","logflare","meta","pooler","realtime","rest","studio","supavisor","vector"}
@@ -499,6 +500,68 @@ def listening_ports():
     return {"collection_succeeded":True,"listener_count":len(listeners),"listeners":rows}
 
 
+
+def postgres_init_diagnostics(text):
+    """Summarize only failures whose phase is postgres_init; phase context is inferred."""
+    evidence=counts(text)["line_evidence"]
+    selected=[item for item in evidence if item.get("phase")=="postgres_init"]
+    reasons=Counter(item.get("error_reason","unclassified") for item in selected)
+    shapes=Counter(item.get("structural_error_shape","other_error_shape") for item in selected)
+    return {
+        "error_line_count":len(selected),
+        "reason_counts":dict(sorted(reasons.items())),
+        "structural_shape_counts":dict(sorted(shapes.items())),
+        "phase_basis_counts":dict(sorted(Counter(item.get("phase_basis","unknown") for item in selected).items())),
+        "context_is_causal_proof":False,
+    }
+
+
+def healthcheck_diagnostics(health):
+    """Reduce Docker Health.Log to bounded counters and fixed-enum output evidence."""
+    if not isinstance(health,dict):
+        health={}
+    entries=health.get("Log") if isinstance(health.get("Log"),list) else []
+    entries=entries[-20:]
+    exits=[]
+    durations=[]
+    output_lines=[]
+    for entry in entries:
+        if not isinstance(entry,dict):
+            continue
+        code=entry.get("ExitCode")
+        if isinstance(code,int) and 0 <= code <= 255:
+            exits.append(code)
+        start=entry.get("Start")
+        end=entry.get("End")
+        if isinstance(start,str) and isinstance(end,str):
+            try:
+                started=datetime.fromisoformat(start.replace("Z","+00:00"))
+                ended=datetime.fromisoformat(end.replace("Z","+00:00"))
+                elapsed=int((ended-started).total_seconds()*1000)
+                if 0 <= elapsed <= 86400000:
+                    durations.append(elapsed)
+            except (ValueError,TypeError,OverflowError):
+                pass
+        output=entry.get("Output")
+        if isinstance(output,str) and output:
+            output_lines.extend(output[:12000].splitlines())
+    reason_counts=Counter(safe_error_reason(line) for line in output_lines if ERR.search(line))
+    last_output=output_lines[-1] if output_lines else ""
+    return {
+        "check_count":len(entries),
+        "failed_check_count":sum(code != 0 for code in exits),
+        "successful_check_count":sum(code == 0 for code in exits),
+        "last_exit_code":exits[-1] if exits else None,
+        "duration_ms_max":max(durations) if durations else None,
+        "duration_ms_min":min(durations) if durations else None,
+        "output_error_line_count":sum(1 for line in output_lines if ERR.search(line)),
+        "output_reason_counts":dict(sorted(reason_counts.items())),
+        "last_output_reason":safe_error_reason(last_output) if last_output else "unclassified",
+        "last_output_excerpt":sanitized_error_excerpt(last_output) if last_output else "",
+        "raw_health_output_included":False,
+        "healthcheck_definition_included":False,
+    }
+
 def snapshot():
     environment=docker_environment()
     ports=listening_ports()
@@ -528,6 +591,8 @@ def snapshot():
           "state_error_present":bool(state.get("Error")),
           "state_error_reason":safe_error_reason(state.get("Error") or ""),
           "state_error_excerpt":sanitized_error_excerpt(state.get("Error") or ""),
+          "healthcheck_diagnostics":healthcheck_diagnostics(health),
+          "postgres_init_diagnostics":postgres_init_diagnostics((logs.stdout or "")+"\n"+(logs.stderr or "")),
           "container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
     return {**environment,"listening_ports":ports,"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
@@ -763,7 +828,8 @@ def main():
                            "diagnostic_log_bytes":len(validation_raw.encode("utf-8")),
                            "diagnostics":config_validation_diagnostics(validation_raw) if validation_log_exists else None},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
-      "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
+      "startup":counts(raw),"postgres_init_diagnostics":postgres_init_diagnostics(raw),
+      "registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
       "docker_events":docker_event_evidence(args.events_since),"docker_watch":watch_report,
       "resources":{"before":read_resource_snapshot(args.resource_before),"after":resource_metrics()},
       "docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
