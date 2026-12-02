@@ -554,6 +554,7 @@ def main():
     parser.add_argument("--cli-version",default="unknown")
     parser.add_argument("--command-exit-code",type=int,default=None)
     parser.add_argument("--config-validation-exit-code",type=int,default=None)
+    parser.add_argument("--config-validation-log")
     parser.add_argument("--resource-before")
     parser.add_argument("--events-since",type=int,default=None)
     parser.add_argument("--snapshot-only",action="store_true")
@@ -570,10 +571,16 @@ def main():
     cli_version=args.cli_version if re.fullmatch(r"[0-9A-Za-z.+_-]{1,40}",args.cli_version) else "unknown"
     exit_code=args.command_exit_code if isinstance(args.command_exit_code,int) and 0 <= args.command_exit_code <= 255 else None
     validation_code=args.config_validation_exit_code if isinstance(args.config_validation_exit_code,int) and 0 <= args.config_validation_exit_code <= 255 else None
+    validation_log_path=Path(args.config_validation_log) if args.config_validation_log else None
+    validation_log_exists=bool(validation_log_path and validation_log_path.is_file())
+    validation_raw=validation_log_path.read_text(encoding="utf-8",errors="replace") if validation_log_exists else ""
     report={"schema_version":SCHEMA_VERSION,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "supabase_cli":{"version":cli_version,"start_exit_code":exit_code},
       "config_validation":{"executed":validation_code is not None,"exit_code":validation_code,
-                           "result":"passed" if validation_code==0 else ("failed" if validation_code is not None else "unknown")},
+                           "result":"passed" if validation_code==0 else ("failed" if validation_code is not None else "unknown"),
+                           "diagnostic_log_present":validation_log_exists,
+                           "diagnostic_log_bytes":len(validation_raw.encode("utf-8")),
+                           "diagnostics":counts(validation_raw) if validation_log_exists else None},
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),
       "docker_events":docker_event_evidence(args.events_since),
