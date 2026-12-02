@@ -475,7 +475,7 @@ class DiagnosticTests(unittest.TestCase):
             returncode=0
             stderr=""
             def __init__(self,events):
-                self.stdout="\\n".join(json.dumps(item) for item in events)
+                self.stdout="\n".join(json.dumps(item) for item in events)
         events=[
             {"Type":"container","Action":"die","Actor":{"ID":"private-id","Attributes":{
                 "image":"public.ecr.aws/supabase/realtime:v2","exitCode":"137","name":"private-realtime-1"}}},
@@ -499,8 +499,8 @@ class DiagnosticTests(unittest.TestCase):
         module.assert_safe_serialized_report(rendered)
 
     def test_nearby_failure_hints_are_fixed_enum_and_explicitly_contextual(self):
-        raw=("Starting postgres initialization\\n"
-             "health check for realtime service returned unhealthy\\n"
+        raw=("Starting postgres initialization\n"
+             "health check for realtime service returned unhealthy\n"
              "Exception failed check for tenant-private /private/config.yaml")
         item=module.counts(raw)["line_evidence"][-1]
         self.assertEqual(item["classification"],"unclassified")
