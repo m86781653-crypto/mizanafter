@@ -103,6 +103,63 @@ class DiagnosticTests(unittest.TestCase):
         self.assertNotIn("secret",rendered)
         self.assertNotIn("abc.def.ghi",rendered)
 
+    def test_sanitized_error_excerpt_is_bounded_and_secret_safe(self):
+        raw=("failed pull https://user:password@private.example/path?token=secret "
+             "Bearer abc.def.ghi eyJhbGciOiJIUzI1NiJ9.payload.signature "
+             "sb_secret_abcdefghijklmnopqrstuvwxyz password=hunter2 "
+             "tenant-private@example.com toomanyrequests")
+        excerpt=module.sanitized_error_excerpt(raw,max_chars=80)
+        self.assertLessEqual(len(excerpt),80)
+        self.assertIn("failed",excerpt)
+        self.assertIn("pull",excerpt)
+        for forbidden in ("https","private.example","password","secret","abc.def.ghi","eyJ","sb_secret","hunter2","tenant-private"):
+            self.assertNotIn(forbidden,excerpt)
+
+    def test_phase_evidence_distinguishes_direct_from_context_and_points_to_source(self):
+        lines=["Starting local postgres service","opaque failure"]
+        self.assertEqual(module.phase_evidence_detail(lines,1),("postgres_init","preceding_context",1))
+        self.assertEqual(module.phase_evidence_detail(["postgres startup failed"],0),("postgres_init","error_line",1))
+        result=module.counts("\n".join(lines))
+        item=result["line_evidence"][0]
+        self.assertEqual(item["phase_basis"],"preceding_context")
+        self.assertEqual(item["phase_evidence_line_number"],1)
+        self.assertIn("sanitized_error_excerpt",item)
+
+    def test_docker_environment_and_listening_ports_are_read_only_and_sanitized(self):
+        class Result:
+            def __init__(self,code,out="",err=""):
+                self.returncode=code; self.stdout=out; self.stderr=err
+        with patch.object(module,"docker",side_effect=[
+            Result(0,"27.5.1"),Result(0,"private-context-name"),
+            Result(0,"LISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*\nLISTEN 0 4096 0.0.0.0:6543 0.0.0.0:*\n")
+        ]) as mocked:
+            environment=module.docker_environment()
+            ports=module.listening_ports()
+        self.assertEqual(environment["server_version"],"27.5.1")
+        self.assertEqual(environment["context_class"],"custom_context")
+        self.assertEqual(ports["listener_count"],2)
+        self.assertEqual({x["port"] for x in ports["listeners"]},{5432,6543})
+        self.assertNotIn("private-context-name",json.dumps(environment))
+        self.assertEqual(mocked.call_count,3)
+        self.assertTrue(all(call.args[0][0] in {"docker","ss"} for call in mocked.call_args_list))
+
+    def test_docker_environment_and_ports_report_unavailable_without_leaking_stderr(self):
+        class Result:
+            def __init__(self,code,out="",err=""):
+                self.returncode=code; self.stdout=out; self.stderr=err
+        with patch.object(module,"docker",side_effect=[
+            Result(1,"","token=secret"),Result(1,"","private context"),Result(127,"","private host")
+        ]):
+            environment=module.docker_environment()
+            ports=module.listening_ports()
+        self.assertFalse(environment["docker_info_succeeded"])
+        self.assertIsNone(environment["server_version"])
+        self.assertEqual(environment["context_class"],"unknown")
+        self.assertFalse(ports["collection_succeeded"])
+        rendered=json.dumps({"environment":environment,"ports":ports})
+        self.assertNotIn("secret",rendered)
+        self.assertNotIn("private",rendered)
+
     def test_service_correlation_is_allowlisted_and_contextual(self):
         result=module.counts("Error: toomanyrequests while pulling kong image")
         self.assertEqual(result["service_signature_counts"]["registry_rate_limited"]["kong"],1)
@@ -121,7 +178,7 @@ class DiagnosticTests(unittest.TestCase):
             def __init__(self,code,out="",err=""):
                 self.returncode=code; self.stdout=out; self.stderr=err
         with patch.object(module,"docker",side_effect=[
-            Result(0,"container-id\n"),Result(0,json.dumps(item)),Result(0,"fatal error")
+            Result(0,"27.5.1"),Result(0,"default"),Result(0,"LISTEN 0 4096 127.0.0.1:5432 0.0.0.0:*\n"),Result(0,"container-id\n"),Result(0,json.dumps(item)),Result(0,"fatal error")
         ]):
             snapshot=module.snapshot()
         rendered=json.dumps(snapshot)
