@@ -468,17 +468,29 @@ class DiagnosticTests(unittest.TestCase):
     def test_config_validation_diagnostics_are_sanitized_and_keep_only_fixed_evidence(self):
         raw=("ERROR invalid configuration auth signing_keys_path\n"
              "password=synthetic-secret https://private.example/config\n")
-        evidence=module.counts(raw)
-        rendered=json.dumps({"config_validation":{"diagnostics":evidence}})
-        # Unsafe validation text must never pass through into the report.
+        # The raw CLI text itself must fail the serialized-report safety gate.
         with self.assertRaises(SystemExit):
-            module.assert_safe_serialized_report(rendered)
-        safe_raw="ERROR invalid configuration auth signing_keys_path\n"
-        safe_evidence=module.counts(safe_raw)
-        safe_rendered=json.dumps({"config_validation":{"diagnostics":safe_evidence}})
+            module.assert_safe_serialized_report(json.dumps({"raw_config_validation":raw}))
+
+        evidence=module.config_validation_diagnostics(raw)
+        rendered=json.dumps({"config_validation":{"diagnostics":evidence}})
+        module.assert_safe_serialized_report(rendered)
+        self.assertEqual(evidence["diagnostic_line_count"],2)
+        self.assertEqual(evidence["error_kind_counts"]["invalid_configuration"],1)
+        self.assertEqual(evidence["error_kind_counts"]["generic_validation_error"],1)
+        self.assertNotIn("signing_keys_path",rendered)
+        self.assertNotIn("synthetic-secret",rendered)
+        self.assertNotIn("private.example",rendered)
+
+        safe=module.config_validation_diagnostics(
+            "Invalid configuration: unknown key in [auth] section\n"
+            "expected a boolean value\n"
+        )
+        safe_rendered=json.dumps({"config_validation":{"diagnostics":safe}})
         module.assert_safe_serialized_report(safe_rendered)
-        self.assertEqual(safe_evidence["error_line_count"],1)
-        self.assertNotIn("signing_keys_path",safe_rendered)
+        self.assertEqual(safe["error_kind_counts"]["unknown_config_key"],1)
+        self.assertEqual(safe["error_kind_counts"]["invalid_config_value"],1)
+        self.assertEqual(safe["section_hints"],["auth"])
 
 if __name__=="__main__":
     unittest.main()
