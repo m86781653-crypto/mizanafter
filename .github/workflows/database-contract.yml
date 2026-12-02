@@ -504,6 +504,9 @@ jobs:
       - name: Run production reading OCR metadata contract
         run: supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
 
+      - name: Run production reading timestamp and provenance contract
+        run: supabase test db supabase/tests/068_production_reading_timestamp_provenance_contract.test.sql
+
       - name: Run no service-role application contract
         run: supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
 
