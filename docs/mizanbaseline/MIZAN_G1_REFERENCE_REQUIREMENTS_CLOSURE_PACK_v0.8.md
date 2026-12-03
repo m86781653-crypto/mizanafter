@@ -1,0 +1,197 @@
+# MIZAN AI — G1 Reference & Requirements Closure Pack
+ 
+**Revision:** Draft 0.8  
+**Prepared:** 2026-11-14 (updated after owner ratification of P0/P1 acceptance criteria)  
+**Gate:** G1 — References and Requirements  
+**Status:** **OPEN — NOT PASSED**  
+**Execution mode:** Documentation-only; no implementation or production verification performed.  
+**Target PR:** #123 — `docs/reference-unification-final-2026-11-08`
+
+## 1. Purpose and gate decision
+
+This pack consolidates the evidence and remaining work needed to decide G1. It extends the reference-unification work already recorded in v1.1; it does not erase or reinterpret that earlier scope.
+
+**Current decision: G1 remains OPEN / NOT PASSED.** The reference hierarchy and several mirror comparisons have been documented; owner clarifications dated 2026-11-13 and the DR/OPEN blocker/defer classifications approved on 2026-11-14 are recorded in separate supplements. The approved classifications do not close the underlying evidence gaps or assign accountable owners. The 37-row requirement-to-source mapping is complete; the owner ratified all 37 proposed acceptance-evidence criteria on 2026-11-14. An assistant-led second-pass source-alignment review found no substantive contradiction, but independent human assurance remains open. Source/mirror limits and open product definitions remain unresolved. No G2 current-system audit is authorized by this pack.
+
+## 2. Scope and boundaries
+
+Included:
+- owner-source inventory and source authority;
+- source/mirror identity and parity limits;
+- owner-approved decisions and dated clarifications;
+- requirement traceability references;
+- unresolved DR and OPEN items affecting G1;
+- G1 exit conditions and evidence still required.
+
+Excluded:
+- code or database inspection;
+- RLS/authorization behavior verification;
+- production configuration, data, or deployment inspection;
+- requirement implementation conformance;
+- merge, deployment, or release approval.
+
+## 3. Reference inventory and authority
+
+| Reference | Owner/source identity | Repository representation | G1 status and limits |
+|---|---|---|---|
+| MIZAN_Master_Reference_v0.1.docx | Owner-maintained Library DOCX; source | `official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md` | Source read; text mirror only, not byte/layout parity |
+| MIZAN_Current_System_Baseline_v0.1.docx | Owner-maintained Library DOCX; dated 2026-10-03 | `official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md` | Historical system evidence, not current truth |
+| MIZAN_Decision_Log_v0.1.docx | Original owner-maintained historical source | v0.1 extract preserved | Historical; not overwritten by v0.2 |
+| MIZAN_Decision_Log_v0.2_CORRECTED.docx | Corrected owner-maintained successor source; includes D-012 | `official-reference-extracts/MIZAN_Decision_Log_v0.2.extract.md` | Current decision mirror; table extraction limits prevent full parity claim from token check alone |
+| MIZAN_Master_Product_Reference_v1.0.docx | Owner-maintained detailed product source, 25 pages | `MIZAN_Master_Product_Reference_v1.0.md` | Content-level semantic crosswalk for enumerated units; no byte/visual parity claim |
+| MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.1.md | Repository audit record | Existing PR #123 file | Closed only its enumerated reference-unification work packages; requirement reconciliation was explicitly out of scope |
+| MIZAN_REFERENCE_PARITY_AUDIT_v1.2.md | Repository audit record | Existing PR #123 file | Records the source/mirror method and limitations |
+| MIZAN_REFERENCE_AUTHORITY_INDEX_v1.7.md | Owner-approved authority structure accepted 2026-11-08 | Existing PR #123 file | Governs precedence and conflict handling |
+| MIZAN_Agent_Execution_Contract_v1.1.md | Owner-approved execution instrument under the accepted hierarchy | Existing PR #123 file | Governs execution method; does not redefine product behavior |
+| MIZAN_PLATFORM_2026_MASTER_PROMPT_V2_Outline.docx | Library artifact inspected | No completed v2.0 prompt mirror | Outline only; completed v2.0 prompt remains unverified |
+| Owner-approved product clarifications dated 2026-11-13 | Explicit owner approval in project conversation | `decisions/2026-11-13-owner-approved-product-clarifications.md` | Supplemental dated record; not a numbered D-013 and not yet incorporated into a new owner Decision Log DOCX |
+| Owner-approved DR/OPEN disposition classification dated 2026-11-14 | Explicit owner approval in project conversation | `decisions/2026-11-14-owner-approved-DR-OPEN-dispositions.md` | Approval applies to blocker/conditional-blocker/deferral classification only; no accountable owners assigned and OPEN-08/09 remain Unverified |
+| P0/P1 second-pass source-alignment review dated 2026-11-14 | Assistant-led documentary second pass against owner Product Reference DOCX | `MIZAN_P0_P1_SECOND_PASS_SOURCE_ALIGNMENT_REVIEW_v0.1.md` | 37/37 rows reviewed; no substantive source contradiction identified; not independent human assurance; no implementation assessment or tests |
+| Owner ratification of P0/P1 criteria dated 2026-11-14 | Explicit owner approval in project conversation | `decisions/2026-11-14-owner-ratification-P0-P1-acceptance-criteria.md` and `MIZAN_P0_P1_REQUIREMENT_TRACEABILITY_MATRIX_v0.2.md` | All 37 P0/P1 criteria in matrix v0.2 owner-ratified; no implementation conformance or test pass implied |
+
+### 3.1 Source/mirror checks already recorded
+
+The earlier normalized token-presence comparison recorded:
+- Master Reference: 718 source tokens / 761 mirror tokens / 0 source-only tokens.
+- Current System Baseline: 348 source tokens / 391 mirror tokens / 0 source-only tokens.
+- Decision Log v0.2: 351 source tokens / 441 mirror tokens / 51 source-only tokens.
+
+These figures are not a byte comparison, ordered-text proof, or visual/RTL parity test. In particular, mixed-direction Word tables and Arabic extraction/fragmentation limit interpretation of the Decision Log v0.2 comparison. The Decision Log v0.2 mirror was transcribed from the corrected owner DOCX; the token comparison does not independently certify exact parity. The owner DOCX remains authoritative.
+
+The Product Reference crosswalk v1.1 records content-level comparison for 15 foundations, 22 workflows, P0-01–P0-22, P1-01–P1-15, P2 policy, eight quality gates, nine-domain standards/context mapping, and section 19 governance. This is semantic content-level evidence only, not binary or visual parity.
+
+## 4. Authority and conflict rules
+
+Apply the hierarchy in `MIZAN_REFERENCE_AUTHORITY_INDEX_v1.8.md`:
+1. Explicit owner-approved decisions for the scope they address.
+2. Master Reference v0.1 for foundational product intent and boundaries.
+3. Master Product Reference v1.0 for detailed product and operating requirements, consistent with owner decisions.
+4. Current System Baseline v0.1 as dated historical observed-system evidence only.
+5. Agent Execution Contract v1.1 for safe execution method, subordinate to product authority.
+6. Scoped technical records only within their declared scope.
+
+The 2026-11-13 owner clarifications are recorded in a dated supplement. They must not be silently converted into D-013 or used to rewrite the owner Decision Log DOCX. If a substantive conflict remains unresolved by the explicit decision scope, pause that item and request owner direction.
+
+## 5. Owner clarification disposition — 2026-11-13
+
+| Supplement ID | Subject | Approved constraint | Remaining open detail |
+|---|---|---|---|
+| OC-01 | Peacebuilding / Early Warning | Retained strategically; separate specification before operation | Use cases, sources, responsibilities, operating boundary |
+| OC-02 | Alerts | Multi-level framework; severity distinct from response priority; preserve source/evidence/time/state/responsible party | Thresholds, deadlines, escalation channels, destinations |
+| OC-03 | Offline conflicts | No automatic LWW for operational/financial data; preserve conflicting versions; no silent overwrite; auditable human resolution for material conflicts | Rules by data type/severity; authorized resolver mapping |
+| OC-04 | Closed periods | No silent modification; exceptional reopening requires authority, reason, time, actor; preserve prior result | Late-arriving events and continuing-case rules |
+| OC-05 | Central Tenant | Existing tenant-management powers retained; oversight only inside child tenants; no operational permissions; no expansion without approval | Detailed permission matrix and proof of enforcement |
+| OC-06 | Water safety | Retain scope; link risk to evidence/source/time/location/scope; separate detection, assessment, approval, response | Authoritative domain thresholds and detailed response rules |
+| OC-07 | Tariff / entitlement / collection | No default tariff; approved source/scope/validity; reproducible entitlement; separate entitlement, collection, settlement; idempotent effects | Values, formulas, exemptions, penalties, adjustments, settlement exceptions |
+| OC-08 | Indicators | Central dictionary framework with identity, definition, purpose, formula, source, unit, period, aggregation, quality, owner/version, permissions, tests | Indicator-specific definitions, formulas, thresholds |
+| OC-09 | Data governance | Framework for ownership, source of truth, lifecycle, quality, access, audit, retention/archive/deletion | Domain owners, detailed rules, periods, enforcement |
+| OC-10 | OPEN-08 / OPEN-09 | Remain Unverified; no invented definition or function linkage | Original source search; owner cancellation/redefinition decision if absent |
+
+Full approved wording and constraints are in the linked owner-clarification supplement.
+
+## 6. Requirement traceability status
+
+The current `MIZAN_P0_P1_REQUIREMENT_TRACEABILITY_MATRIX_v0.2.md` contains all 22 P0 and 15 P1 catalogue rows, source anchors, and owner-ratified acceptance-evidence criteria. The owner approval supplement records explicit ratification of all 37 criteria on 2026-11-14. The second-pass review `MIZAN_P0_P1_SECOND_PASS_SOURCE_ALIGNMENT_REVIEW_v0.1.md` is an assistant-led documentary review, not independent human assurance. Implementation assessments remain 0/37 and acceptance tests executed under G1 remain 0. This is source-to-requirement mapping and owner ratification only.
+
+The candidate links below were carried forward from the G1 analysis. They are not yet a complete or finally ratified traceability matrix. Each must be checked against the full requirement statement and acceptance criterion in the owner Product Reference DOCX.
+
+| Clarification | Candidate P0 requirements | Candidate P1 requirements |
+|---|---|---|
+| OC-01 | P0-21, P0-22 | P1-04, P1-11, P1-12, P1-15 |
+| OC-02 | P0-18, P0-22 | P1-04, P1-10, P1-15 |
+| OC-03 | P0-11, P0-12, P0-18, P0-22 | P1-10, P1-15 |
+| OC-04 | P0-07, P0-08, P0-09, P0-10, P0-14, P0-20, P0-22 | P1-05, P1-15 |
+| OC-05 | P0-01, P0-02, P0-19 | P1-06, P1-15 |
+| OC-06 | P0-04, P0-06, P0-21, P0-22 | P1-03, P1-04, P1-15 |
+| OC-07 | P0-03, P0-04, P0-06, P0-13, P0-14, P0-18, P0-22 | P1-03, P1-05, P1-15 |
+| OC-08 | P0-22 | P1-03, P1-05, P1-06, P1-10, P1-15 |
+| OC-09 | P0-01, P0-02, P0-04, P0-14, P0-15, P0-16, P0-17, P0-22 | P1-10, P1-13, P1-14, P1-15 |
+| OC-10 | No reliable link | No reliable link |
+
+### 6.1 Requirement catalogue coverage
+
+The Product Reference crosswalk and the new traceability matrix identify the full catalogue P0-01–P0-22 and P1-01–P1-15. The matrix provides row-level source anchors and proposed criteria for all 37. Owner review of proposed criterion detail is pending; no implementation conformance or test coverage is claimed.
+
+## 7. DR/OPEN disposition classification — owner-approved 2026-11-14
+
+`MIZAN_G1_DR_OPEN_DISPOSITION_PROPOSAL_v0.1.md` records the detailed classification for DR-01–DR-10 and OPEN-04–OPEN-24. The owner approved the proposed blocker/conditional-blocker/deferral classifications on 2026-11-14; the approval scope and limits are recorded in `decisions/2026-11-14-owner-approved-DR-OPEN-dispositions.md`. The classification is therefore owner-approved, not merely proposed. However, accountable owners remain unassigned; OPEN-08 and OPEN-09 remain Unverified pending source discovery or a separate owner decision; and item-level evidence/product definitions remain open. G1-04 is only partially satisfied and remains OPEN.
+
+## 8. Open decision and evidence register
+
+| ID | Current disposition | What remains before G1 can close |
+|---|---|---|
+| DR-01 | Partially Resolved | Operational early-warning / peacebuilding specification remains deferred pending use cases, sources, responsibilities |
+| DR-02 | Requires Further Evidence | Authoritative Taiz boundaries and administrative divisions |
+| DR-03 | Partially Resolved | Central Tenant target boundary clarified; detailed permissions and implementation evidence deferred |
+| DR-04 | Partially Resolved | Four operational roles known; detailed permission matrix remains open |
+| DR-05 | Partially Resolved | Approved tariff source, values, validity, formulas, exceptions |
+| DR-06 | Partially Resolved | Collection/settlement lifecycle, idempotency, exceptions and approval |
+| DR-07 | Partially Resolved | Indicator-by-indicator definitions and calculations |
+| DR-08 | Partially Resolved | Domain owners, detailed governance rules and retention |
+| DR-09 | Partially Resolved | Period rules, late events, continuing cases and reopening detail |
+| DR-10 | Deferred to G2/G3 | Technical architecture, infrastructure, hosting and deployment evidence |
+| OPEN-04 | Partially Specified | Acceptance-ready baseline entry rules for existing projects |
+| OPEN-05 | Partially Specified | Complete new-project stages and acceptance conditions |
+| OPEN-06 | Requires Further Evidence | Measurement-source authority and provenance |
+| OPEN-07 | Partially Specified | Meter identity, replacement and historical continuity rules |
+| OPEN-08 | Unverified | Original source or explicit owner cancellation/redefinition |
+| OPEN-09 | Unverified | Original source or explicit owner cancellation/redefinition |
+| OPEN-10 | Partially Specified | Asset taxonomy and required classification |
+| OPEN-11 | Partially Specified | Failure, outage and partial-restoration states |
+| OPEN-12 | Partially Specified | Domain-specific abnormality definitions |
+| OPEN-13 | Partially Resolved | Thresholds, deadlines, escalation and destination rules |
+| OPEN-14 | Partially Specified | Offline operation coverage and local durability rules |
+| OPEN-15 | Partially Resolved | Conflict rules by data class and severity |
+| OPEN-16 | Partially Specified | AI/RAG source, scope, review and evaluation details |
+| OPEN-17 | Partially Resolved | Indicator dictionary entries and formulas |
+| OPEN-18 | Partially Specified | Period closure preconditions and evidence |
+| OPEN-19 | Partially Resolved | Late-event and continuing-case handling |
+| OPEN-20 | Partially Resolved | Aggregated visibility and drill-down boundaries |
+| OPEN-21 | Partially Resolved | Detailed Central Tenant / project authority matrix |
+| OPEN-22 | Partially Specified | Traceability scope, retention and evidence lifecycle |
+| OPEN-23 | Partially Resolved | Risk thresholds and domain response rules |
+| OPEN-24 | Partially Specified | Energy data and water-service impact definitions |
+
+Do not mark a partially specified item as Not Implemented. These are product-definition/evidence statuses, not implementation findings.
+
+## 9. G1 exit criteria
+
+G1 may be submitted for owner closure only after:
+1. The source identity, version, owner, and precedence of each governing reference are recorded.
+2. Source/mirror comparison methods and limitations are explicit; unresolved material parity differences are surfaced.
+3. All P0/P1 requirements have traceable links to their authoritative source text and acceptance criteria.
+4. Each owner clarification is either linked to existing requirements or explicitly recorded as a separate unresolved requirement/decision.
+5. DR and OPEN items have explicit owner-approved dispositions, accountable owners, required evidence, and a decision on whether each blocks G1 or is formally deferred.
+6. Conflicts are recorded without silent resolution.
+7. The owner reviews and explicitly approves the G1 closure report.
+
+The current pack does not yet demonstrate all seven criteria. The owner has ratified all 37 P0/P1 acceptance criteria; however, independent human review remains open. The assistant-led second-pass review is not independent assurance. The DR/OPEN classifications are owner-approved, but accountable-owner assignment and item-level evidence/decisions remain pending; OPEN-08/OPEN-09 remain Unverified. Decision Log v0.2 parity acceptance remains open. Therefore G1 is **OPEN / NOT PASSED**.
+
+## 10. Evidence gaps and limitations
+
+- The original owner DOCX files are in the owner Library; the repository extracts are derivatives and not byte-identical source binaries.
+- The Decision Log v0.2 normalized token comparison has 51 source-only token occurrences. A further manual semantic comparison on 2026-11-13 covered D-001–D-012 and the change/version rules and found no substantive omission in the current mirror; the broken role identifier in extraction is line wrapping only. The token discrepancy remains unreconciled mathematically, so exact ordered/visual parity is not certified. Owner acceptance of this residual limitation remains pending.
+- The completed Master Execution Prompt v2.0 was not found; the inspected V2.0 artifact is an outline. Agent Execution Contract v1.1 is the current repository execution instrument under the accepted hierarchy, not a substitute claim that V2.0 exists.
+- Current System Baseline v0.1 is dated 2026-10-03 and historical. The 2026-11-05 production catalog snapshot is narrower and does not refresh every baseline assertion.
+- The candidate OC-to-P0/P1 mappings are recorded in the 37-row matrix cross-reference; they remain traceability references, not implementation claims. Proposed acceptance criteria are explicitly marked for owner review.
+- No application/database/authorization/production implementation conformance was assessed.
+
+## 11. Change and safety boundary
+
+This pack and its supplement are documentation records only. They do not authorize:
+- code or repository changes outside the explicitly approved documentation paths;
+- DDL/DML, migrations, grants, RLS, Storage, functions, triggers, or production-data changes;
+- service, hosting, CI, or deployment configuration changes;
+- merge, release, or deployment.
+
+The current authorization for this work is limited to adding/updating G1 documentation on PR #123. It does not authorize merging PR #123.
+
+## 12. G1 gate result
+
+**OPEN — NOT PASSED**
+
+**Reason:** The 37-row matrix is source-mapped and all criteria are owner-ratified, but independent human review remains open; DR/OPEN blocker/defer classifications are owner-approved but accountable-owner assignments and item-level evidence/decisions remain open; Decision Log v0.2 retains a documented token/ordered parity limitation pending owner acceptance; and owner closure approval has not been recorded.
+
+**Next G1 work:** Obtain independent human review of the 37 owner-ratified P0/P1 criteria, using the assistant-led second-pass review as supporting evidence but not as independent assurance; assign accountable owners and complete the required evidence/decisions for DR/OPEN items, including OPEN-08/OPEN-09 source discovery or separate owner disposition; formally accept or otherwise resolve the documented Decision Log v0.2 residual parity limitation; then submit the evidence-backed closure report for owner approval.
+
+**No G2 transition is requested or authorized by this document.**
