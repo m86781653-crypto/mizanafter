@@ -518,7 +518,7 @@ def postgres_init_diagnostics(text):
     shapes=Counter(item.get("structural_error_shape","other_error_shape") for item in selected)
     stages=Counter()
     for item in selected:
-        number=item.get("line_number")
+        number=item.get("phase_evidence_line_number") or item.get("line_number")
         raw=lines[number-1] if isinstance(number,int) and 1 <= number <= len(lines) else ""
         matches=[name for name,pattern in POSTGRES_INIT_STAGES.items() if pattern.search(raw)]
         stages[matches[0] if len(matches)==1 else ("multiple_stage_signatures" if matches else "unknown")] += 1

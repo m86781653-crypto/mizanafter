@@ -73,6 +73,8 @@ class DiagnosticTests(unittest.TestCase):
              "migration failed for tenant-private https://private.example")
         result=module.postgres_init_diagnostics(raw)
         self.assertIn("init_stage_counts",result)
+        self.assertGreaterEqual(result["init_stage_counts"].get("recovery",0),1)
+        self.assertGreaterEqual(result["init_stage_counts"].get("migration",0),1)
         self.assertFalse(result["context_is_causal_proof"])
         rendered=json.dumps(result)
         for forbidden in ("tenant-secret","tenant-private","private.example","/srv/private"):
