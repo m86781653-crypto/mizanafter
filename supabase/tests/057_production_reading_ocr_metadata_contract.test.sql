@@ -26,6 +26,7 @@ SELECT ok(
     JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public'
       AND p.proname='mizan_capture_water_production_reading'
+      AND p.pronargs=13
       AND pg_get_functiondef(p.oid) LIKE '%ai_detected_serial_number%'
       AND pg_get_functiondef(p.oid) LIKE '%ai_confidence%'
       AND pg_get_functiondef(p.oid) LIKE '%ai_model%'
@@ -39,6 +40,7 @@ SELECT ok(
     JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE n.nspname='public'
       AND p.proname='mizan_capture_water_production_reading'
+      AND p.pronargs=13
       AND pg_get_functiondef(p.oid) LIKE '%p_detected_serial_number%'
       AND pg_get_functiondef(p.oid) LIKE '%p_ai_confidence%'
       AND pg_get_functiondef(p.oid) LIKE '%p_ai_model%'
