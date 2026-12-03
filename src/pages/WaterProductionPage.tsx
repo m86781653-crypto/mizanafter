@@ -7,6 +7,7 @@ import { MeterCamera } from '@/components/MeterCamera';
 import { Modal } from '@/components/ui/Modal';
 import { formatNumber } from '@/lib/utils';
 import { reconcileAfterRPCError } from '@/lib/water-production-reconcile';
+import { getProductionReadingProvenance } from '@/lib/production-reading-provenance';
 import type { Pump, Well } from '@/types';
 
 type ProductionMeter = {
@@ -69,6 +70,7 @@ export function WaterProductionPage() {
   const [selectedMeterId, setSelectedMeterId] = useState('');
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [reading, setReading] = useState('');
+  const [ocrReading, setOcrReading] = useState<number | null>(null);
   const [detectedSerial, setDetectedSerial] = useState<string | null>(null);
   const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
   const [phase, setPhase] = useState<'start' | 'stop'>('start');
@@ -91,6 +93,9 @@ export function WaterProductionPage() {
   const selectedMeter = meters.find((m) => m.id === selectedMeterId) ?? null;
   const selectedPump = selectedMeter ? pumps.find((p) => p.id === selectedMeter.pump_id) : null;
   const selectedWell = selectedMeter ? wells.find((w) => w.id === selectedMeter.well_id) : null;
+  const readingProvenance = ocrReading !== null && reading !== '' && Number.isFinite(Number(reading)) && Number(reading) >= 0
+    ? getProductionReadingProvenance(ocrReading, Number(reading))
+    : null;
 
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
@@ -116,6 +121,7 @@ export function WaterProductionPage() {
     setSelectedMeterId('');
     setPhoto(null);
     setReading('');
+    setOcrReading(null);
     setDetectedSerial(null);
     setOcrConfidence(null);
     setPhase('start');
@@ -140,12 +146,12 @@ export function WaterProductionPage() {
     if(!pid){
       lastLoadedProjectId.current=undefined;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
+      setPhoto(null);setReading('');setOcrReading(null);setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
     }
     if(lastLoadedProjectId.current!==pid){
       lastLoadedProjectId.current=pid;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
+      setPhoto(null);setReading('');setOcrReading(null);setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
     }
     setError(null);
     setReadiness('loading');
@@ -218,6 +224,7 @@ export function WaterProductionPage() {
     if (!selectedMeter) return;
     setPhase('start');
     setReading('');
+    setOcrReading(null);
     setPhoto(null);
     setError(null);
   };
@@ -227,6 +234,7 @@ export function WaterProductionPage() {
     setSelectedMeterId(cycle.production_meter_id);
     setPhase('stop');
     setReading('');
+    setOcrReading(null);
     setPhoto(null);
     setError(null);
   };
@@ -239,6 +247,7 @@ export function WaterProductionPage() {
     const isCurrent = beginWrite('captureProductionPhoto', projectId);
     setPhoto({ file, previewUrl });
     setReading('');
+    setOcrReading(null);
     setDetectedSerial(null);
     setOcrConfidence(null);
     setError(null);
@@ -254,6 +263,7 @@ export function WaterProductionPage() {
       }
       if (isCurrent()) {
         setReading(String(result.readingValue));
+        setOcrReading(result.readingValue);
         setDetectedSerial(result.detectedMeterSerialNumber || meterSnapshot?.serial_number || null);
         setOcrConfidence(result.readingConfidence);
       }
@@ -286,10 +296,15 @@ export function WaterProductionPage() {
     const readingSnapshot = reading;
     const serialSnapshot = detectedSerial;
     const confidenceSnapshot = ocrConfidence;
+    const ocrReadingSnapshot = ocrReading;
     const isCurrent = beginWrite('submitProductionReading', projectId);
     const value = Number(readingSnapshot);
     if (!Number.isFinite(value) || value < 0) {
       setError('قراءة عداد الإنتاج غير صحيحة.');
+      return;
+    }
+    if (ocrReadingSnapshot === null) {
+      setError('يجب الاحتفاظ بقراءة OCR الأصلية قبل حفظ القراءة أو تعديلها يدوياً.');
       return;
     }
     if (!photoSnapshot) {
@@ -325,6 +340,7 @@ export function WaterProductionPage() {
         p_detected_serial_number: serialSnapshot,
         p_ai_confidence: confidenceSnapshot,
         p_ai_model: 'local-tesseract',
+        p_ocr_reading_value: ocrReadingSnapshot,
       });
 
       let readingId = captureResponse.data;
@@ -364,7 +380,6 @@ export function WaterProductionPage() {
         const { error: startError } = await supabase.rpc('mizan_start_pump_operation_cycle', {
           p_production_meter_id: meterSnapshot.id,
           p_reading_id: readingId,
-          p_started_at: new Date().toISOString(),
           p_notes: null,
         });
         if (startError) {
@@ -399,7 +414,6 @@ export function WaterProductionPage() {
         const { error: stopError } = await supabase.rpc('mizan_stop_pump_operation_cycle', {
           p_cycle_id: cycleSnapshot.id,
           p_reading_id: readingId,
-          p_stopped_at: new Date().toISOString(),
           p_notes: null,
         });
         if (stopError) {
@@ -434,6 +448,7 @@ export function WaterProductionPage() {
       if (isCurrent()) {
         setPhoto(null);
         setReading('');
+        setOcrReading(null);
         setDetectedSerial(null);
         setOcrConfidence(null);
         await load();
@@ -569,7 +584,7 @@ export function WaterProductionPage() {
               <div className="rounded-xl bg-warning-50 p-4 mb-5 text-sm text-warning-900">صوّر عداد الإنتاج الآن عند إيقاف المضخة. سيحسب النظام إنتاج هذه الدورة من فرق القراءتين.</div>
               <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                <div><label className="label-field">قراءة الإيقاف</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
+                <div><label className="label-field">قراءة الإيقاف</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" />{readingProvenance && <p className="mt-1 text-xs text-neutral-600">{readingProvenance.manualOverride ? 'معدّلة يدوياً — قيمة OCR الأصلية: ' + formatNumber(ocrReading ?? 0) + ' · ثقة OCR الأصلية: ' + (ocrConfidence ?? '—') + '%' : 'قراءة OCR أصلية · الثقة: ' + (ocrConfidence ?? '—') + '%'}</p>}</div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
               </div>
               <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading} onClick={() => void submit()}>
@@ -584,7 +599,7 @@ export function WaterProductionPage() {
               </div>
               <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-                <div><label className="label-field">قراءة البداية</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
+                <div><label className="label-field">قراءة البداية</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" />{readingProvenance && <p className="mt-1 text-xs text-neutral-600">{readingProvenance.manualOverride ? 'معدّلة يدوياً — قيمة OCR الأصلية: ' + formatNumber(ocrReading ?? 0) + ' · ثقة OCR الأصلية: ' + (ocrConfidence ?? '—') + '%' : 'قراءة OCR أصلية · الثقة: ' + (ocrConfidence ?? '—') + '%'}</p>}</div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
               </div>
               <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading} onClick={() => void submit()}>

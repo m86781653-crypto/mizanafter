@@ -22,6 +22,7 @@ on:
       - main
       - integration/reference-mirror-sync-complete-v2
       - delivery/isolated-engineering-fixes-20261126
+      - feat/water-production-timestamp-ocr-provenance
 
 concurrency:
   group: database-contract-${{ github.workflow }}-${{ github.ref }}
@@ -58,7 +59,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v2
         with:
-          version: 3.4.0
+          version: 3.5.0
 
       - name: Validate migration ordering
         shell: bash
@@ -89,41 +90,341 @@ jobs:
             previous="$file"
           done
 
-      - name: Start local Supabase
+      - name: Isolate the approved migration set (exclude deferred A3)
+        id: migration_isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_dir="supabase/migrations"
+          original_dir="$RUNNER_TEMP/mizan-workspace-migrations-original"
+          filtered_dir="$RUNNER_TEMP/mizan-contract-migrations"
+          if [[ ! -d "$source_dir" || -L "$source_dir" || -e "$original_dir" || -e "$filtered_dir" ]]; then
+            echo "::error::Migration isolation preconditions failed."
+            exit 1
+          fi
+          test -f "$source_dir/20261201120000_a3_rls_migration_apply_and_verify.sql"
+          test -f "$source_dir/20261202165200_production_reading_timestamp_and_provenance.sql"
+          cp -a "$source_dir" "$filtered_dir"
+          original_a3_sha="$(sha256sum "$source_dir/20261201120000_a3_rls_migration_apply_and_verify.sql" | cut -d' ' -f1)"
+          copied_a3_sha="$(sha256sum "$filtered_dir/20261201120000_a3_rls_migration_apply_and_verify.sql" | cut -d' ' -f1)"
+          [[ "$original_a3_sha" == "$copied_a3_sha" ]]
+          rm "$filtered_dir/20261201120000_a3_rls_migration_apply_and_verify.sql"
+          test ! -e "$filtered_dir/20261201120000_a3_rls_migration_apply_and_verify.sql"
+          test -f "$filtered_dir/20261202165200_production_reading_timestamp_and_provenance.sql"
+          mv "$source_dir" "$RUNNER_TEMP/mizan-workspace-migrations-original"
+          ln -s "$filtered_dir" "$source_dir"
+          [[ -L "$source_dir" ]]
+          echo "Migration isolation active: deferred A3 excluded; migration 20261202165200 retained."
+          echo "Deferred A3 source SHA-256 preserved: $original_a3_sha"
+
+      - name: Validate config and start local Supabase
         id: local_supabase
         shell: bash
         run: |
           set -euo pipefail
-          # Runtime integration requires the complete local API/Auth/Storage stack,
-          # not only PostgreSQL. CLI status exports API_URL and public auth keys only
-          # for services that are actually running. Never use a remote project.
+          # Runtime integration requires the complete local API/Auth/Storage stack.
+          # Never use a remote project. Raw CLI output remains runner-local.
           cli_version="$(supabase --version)"
-          if [[ "$cli_version" != *"3.4.0"* ]]; then
-            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.4.0)." >&2
+          if [[ "$cli_version" != *"3.5.0"* ]]; then
+            echo "::error::Unexpected Supabase CLI version (expected 3.5.0)." >&2
             exit 1
           fi
-          # Generate a fresh ES256 key for this isolated CI stack only.
-          # Supabase CLI resolves auth.signing_keys_path relative to supabase/.
-          # The generated private JWK is ignored by Git and never printed.
-          printf '[]\n' > supabase/signing_keys.json
-          supabase gen signing-key --algorithm ES256 --append
+
+          # CLI 3.5.0 supports PostgreSQL 15+. When db.major_version is unset,
+          # Supabase's documented local default is 15.
+          configured_pg_major="$(python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          config = tomllib.loads(Path("supabase/config.toml").read_text(encoding="utf-8"))
+          print(int(config.get("db", {}).get("major_version", 15)))
+          PY
+          )"
+          if [[ "$configured_pg_major" -lt 15 ]]; then
+            echo "::error::Supabase CLI 3.5.0 requires PostgreSQL 15 or newer; configured/default major is $configured_pg_major." >&2
+            exit 1
+          fi
+          echo "Configured PostgreSQL major version is compatible with CLI 3.5.0: $configured_pg_major."
+
           diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
+
+          # Prepare the configured signing-keys file before validation: Supabase CLI
+          # validates that the referenced file exists, is readable, and contains a JWK array.
+          # The empty array is a valid bootstrap value; a fresh key is appended only after
+          # config validation succeeds. Keep all key material runner-local.
+          umask 077
+          printf '[]\n' > supabase/signing_keys.json
+          chmod 600 supabase/signing_keys.json
+
+          # Validate the effective project config before any local services start.
+          # Raw validator output is retained only on the runner and is never printed or uploaded.
+          config_validation_log="$RUNNER_TEMP/mizan-supabase-config-validation.log"
+          if supabase config validate > "$config_validation_log" 2>&1; then
+            config_validation_exit_code=0
+          else
+            config_validation_exit_code=$?
+          fi
+          chmod 600 "$config_validation_log"
+
+          if [[ "$config_validation_exit_code" -eq 0 ]]; then
+            echo "Supabase config validation: passed."
+          else
+            echo "::warning::Supabase config validation failed (exit code recorded in sanitized diagnostics)."
+          fi
+
+          if [[ "$config_validation_exit_code" -ne 0 ]]; then
+            : > "$RUNNER_TEMP/mizan-supabase-config-validation-failed.log"
+            python3 scripts/ci/diagnose-supabase-startup.py \
+              "$RUNNER_TEMP/mizan-supabase-config-validation-failed.log" \
+              "$diagnostics_dir/config-validation.json" \
+              --attempt 0 --cli-version "$cli_version" \
+              --config-validation-exit-code "$config_validation_exit_code" \
+              --config-validation-log "$config_validation_log" \
+              --events-since "$(date +%s)" \
+              || { echo "::error::Sanitized config-validation diagnostics failed closed." >&2; exit 1; }
+            echo "::error::Supabase project configuration validation failed; startup was not attempted." >&2
+            exit 1
+          fi
+
+          # Generate a fresh ES256 key only after config validation succeeds.
+          # The private JWK remains ignored by Git, mode-restricted, and absent from logs/artifacts.
+          supabase gen signing-key --algorithm ES256 --append
+          chmod 600 supabase/signing_keys.json
+
           for attempt in 1 2 3 4; do
-            # Keep raw CLI output runner-local and snapshot containers before cleanup.
+            # Capture numeric-only capacity before each start attempt.
+            resource_before="$diagnostics_dir/resources-before-attempt-$attempt.json"
+            python3 scripts/ci/diagnose-supabase-startup.py \
+              "$RUNNER_TEMP/mizan-empty-startup.log" "$resource_before" \
+              --attempt "$attempt" --snapshot-only
+
+            # Event window starts immediately before supabase start. Events are read
+            # after failure and before cleanup, retaining only allowlisted metadata.
+            event_since="$(date +%s)"
             startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
-            if supabase start > "$startup_log" 2>&1; then
+            watch_report="$diagnostics_dir/watch-attempt-$attempt.json"
+            watch_stop="$RUNNER_TEMP/mizan-supabase-watch-stop-$attempt"
+            rm -f "$watch_stop" "$watch_report"
+            python3 scripts/ci/diagnose-supabase-startup.py \
+              "$RUNNER_TEMP/mizan-empty-startup.log" "$watch_report" \
+              --attempt "$attempt" --watch --watch-stop-file "$watch_stop" &
+            watch_pid=$!
+
+            # Debug output is retained only in the mode-600 runner-local startup log.
+            # A concurrent read-only Docker watcher captures short-lived containers
+            # before the Supabase CLI tears them down after a failed start.
+            if supabase --debug start > "$startup_log" 2>&1; then
+              touch "$watch_stop"
+              wait "$watch_pid" || echo "::warning::Sanitized Docker watch did not complete."
               exit 0
+            else
+              start_exit_code=$?
             fi
-            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" --attempt "$attempt" \
-              || echo "::warning::Sanitized startup diagnostics could not be completed for attempt $attempt."
+            touch "$watch_stop"
+            wait "$watch_pid" || echo "::warning::Sanitized Docker watch did not complete."
+
+            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" \
+              --attempt "$attempt" --cli-version "$cli_version" \
+              --command-exit-code "$start_exit_code" \
+              --config-validation-exit-code "$config_validation_exit_code" \
+              --config-validation-log "$config_validation_log" \
+              --resource-before "$resource_before" --events-since "$event_since" \
+              --watch-report "$watch_report"
+
+            # Emit only schema-validated service names, exit codes, fixed reason enums,
+            # and allowlisted excerpts. Raw Docker/CLI output remains runner-local.
+            python3 - "$diagnostics_dir/attempt-$attempt.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          for service in report.get("docker", {}).get("services", []):
+              if service.get("state") not in {"exited", "dead"} and service.get("health") != "unhealthy":
+                  continue
+              print("::error::Supabase container failure: "
+                    f"service={service.get('service', 'unknown_service')} "
+                    f"state={service.get('state', 'unknown')} "
+                    f"exit_code={service.get('exit_code')} "
+                    f"reason={service.get('state_error_reason', 'unclassified')} "
+                    f"detail={service.get('state_error_excerpt', '')}")
+              for item in service.get("container_log_diagnostics", {}).get("line_evidence", []):
+                  reason = item.get("error_reason", "unclassified")
+                  excerpt = item.get("sanitized_error_excerpt", "")
+                  if reason != "unclassified" or excerpt:
+                      print("::error::Supabase container log evidence: "
+                            f"service={service.get('service', 'unknown_service')} "
+                            f"reason={reason} detail={excerpt}")
+          watch = report.get("docker_watch") or {}
+          for service in watch.get("services", []):
+              diagnostics = service.get("container_log_diagnostics", {})
+              if (service.get("state") in {"exited", "dead"}
+                      or service.get("health") == "unhealthy"
+                      or diagnostics.get("error_line_count", 0) > 0):
+                  print("::error::Supabase watched container evidence: "
+                        f"service={service.get('service', 'unknown_service')} "
+                        f"state={service.get('state', 'unknown')} "
+                        f"health={service.get('health', 'not_configured')} "
+                        f"exit_code={service.get('exit_code')} "
+                        f"reason={service.get('state_error_reason', 'unclassified')} "
+                        f"detail={service.get('state_error_excerpt', '')} "
+                        f"log_errors={diagnostics.get('error_line_count', 0)}")
+              for item in diagnostics.get("line_evidence", []):
+                  reason = item.get("error_reason", "unclassified")
+                  excerpt = item.get("sanitized_error_excerpt", "")
+                  if reason != "unclassified" or excerpt:
+                      print("::error::Supabase watched container log evidence: "
+                            f"service={service.get('service', 'unknown_service')} "
+                            f"reason={reason} detail={excerpt}")
+          for event in report.get("docker_events", {}).get("events", []):
+              if event.get("event_type") != "container":
+                  continue
+              if event.get("action") == "die" or event.get("action") == "oom" or event.get("health_status") == "unhealthy":
+                  print("::error::Supabase Docker lifecycle evidence: "
+                        f"service={event.get('service', 'unknown_service')} "
+                        f"image_family={event.get('image_family', 'unknown')} "
+                        f"action={event.get('action', 'unknown')} "
+                        f"exit_code={event.get('exit_code')} "
+                        f"health={event.get('health_status', 'not_reported')} "
+                        f"oom_killed={event.get('oom_killed', False)}")
+          postgres = report.get("postgres_init_diagnostics", {})
+          print("Supabase postgres_init diagnostic summary: "
+                f"errors={postgres.get('error_line_count', 0)} "
+                f"reasons={json.dumps(postgres.get('reason_counts', {}), sort_keys=True)} "
+                f"shapes={json.dumps(postgres.get('structural_shape_counts', {}), sort_keys=True)} "
+                f"stages={json.dumps(postgres.get('init_stage_counts', {}), sort_keys=True)} "
+                "context_is_causal_proof=false")
+
+          lifecycle = report.get("docker_lifecycle_diagnostics", {})
+          print("Supabase db lifecycle diagnostic summary: "
+                f"events={lifecycle.get('db_event_count', 0)} "
+                f"healthy={lifecycle.get('db_healthy_event_count', 0)} "
+                f"healthy_then_die={lifecycle.get('db_healthy_then_die_count', 0)} "
+                f"healthy_then_destroy={lifecycle.get('db_healthy_then_destroy_count', 0)} "
+                f"healthy_then_unhealthy={lifecycle.get('db_healthy_then_unhealthy_count', 0)} "
+                "causal_reason_established=false")
+          realtime = report.get("realtime_service_diagnostics", {})
+          for source in ("snapshot", "watch"):
+              section = realtime.get(source, {})
+              observations = section.get("observations", [])
+              print("Supabase realtime diagnostic summary: "
+                    f"source={source} observations={section.get('observation_count', 0)} "
+                    f"error_lines={sum(item.get('error_line_count', 0) for item in observations)} "
+                    f"states={json.dumps([item.get('state', 'unknown') for item in observations])} "
+                    f"reasons={json.dumps([item.get('reason_counts', {}) for item in observations], sort_keys=True)} "
+                    f"shapes={json.dumps([item.get('structural_shape_counts', {}) for item in observations], sort_keys=True)} "
+                    f"exit_codes={json.dumps([item.get('exit_code') for item in observations])} "
+                    f"oom_observed={any(item.get('oom_killed', False) for item in observations)} "
+                    "causal_reason_established=false")
+          for source, services in (
+              ("snapshot", report.get("docker", {}).get("services", [])),
+              ("watch", (report.get("docker_watch") or {}).get("services", [])),
+          ):
+              for service in services:
+                  health = service.get("healthcheck_diagnostics", {})
+                  if health.get("check_count", 0):
+                      print("Supabase healthcheck diagnostic summary: "
+                            f"source={source} "
+                            f"service={health.get('service', service.get('service', 'unknown_service'))} "
+                            f"phase={health.get('phase', 'healthcheck')} "
+                            f"checks={health.get('check_count', 0)} "
+                            f"failed={health.get('failed_check_count', 0)} "
+                            f"exit_127_count={health.get('exit_127_count', 0)} "
+                            f"exit_reason_counts={json.dumps(health.get('exit_reason_counts', {}), sort_keys=True)} "
+                            f"output_shape_counts={json.dumps(health.get('output_shape_counts', {}), sort_keys=True)} "
+                            f"failure_stage_counts={json.dumps(health.get('failure_stage_counts', {}), sort_keys=True)} "
+                            f"last_failure_stage={health.get('last_failure_stage', 'unknown')} "
+                            f"last_exit_code={health.get('last_exit_code')} "
+                            f"last_exit_reason={health.get('last_exit_reason', 'unknown')} "
+                            f"last_output_shape={health.get('last_output_shape', 'empty')} "
+                            f"duration_ms_max={health.get('duration_ms_max')} "
+                            f"last_reason={health.get('last_output_reason', 'unclassified')} "
+                            f"detail={health.get('last_output_excerpt', '')}")
+              pg = service.get("postgres_init_diagnostics", {})
+              if pg.get("error_line_count", 0):
+                  print("Supabase container postgres_init summary: "
+                        f"service={service.get('service', 'unknown_service')} "
+                        f"errors={pg.get('error_line_count', 0)} "
+                        f"reasons={json.dumps(pg.get('reason_counts', {}), sort_keys=True)}")
+          for item in report.get("startup", {}).get("line_evidence", []):
+              reason = item.get("error_reason", "unclassified")
+              excerpt = item.get("sanitized_error_excerpt", "")
+              if reason != "unclassified" or excerpt:
+                  print("::error::Supabase CLI startup evidence: "
+                        f"reason={reason} detail={excerpt} "
+                        f"shape={item.get('structural_error_shape', 'unknown')} "
+                        f"phase={item.get('phase', 'unknown')} "
+                        f"nearby_reasons={json.dumps(item.get('nearby_failure_reasons', []), sort_keys=True)} "
+                        f"nearby_services={','.join(item.get('nearby_service_hints', []))}")
+          PY
+
+            # All evidence collection completes before cleanup.
             supabase stop --no-backup >/dev/null 2>&1 || true
             if [ "$attempt" -lt 4 ]; then
-              sleep "$((attempt * 15))"
+              # Cool down specifically after observed public-ECR throttling.
+              # No AWS identity or secret is assumed; the wait is bounded and
+              # honors a sanitized Retry-After value when one is available.
+              retry_delay="$(python3 - "$diagnostics_dir/attempt-$attempt.json" "$attempt" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          attempt = int(sys.argv[2])
+          limited = [
+              item for item in report.get("registry_pull_evidence", [])
+              if item.get("registry_class") == "aws_public_ecr"
+              and item.get("pull_result") == "rate-limited"
+          ]
+          retry_after = max(
+              (item.get("retry_after_value") or 0 for item in limited),
+              default=0,
+          )
+          startup_lines = report.get("startup", {}).get("line_evidence", [])
+          postgres_or_healthcheck = any(
+              item.get("phase") in {"postgres_init", "healthcheck"}
+              or item.get("error_reason") == "container_healthcheck"
+              for item in startup_lines
+          )
+          watched_services = report.get("docker_watch", {}).get("services", [])
+          postgres_or_healthcheck = postgres_or_healthcheck or any(
+              item.get("health") == "unhealthy"
+              or item.get("image_family") == "supabase/postgres"
+              or item.get("service") == "db" and item.get("state") in {"exited", "dead"}
+              for item in watched_services
+          )
+          if limited:
+              print(min(max(retry_after, 60 * attempt), 180))
+          elif postgres_or_healthcheck:
+              print(min(max(retry_after, 30 * attempt), 120))
+          else:
+              print(min(max(retry_after, 15 * attempt), 60))
+          PY
+              )"
+              echo "Applying targeted Supabase startup retry cooldown."
+              sleep "$retry_delay"
             fi
           done
           echo "::error::Local Supabase failed to start after 4 attempts." >&2
           exit 1
+
+      - name: Verify runtime PostgreSQL version for CLI 3.5.0
+        id: postgres_version
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing local DB_URL after successful Supabase start}"
+          server_version_num="$(psql "$DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c 'SHOW server_version_num')"
+          server_version="$(psql "$DB_URL" -X -A -t -v ON_ERROR_STOP=1 -c 'SHOW server_version')"
+          pg_major="$((server_version_num / 10000))"
+          echo "Runtime PostgreSQL version: $server_version (major=$pg_major)."
+          if [[ "$pg_major" -lt 15 ]]; then
+            echo "::error::Runtime PostgreSQL $server_version is incompatible with Supabase CLI 3.5.0."
+            exit 1
+          fi
+          echo "Runtime PostgreSQL version is compatible with Supabase CLI 3.5.0."
 
       - name: Test sanitized Supabase startup diagnostics
         if: always()
@@ -251,7 +552,7 @@ jobs:
           eval "$status_env"
           : "${DB_URL:?Missing local DB_URL}"
           : "${API_URL:?Missing local API_URL exported by Supabase CLI}"
-          # Supabase CLI v3.4.0 derives these values from local config and running
+          # Supabase CLI v3.5.0 derives these values from local config and running
           # services: PUBLISHABLE_KEY is current; ANON_KEY is the legacy public key.
           # Do not accept SECRET_KEY or SERVICE_ROLE_KEY under any circumstances.
           LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
@@ -504,6 +805,9 @@ jobs:
       - name: Run production reading OCR metadata contract
         run: supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
 
+      - name: Run production reading timestamp and provenance contract
+        run: supabase test db supabase/tests/068_production_reading_timestamp_provenance_contract.test.sql
+
       - name: Run no service-role application contract
         run: supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
 
@@ -611,280 +915,25 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
 
-      - name: Run A3 RLS policy catalog and Table Grants contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/067_a3_rls_policy_catalog_contract.test.sql
-
-      - name: Prepare isolated A3 runtime authorization fixtures
-        id: a3_runtime_fixtures
-        if: steps.local_supabase.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          eval "$(supabase status -o env)"
-          : "${DB_URL:?Missing local DB_URL}"
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql >/dev/null
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/a3_rls_authorization_fixture.sql >/dev/null
-          echo "Synthetic A3 Auth and authorization fixtures prepared in ephemeral local Supabase."
-
-      - name: Run operational cycle browser E2E (isolated local Supabase)
-        id: operational_cycle_e2e
-        if: steps.local_supabase.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          export MIZAN_A3_FAILURE_CONTEXT_PATH="$RUNNER_TEMP/mizan-a3-failure-artifacts/error-context.md"
-          mkdir -p "$RUNNER_TEMP/mizan-a3-failure-artifacts"
-          eval "$(supabase status -o env)"
-          : "${DB_URL:?Missing local DB_URL}"
-          : "${API_URL:?Missing local API_URL}"
-          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
-          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
-          export API_URL LOCAL_PUBLIC_API_KEY
-          export MIZAN_A3_SUPABASE_URL="$API_URL"
-          export MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
-          export VITE_SUPABASE_URL="$API_URL"
-          export VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
-          npm install --no-save --no-package-lock @playwright/test@1.55.0
-          npx playwright install --with-deps chromium
-          npx playwright test --config=playwright.operational-cycle.config.ts
-
-      - name: Run A3 real Auth authorization behavior tests
-        id: a3_auth_behavior
-        if: always() && steps.a3_runtime_fixtures.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          eval "$(supabase status -o env)"
-          : "${API_URL:?Missing local API_URL}"
-          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
-          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
-          export API_URL LOCAL_PUBLIC_API_KEY
-          node supabase/tests/a3_rls_authorization.integration.mjs
-
-      - name: A3 authorization catalog evidence (isolated local Supabase)
-        id: a3_authorization_catalog
-        if: always() && steps.local_supabase.outcome == 'success' && steps.operational_cycle_e2e.outcome != 'skipped'
-        shell: bash
-        run: |
-          set -euo pipefail
-          eval "$(supabase status -o env)"
-          : "${DB_URL:?Missing local DB_URL}"
-          : "${API_URL:?Missing local API_URL}"
-          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
-          : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
-          auth_file="$RUNNER_TEMP/mizan-a3-alpha-auth-session.json"
-          auth_status="$(curl -sS -o "$auth_file" -w '%{http_code}' -X POST "${API_URL%/}/auth/v1/token?grant_type=password" -H "apikey: $LOCAL_PUBLIC_API_KEY" -H 'Content-Type: application/json' --data '{"email":"a3-alpha@test.invalid","password":"A3IsolatedOnly#Run463165#2026"}')"
-          if [[ "$auth_status" != "200" ]]; then
-            echo "::error::A3 Alpha Auth session failed (HTTP $auth_status); response body suppressed."
-            exit 1
-          fi
-          raw_file="$RUNNER_TEMP/mizan-a3-authorization-catalog.raw.json"
-          safe_file="$RUNNER_TEMP/mizan-a3-authorization-catalog.json"
-          python3 - "$auth_file" "$DB_URL" "$raw_file" <<'PY'
-          import base64, json, os, subprocess, sys
-          from pathlib import Path
-          auth_path, db_url, output_path = sys.argv[1:]
-          auth = json.loads(Path(auth_path).read_text(encoding="utf-8"))
-          token = auth.get("access_token")
-          if not isinstance(token, str) or token.count(".") != 2:
-              raise SystemExit("Alpha Auth JWT missing; token suppressed")
-          payload = token.split(".")[1]
-          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-          if claims.get("role") != "authenticated" or not claims.get("sub"):
-              raise SystemExit("Alpha JWT role/subject validation failed; claims suppressed")
-          sql = r"""
-          SELECT jsonb_build_object(
-            'policies', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-              'table', tablename, 'policy', policyname, 'roles', roles, 'qual', qual, 'with_check', with_check
-            ) ORDER BY tablename, policyname), '[]'::jsonb)
-              FROM pg_policies WHERE schemaname='public' AND tablename IN ('pumps','wells')),
-            'table_privileges', jsonb_build_object(
-              'pumps_select', has_table_privilege('authenticated','public.pumps','SELECT'),
-              'wells_select', has_table_privilege('authenticated','public.wells','SELECT')),
-            'function_privileges', jsonb_build_object(
-              'is_super_admin_execute', has_function_privilege('authenticated','public.is_super_admin()','EXECUTE'),
-              'get_user_project_id_execute', has_function_privilege('authenticated','public.get_user_project_id()','EXECUTE')),
-            'function_acl', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-              'function',p.proname,'identity_arguments',pg_get_function_identity_arguments(p.oid),'proacl',p.proacl::text
-            ) ORDER BY p.proname,pg_get_function_identity_arguments(p.oid)),'[]'::jsonb)
-              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-              WHERE n.nspname='public' AND p.proname IN ('is_super_admin','get_user_project_id')),
-            'namespace_acl', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
-              'schema',n.nspname,'nspacl',n.nspacl::text) ORDER BY n.nspname),'[]'::jsonb)
-              FROM pg_namespace n WHERE n.nspname IN ('public','private')),
-            'alpha_session_context', jsonb_build_object(
-              'current_user',current_user,'session_user',session_user,
-              'jwt_role',current_setting('request.jwt.claim.role',true))
-          )::text;
-          """
-          # Forward only auth.uid()/auth.role() claims; omit profile metadata and email.
-          env=os.environ.copy()
-          env["PGOPTIONS"]="-c role=authenticated -c request.jwt.claim.sub="+claims["sub"]+" -c request.jwt.claim.role=authenticated"
-          result=subprocess.run(["psql",db_url,"-X","-v","ON_ERROR_STOP=1","-A","-t","-P","pager=off","-c",sql],
-            env=env,capture_output=True,text=True,check=False)
-          if result.returncode != 0:
-              raise SystemExit("Read-only catalog query failed; database output suppressed")
-          lines=[line for line in result.stdout.splitlines() if line.strip()]
-          if len(lines)!=1:
-              raise SystemExit("Unexpected catalog result shape; raw output suppressed")
-          data=json.loads(lines[0])
-          Path(output_path).write_text(json.dumps(data,sort_keys=True),encoding="utf-8")
-          PY
-          python3 - "$raw_file" "$safe_file" <<'PY'
-          import json,re,sys
-          from pathlib import Path
-          source,destination=map(Path,sys.argv[1:])
-          data=json.loads(source.read_text(encoding="utf-8"))
-          patterns=[
-            (re.compile(r'(?i)\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b'),'[REDACTED_TOKEN]'),
-            (re.compile(r'(?i)\bBearer\s+\S+'),'Bearer [REDACTED]'),
-            (re.compile(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b'),'[REDACTED_ID]'),
-            (re.compile(r'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b'),'[REDACTED_EMAIL]'),
-            (re.compile(r'(?i)\bhttps?://\S+'),'[REDACTED_URL]'),
-            (re.compile(r'(?i)\b(?:sb_secret|sb_publishable)_[A-Za-z0-9_-]+'),'[REDACTED_KEY]'),
-            (re.compile(r'(?i)\bA3\s+(?:Central|Subtenant|Unrelated|Project)\s+[A-Za-z0-9 _-]*'),'[REDACTED_TENANT_OR_PROJECT]'),
-          ]
-          def clean(v):
-            if isinstance(v,str):
-              for p,r in patterns: v=p.sub(r,v)
-              return v
-            if isinstance(v,list): return [clean(x) for x in v]
-            if isinstance(v,dict): return {k:clean(x) for k,x in v.items()}
-            return v
-          safe=clean(data)
-          rendered=json.dumps(safe,sort_keys=True,indent=2)
-          forbidden=[re.compile(r'\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b'),
-            re.compile(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b'),
-            re.compile(r'(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b'),re.compile(r'(?i)\bhttps?://')]
-          if any(p.search(rendered) for p in forbidden): raise SystemExit("Sanitization validation failed")
-          if len(rendered.encode())>16384: raise SystemExit("Sanitized output exceeds 16 KiB")
-          destination.write_text(rendered+"\n",encoding="utf-8")
-          print("A3 catalog evidence sanitized; raw claims, IDs, emails, URLs and credentials suppressed.")
-          PY
-
-      - name: Upload sanitized A3 authorization catalog evidence
-        if: always() && steps.a3_authorization_catalog.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mizan-a3-authorization-catalog-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/mizan-a3-authorization-catalog.json
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 9
-
       - name: Stop local Supabase
         if: always()
         run: supabase stop --no-backup
-
-      - name: Prepare allowlisted E2E failure artifact
-        id: prepare_e2e_failure_artifact
-        if: always() && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success'
+      - name: Restore original migration directory
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
-          artifact_dir="$RUNNER_TEMP/mizan-a3-failure-artifacts"
-          context_file="$artifact_dir/error-context.md"
-          manifest_file="$artifact_dir/manifest.json"
-          python3 - "$RUNNER_TEMP" "$artifact_dir" "$context_file" "$manifest_file" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" <<'PY'
-          import hashlib
-          import json
-          import re
-          import sys
-          from pathlib import Path
+          original_dir="$RUNNER_TEMP/mizan-workspace-migrations-original"
+          if [[ -d "$original_dir" ]]; then
+            if [[ -L "supabase/migrations" ]]; then
+              rm "supabase/migrations"
+            elif [[ -e "supabase/migrations" ]]; then
+              echo "::error::Refusing to overwrite an unexpected supabase/migrations path."
+              exit 1
+            fi
+            mv "$original_dir" "supabase/migrations"
+            echo "Original migration directory restored."
+          else
+            echo "No migration directory restoration was necessary."
+          fi
 
-          runner_temp, artifact_dir, context_file, manifest_file, commit_sha, run_id, run_attempt = sys.argv[1:]
-          root = Path(runner_temp).resolve(strict=True)
-          directory = Path(artifact_dir)
-          context = Path(context_file)
-          manifest = Path(manifest_file)
-
-          if directory.is_symlink() or not directory.is_dir():
-              raise SystemExit("Failure artifact directory is missing, not a directory, or a symlink")
-          if directory.resolve(strict=True).parent != root:
-              raise SystemExit("Failure artifact directory escaped RUNNER_TEMP")
-          if context.is_symlink() or not context.is_file():
-              raise SystemExit("Sanitized error-context.md is missing, not a regular file, or a symlink")
-          if context.resolve(strict=True).parent != directory.resolve(strict=True):
-              raise SystemExit("Failure context path escaped the artifact directory")
-
-          raw = context.read_bytes()
-          if not raw or len(raw) > 8192:
-              raise SystemExit("Sanitized error context is empty or exceeds 8192 bytes")
-          try:
-              text = raw.decode("utf-8", errors="strict")
-          except UnicodeDecodeError:
-              raise SystemExit("Sanitized error context is not valid UTF-8")
-
-          allowed = {
-              "schema_version", "checkpoint", "failure_type", "page_closed",
-              "email_input_visible", "password_input_visible", "login_button_visible",
-              "dashboard_button_visible", "login_alert_count", "auth_http_error_count",
-              "auth_request_failure_count", "page_error_count", "console_error_count",
-              "project_selection_message_visible", "no_production_meter_message_visible",
-              "production_heading_visible", "file_input_count", "camera_open_button_count",
-              "system_camera_button_count", "camera_video_count", "reading_input_count", "test_failed",
-              "readiness", "meters_status", "meters_http_status", "meters_error_code", "meters_sqlstate", "meters_row_count",
-              "pumps_status", "pumps_http_status", "pumps_error_code", "pumps_sqlstate", "pumps_row_count",
-              "wells_status", "wells_http_status", "wells_error_code", "wells_sqlstate", "wells_row_count",
-              "cycles_status", "cycles_http_status", "cycles_error_code", "cycles_sqlstate", "cycles_row_count",
-          }
-          values = {}
-          for line in text.splitlines():
-              if line == "# MIZAN A3 E2E failure context" or not line:
-                  continue
-              match = re.fullmatch(r"([a-z_]+): (true|false|unavailable|not_applicable|[0-9]+|[A-Z0-9]{5}|PGRST[0-9]{3}|CLIENT_TRANSPORT_ERROR|UNCLASSIFIED|A3_LOGIN_UI_FAILURE|A3_FILE_INPUT_SET_INPUT_FILES_FAILURE|A3_TEST_FAILURE_UNCLASSIFIED|A3_PRODUCTION_QUERY_DIAGNOSTIC|TIMEOUT|PLAYWRIGHT_ERROR|ERROR|UNKNOWN_ERROR|NOT_APPLICABLE|idle|loading|ready|empty|error|pending|success)", line)
-              if not match:
-                  raise SystemExit("Failure context contains a non-allowlisted line")
-              key, value = match.groups()
-              if key not in allowed or key in values:
-                  raise SystemExit("Failure context contains an unknown or duplicate field")
-              values[key] = value
-
-          required = {"schema_version", "checkpoint", "failure_type", "page_closed"}
-          if not required.issubset(values) or values["schema_version"] != "1":
-              raise SystemExit("Failure context is missing required schema fields")
-          if values["checkpoint"] not in {"A3_LOGIN_UI_FAILURE", "A3_FILE_INPUT_SET_INPUT_FILES_FAILURE", "A3_TEST_FAILURE_UNCLASSIFIED", "A3_PRODUCTION_QUERY_DIAGNOSTIC"}:
-              raise SystemExit("Failure context checkpoint is not allowlisted")
-          if values["failure_type"] not in {"TIMEOUT", "PLAYWRIGHT_ERROR", "ERROR", "UNKNOWN_ERROR", "NOT_APPLICABLE"}:
-              raise SystemExit("Failure context failure type is not allowlisted")
-          if {path.name for path in directory.iterdir()} != {"error-context.md"}:
-              raise SystemExit("Artifact directory contains unexpected files")
-
-          manifest_data = {
-              "schema_version": 1,
-              "sanitizer": "mizan-a3-allowlist-v1",
-              "workflow_run_id": run_id,
-              "workflow_run_attempt": run_attempt,
-              "commit_sha": commit_sha,
-              "files": [{
-                  "name": "error-context.md",
-                  "bytes": len(raw),
-                  "sha256": hashlib.sha256(raw).hexdigest(),
-              }],
-              "trace_zip_included": False,
-          }
-          manifest_bytes = (json.dumps(manifest_data, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
-          if len(manifest_bytes) > 2048:
-              raise SystemExit("Manifest exceeds 2048 bytes")
-          manifest.write_bytes(manifest_bytes)
-          if manifest.is_symlink() or not manifest.is_file():
-              raise SystemExit("Manifest is not a regular file")
-          if len(raw) + len(manifest_bytes) > 16384:
-              raise SystemExit("Combined failure artifact exceeds 16384 bytes")
-          if {path.name for path in directory.iterdir()} != {"error-context.md", "manifest.json"}:
-              raise SystemExit("Final artifact directory does not match the exact file allowlist")
-          print("Failure artifact validated: allowlist=mizan-a3-allowlist-v1, trace_zip=false, total_bytes=" + str(len(raw) + len(manifest_bytes)))
-          PY
-
-      - name: Upload sanitized E2E failure context
-        if: always() && steps.operational_cycle_e2e.outcome == 'failure' && steps.local_supabase.outcome == 'success' && steps.prepare_e2e_failure_artifact.outcome == 'success'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mizan-a3-failure-context-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/mizan-a3-failure-artifacts/error-context.md
-            ${{ runner.temp }}/mizan-a3-failure-artifacts/manifest.json
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 9
