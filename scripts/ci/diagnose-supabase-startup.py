@@ -550,6 +550,26 @@ def healthcheck_output_shape(line):
     return "no_known_error_signature"
 
 
+def healthcheck_stage(output):
+    """Map failed Health.Log output to a fixed, non-causal stage enum."""
+    if not isinstance(output,str) or not output:
+        return "unknown"
+    for stage,pattern in (
+        ("postgres_initialization",r"(?i)\b(?:initdb|initializ(?:e|ing|ation)|bootstrap)\b"),
+        ("postgres_recovery",r"(?i)\b(?:recovery|redo|checkpoint|wal)\b"),
+        ("postgres_migration",r"(?i)\b(?:migration|migrat(?:e|ing)|schema upgrade)\b"),
+        ("postgres_readiness",r"(?i)\b(?:ready to accept connections|could not connect|connection refused|database system is starting up)\b"),
+        ("storage_or_permissions",r"(?i)\b(?:permission denied|operation not permitted|no space left|disk full|read-only file system|could not write)\b"),
+        ("command_or_executable",r"(?i)\b(?:command not found|executable file not found|no such file or directory)\b"),
+        ("network_or_dns",r"(?i)\b(?:no such host|name resolution|connection reset|network is unreachable|i/o timeout)\b"),
+        ("timeout",r"(?i)\b(?:timed out|timeout)\b"),
+        ("generic_healthcheck_failure",r"(?i)\b(?:error|failed|fatal|panic|exception)\b"),
+    ):
+        if re.search(pattern,output):
+            return stage
+    return "unknown"
+
+
 def healthcheck_exit_reason(code, output):
     """Exit 127 is only narrowed when output contains a matching safe signature."""
     if not isinstance(code,int) or not 0 <= code <= 255:
@@ -566,8 +586,8 @@ def healthcheck_exit_reason(code, output):
     return "nonzero_exit_unclassified"
 
 
-def healthcheck_diagnostics(health):
-    """Reduce Docker Health.Log to bounded counters and fixed-enum output evidence."""
+def healthcheck_diagnostics(health, service="unknown_service"):
+    """Reduce Docker Health.Log to bounded, service-correlated enum evidence."""
     if not isinstance(health,dict):
         health={}
     entries=health.get("Log") if isinstance(health.get("Log"),list) else []
@@ -576,7 +596,8 @@ def healthcheck_diagnostics(health):
     durations=[]
     output_lines=[]
     checks=[]
-    for entry in entries:
+    last_failed_check={}
+    for index,entry in enumerate(entries,1):
         if not isinstance(entry,dict):
             continue
         code=entry.get("ExitCode")
@@ -584,8 +605,14 @@ def healthcheck_diagnostics(health):
             exits.append(code)
         output=entry.get("Output") if isinstance(entry.get("Output"),str) else ""
         output=output[:12000]
-        checks.append({"exit_reason":healthcheck_exit_reason(code,output),
-                       "output_shape":healthcheck_output_shape(output)})
+        failed=isinstance(code,int) and 0 <= code <= 255 and code != 0
+        check={"check_index":index,
+               "exit_reason":healthcheck_exit_reason(code,output),
+               "output_shape":healthcheck_output_shape(output),
+               "stage":healthcheck_stage(output) if failed else "not_applicable"}
+        checks.append(check)
+        if failed:
+            last_failed_check=check
         if output:
             output_lines.extend(output.splitlines())
         start=entry.get("Start")
@@ -602,13 +629,20 @@ def healthcheck_diagnostics(health):
     reasons=Counter(safe_error_reason(line) for line in output_lines if ERR.search(line))
     last_output=output_lines[-1] if output_lines else ""
     last_check=checks[-1] if checks else {}
+    failed_stages=Counter(item["stage"] for item in checks if item["stage"] != "not_applicable")
+    safe_service=service if service in ALLOW else "unknown_service"
     return {
+        "service":safe_service,
+        "phase":"healthcheck",
         "check_count":len(entries),
         "failed_check_count":sum(code != 0 for code in exits),
         "successful_check_count":sum(code == 0 for code in exits),
         "exit_127_count":sum(code == 127 for code in exits),
         "exit_reason_counts":dict(sorted(Counter(x["exit_reason"] for x in checks).items())),
         "output_shape_counts":dict(sorted(Counter(x["output_shape"] for x in checks).items())),
+        "failure_stage_counts":dict(sorted(failed_stages.items())),
+        "last_failure_stage":last_failed_check.get("stage","unknown"),
+        "check_evidence":checks,
         "last_exit_code":exits[-1] if exits else None,
         "last_exit_reason":last_check.get("exit_reason","unknown"),
         "last_output_shape":last_check.get("output_shape","empty"),
@@ -643,7 +677,8 @@ def snapshot():
         logs=docker(["docker","logs","--tail","250",cid])
         image_ref=(item.get("Config") or {}).get("Image","")
         image_identity=safe_image_identity(image_ref)
-        services.append({"service":service_name(item.get("Config",{}).get("Labels") or {},image_ref),
+        safe_service=service_name(item.get("Config",{}).get("Labels") or {},image_ref)
+        services.append({"service":safe_service,
           "image_family":image_identity["image_family"],
           "state":status if status in ("created","restarting","running","paused","exited","dead") else "unknown",
           "health":health_status if health_status in ("healthy","unhealthy","starting") else "not_configured",
@@ -652,7 +687,7 @@ def snapshot():
           "state_error_present":bool(state.get("Error")),
           "state_error_reason":safe_error_reason(state.get("Error") or ""),
           "state_error_excerpt":sanitized_error_excerpt(state.get("Error") or ""),
-          "healthcheck_diagnostics":healthcheck_diagnostics(health),
+          "healthcheck_diagnostics":healthcheck_diagnostics(health,safe_service),
           "postgres_init_diagnostics":postgres_init_diagnostics((logs.stdout or "")+"\n"+(logs.stderr or "")),
           "container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
