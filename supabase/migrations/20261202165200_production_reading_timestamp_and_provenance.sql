@@ -49,7 +49,7 @@ CREATE FUNCTION public.mizan_capture_water_production_reading(
   p_detected_serial_number text DEFAULT NULL,
   p_ai_confidence numeric DEFAULT NULL,
   p_ai_model text DEFAULT NULL,
-  p_ocr_reading_value numeric DEFAULT NULL
+  p_ocr_reading_value numeric
 )
 RETURNS uuid
 LANGUAGE plpgsql
@@ -123,9 +123,45 @@ $function$;
 
 REVOKE EXECUTE ON FUNCTION public.mizan_capture_water_production_reading(
   uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text,numeric
-) FROM PUBLIC, anon;
+) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.mizan_capture_water_production_reading(
   uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text,numeric
+) TO authenticated;
+
+
+-- Preserve the exact 12-argument RPC identity for pre-upgrade clients.
+-- NULL OCR is intentionally classified by the canonical routine as legacy_unclassified.
+CREATE FUNCTION public.mizan_capture_water_production_reading(
+  p_production_meter_id uuid,
+  p_reading_value numeric,
+  p_captured_at timestamptz DEFAULT now(),
+  p_capture_phase text DEFAULT 'check',
+  p_image_url text DEFAULT NULL,
+  p_gps_lat numeric DEFAULT NULL,
+  p_gps_lng numeric DEFAULT NULL,
+  p_gps_accuracy numeric DEFAULT NULL,
+  p_notes text DEFAULT NULL,
+  p_detected_serial_number text DEFAULT NULL,
+  p_ai_confidence numeric DEFAULT NULL,
+  p_ai_model text DEFAULT NULL
+)
+RETURNS uuid
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $function$
+  SELECT public.mizan_capture_water_production_reading(
+    p_production_meter_id, p_reading_value, p_captured_at, p_capture_phase,
+    p_image_url, p_gps_lat, p_gps_lng, p_gps_accuracy, p_notes,
+    p_detected_serial_number, p_ai_confidence, p_ai_model, NULL::numeric
+  );
+$function$;
+
+REVOKE EXECUTE ON FUNCTION public.mizan_capture_water_production_reading(
+  uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text
+) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.mizan_capture_water_production_reading(
+  uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text
 ) TO authenticated;
 
 -- Keep the legacy timestamp arguments for RPC compatibility, but derive cycle times from server-stamped evidence.
