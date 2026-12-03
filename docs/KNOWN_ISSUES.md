@@ -1,0 +1,67 @@
+# MIZAN AI — Known Issues and Deferred Verification
+
+**Status:** Working register for delivery planning. Items below are not all confirmed product defects.  
+**Branch:** `docs/delivery-closure-pack`  
+**Last updated:** 2026-12-04
+
+## 1. CI startup / AWS ECR issue
+
+- **Classification:** Requires Further Evidence / Deferred.
+- **Description:** An AWS ECR-related CI startup issue was previously reported in the project workstream and deferred. This session did not re-run CI, inspect fresh runner logs, or establish a current root cause.
+- **Impact:** CI startup and Database Contract evidence may remain incomplete until the relevant run and logs are available.
+- **Not established:** Current recurrence, exact failure mechanism, whether the issue is infrastructure-side or workflow-side, and whether it affects other workflows.
+- **Next evidence:** A fresh failed/successful run URL, job and step logs, timestamps, runner context, and the relevant ECR authentication/pull diagnostics.
+- **Restriction:** No workflow changes, credential changes, or CI rerun were performed in this session.
+
+## 2. Database contract execution blocked by ECONNREFUSED in the agent environment
+
+- **Classification:** Blocked / Requires Further Evidence.
+- **Observed evidence:** A prior attempt to call the Supabase SQL execution tool returned `ECONNREFUSED` while connecting to the project's PostgreSQL endpoint over IPv6. The Supabase project metadata query separately reported project status `ACTIVE_HEALTHY`.
+- **Interpretation boundary:** The connection error establishes that this execution attempt could not establish the database connection. It does not establish that the production database is unhealthy or that the application is unavailable.
+- **Impact:** No database contract result can be claimed from that attempt. The contract suite remains unverified by this execution path.
+- **Next evidence:** A supported, owner-approved database test environment and a successful connectivity diagnostic that does not write to Production. Resume local/disposable database contract execution only after the connection path is understood.
+- **Restriction:** Further `execute_sql` attempts are paused per owner decision. No retries or production writes were performed in this round.
+
+## 3. Contracts requiring fixtures (Class B)
+
+- **Classification:** Skipped — requires fixtures.
+- **Inventory reported by the preceding static inspection:** 9 contract files classified as requiring test fixtures or behavior setup:
+  - `017_tariff_engine_contract.test.sql`
+  - `021_fair_variable_period_billing.test.sql`
+  - `042_permission_resolution_contract.test.sql`
+  - `046_project_lifecycle_access_behavior.test.sql`
+  - `049_mrx_retry_after_deactivation_behavior.test.sql`
+  - `053_mrx_manual_exception_behavior.test.sql`
+  - `058_operations_maintenance_profile_role.test.sql`
+  - `059_payment_idempotency_payload_scope.test.sql`
+  - `066_operational_numbering_trigger_dispatch.test.sql`
+- **Impact:** These contracts have no passing/failing execution result from the attempted round. Static classification is not behavioral verification.
+- **Next evidence:** Run only in a disposable, isolated local test database with deterministic fixtures, full rollback/cleanup controls, and review of each test's called routines and side effects.
+- **Restriction:** None of these Class B contracts were executed against Production.
+
+## 4. Deferred A3 migration and contract 067
+
+- **Classification:** Explicitly deferred / Out of Scope for this round.
+- **Migration:** The A3 RLS migration remains deferred and was not applied or modified.
+- **Contract:** `067_a3_rls_policy_catalog_contract.test.sql` was explicitly excluded from the requested test execution.
+- **Impact:** The A3 policy catalog and its behavioral/security expectations are not validated by this work.
+- **Next evidence:** A separately approved A3 execution and verification plan, including migration-state preconditions, isolated database validation, authorization tests, rollback strategy, and owner approval.
+- **Restriction:** No A3 migration, policy, grant, or related production configuration was changed.
+
+## 5. Production UI smoke test (Round 3b)
+
+- **Classification:** Unverified / Blocked.
+- **Description:** Opening `mizanafterv1`, signing in, and verifying Pumps, Wells, and Camera could not be evidenced in this session. The exact deployed URL and an authenticated browser session were not established.
+- **Impact:** Production availability, sign-in behavior, role-specific visibility, and camera state remain unverified by this smoke test.
+- **Next evidence:** Exact production URL and owner-approved ordinary-user browser session; inspect existing data only and stop before any action that could mutate state.
+- **Restriction:** No production records were created, modified, or deleted.
+
+## 6. Acceptance and delivery status
+
+- The UAT checklist is a proposed test record, not evidence of execution or customer acceptance.
+- Backup existence is not proof of successful restore; restore testing remains pending unless separately evidenced.
+- CI success, code presence, and static SQL inspection do not establish production behavior.
+- No certification or compliance claim is made for OWASP ASVS, OWASP Top 10, NIST SSDF/CSF, or WCAG 2.2.
+- Project requirement §6 remains **OPEN**.
+- Gate G remains **Blocked / Out of Scope**.
+- No merge, deployment, production mutation, or PR #128 action was performed in this round.
