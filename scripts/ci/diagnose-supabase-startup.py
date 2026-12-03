@@ -502,11 +502,11 @@ def listening_ports():
 
 
 POSTGRES_INIT_STAGES = {
-    "initialization": re.compile(r"(?i)\\b(?:initdb|initiali[sz](?:e|ing|ation)|bootstrap)\\b"),
-    "recovery": re.compile(r"(?i)\\b(?:recovery|redo|checkpoint|crash recovery|wal)\\b"),
-    "migration": re.compile(r"(?i)\\b(?:migration|migrat(?:e|ing)|schema upgrade)\\b"),
-    "readiness_or_connection": re.compile(r"(?i)\\b(?:ready to accept connections|could not connect|connection refused|starting up)\\b"),
-    "storage_or_permissions": re.compile(r"(?i)\\b(?:permission denied|read-only|no space left|disk full|could not write)\\b"),
+    "initialization": re.compile(r"(?i)\b(?:initdb|initiali[sz](?:e|ing|ation)|bootstrap)\b"),
+    "recovery": re.compile(r"(?i)\b(?:recovery|redo|checkpoint|crash recovery|wal)\b"),
+    "migration": re.compile(r"(?i)\b(?:migration|migrat(?:e|ing)|schema upgrade)\b"),
+    "readiness_or_connection": re.compile(r"(?i)\b(?:ready to accept connections|could not connect|connection refused|starting up)\b"),
+    "storage_or_permissions": re.compile(r"(?i)\b(?:permission denied|read-only|no space left|disk full|could not write)\b"),
 }
 
 
@@ -543,7 +543,7 @@ def healthcheck_output_shape(line):
         ("permission_denied_signature",r"(?i)permission denied|operation not permitted"),
         ("postgres_connection_signature",r"(?i)could not connect to server|connection refused|database system is starting up"),
         ("timeout_signature",r"(?i)timed out|timeout"),
-        ("generic_error_signature",r"(?i)\\b(?:error|failed|fatal|panic|exception)\\b"),
+        ("generic_error_signature",r"(?i)\b(?:error|failed|fatal|panic|exception)\b"),
     ):
         if re.search(pattern,line):
             return name
