@@ -17,7 +17,12 @@ class DiagnosticTests(unittest.TestCase):
             {"ExitCode":1,"Start":"2026-12-02T10:00:01Z","End":"2026-12-02T10:00:02Z",
              "Output":"FATAL no space left /srv/private/tenant-secret"}
         ]}
-        result=module.healthcheck_diagnostics(health)
+        result=module.healthcheck_diagnostics(health, service="db")
+        self.assertEqual(result["service"],"db")
+        self.assertEqual(result["phase"],"healthcheck")
+        self.assertEqual(result["failure_stage_counts"],{"storage_or_permissions":1})
+        self.assertEqual(result["last_failure_stage"],"storage_or_permissions")
+        self.assertEqual(result["check_evidence"][-1]["stage"],"storage_or_permissions")
         self.assertEqual(result["check_count"],2)
         self.assertEqual(result["failed_check_count"],1)
         self.assertEqual(result["successful_check_count"],1)
@@ -50,6 +55,7 @@ class DiagnosticTests(unittest.TestCase):
         ]})
         self.assertEqual(matched["last_exit_reason"],"exit_127_command_not_found_signature")
         self.assertEqual(matched["last_output_shape"],"command_not_found_signature")
+        self.assertEqual(matched["failure_stage_counts"],{"command_or_executable":1})
         opaque=module.healthcheck_diagnostics({"Log":[
             {"ExitCode":127,"Output":"opaque probe failure for tenant-private https://private.example/path"}
         ]})
@@ -67,9 +73,9 @@ class DiagnosticTests(unittest.TestCase):
         self.assertFalse(result["healthcheck_command_included"])
 
     def test_postgres_init_stage_evidence_is_enum_only_and_non_causal(self):
-        raw=("initdb: initializing database system\\n"
-             "database system was interrupted; recovery in progress\\n"
-             "FATAL could not write file /srv/private/tenant-secret\\n"
+        raw=("initdb: initializing database system\n"
+             "database system was interrupted; recovery in progress\n"
+             "FATAL could not write file /srv/private/tenant-secret\n"
              "migration failed for tenant-private https://private.example")
         result=module.postgres_init_diagnostics(raw)
         self.assertIn("init_stage_counts",result)
