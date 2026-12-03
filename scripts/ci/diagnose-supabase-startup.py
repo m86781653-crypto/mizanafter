@@ -501,19 +501,69 @@ def listening_ports():
 
 
 
+POSTGRES_INIT_STAGES = {
+    "initialization": re.compile(r"(?i)\\b(?:initdb|initiali[sz](?:e|ing|ation)|bootstrap)\\b"),
+    "recovery": re.compile(r"(?i)\\b(?:recovery|redo|checkpoint|crash recovery|wal)\\b"),
+    "migration": re.compile(r"(?i)\\b(?:migration|migrat(?:e|ing)|schema upgrade)\\b"),
+    "readiness_or_connection": re.compile(r"(?i)\\b(?:ready to accept connections|could not connect|connection refused|starting up)\\b"),
+    "storage_or_permissions": re.compile(r"(?i)\\b(?:permission denied|read-only|no space left|disk full|could not write)\\b"),
+}
+
+
 def postgres_init_diagnostics(text):
-    """Summarize only failures whose phase is postgres_init; phase context is inferred."""
-    evidence=counts(text)["line_evidence"]
-    selected=[item for item in evidence if item.get("phase")=="postgres_init"]
+    """Summarize PostgreSQL initialization evidence; phase association is not causal proof."""
+    lines=text.splitlines()
+    selected=[item for item in counts(text)["line_evidence"] if item.get("phase")=="postgres_init"]
     reasons=Counter(item.get("error_reason","unclassified") for item in selected)
     shapes=Counter(item.get("structural_error_shape","other_error_shape") for item in selected)
+    stages=Counter()
+    for item in selected:
+        number=item.get("line_number")
+        raw=lines[number-1] if isinstance(number,int) and 1 <= number <= len(lines) else ""
+        matches=[name for name,pattern in POSTGRES_INIT_STAGES.items() if pattern.search(raw)]
+        stages[matches[0] if len(matches)==1 else ("multiple_stage_signatures" if matches else "unknown")] += 1
     return {
         "error_line_count":len(selected),
         "reason_counts":dict(sorted(reasons.items())),
         "structural_shape_counts":dict(sorted(shapes.items())),
         "phase_basis_counts":dict(sorted(Counter(item.get("phase_basis","unknown") for item in selected).items())),
+        "init_stage_counts":dict(sorted(stages.items())),
         "context_is_causal_proof":False,
+        "raw_log_lines_included":False,
     }
+
+
+def healthcheck_output_shape(line):
+    """Fixed-enum interpretation only; never retain command or output text."""
+    if not line:
+        return "empty"
+    for name,pattern in (
+        ("command_not_found_signature",r"(?i)command not found|not found: [^ ]+"),
+        ("executable_not_found_signature",r"(?i)executable file not found|no such file or directory"),
+        ("permission_denied_signature",r"(?i)permission denied|operation not permitted"),
+        ("postgres_connection_signature",r"(?i)could not connect to server|connection refused|database system is starting up"),
+        ("timeout_signature",r"(?i)timed out|timeout"),
+        ("generic_error_signature",r"(?i)\\b(?:error|failed|fatal|panic|exception)\\b"),
+    ):
+        if re.search(pattern,line):
+            return name
+    return "no_known_error_signature"
+
+
+def healthcheck_exit_reason(code, output):
+    """Exit 127 is only narrowed when output contains a matching safe signature."""
+    if not isinstance(code,int) or not 0 <= code <= 255:
+        return "unknown"
+    if code == 0:
+        return "success"
+    if code == 127:
+        shape=healthcheck_output_shape(output)
+        if shape == "command_not_found_signature":
+            return "exit_127_command_not_found_signature"
+        if shape == "executable_not_found_signature":
+            return "exit_127_executable_not_found_signature"
+        return "exit_127_unresolved"
+    return "nonzero_exit_unclassified"
 
 
 def healthcheck_diagnostics(health):
@@ -525,12 +575,19 @@ def healthcheck_diagnostics(health):
     exits=[]
     durations=[]
     output_lines=[]
+    checks=[]
     for entry in entries:
         if not isinstance(entry,dict):
             continue
         code=entry.get("ExitCode")
         if isinstance(code,int) and 0 <= code <= 255:
             exits.append(code)
+        output=entry.get("Output") if isinstance(entry.get("Output"),str) else ""
+        output=output[:12000]
+        checks.append({"exit_reason":healthcheck_exit_reason(code,output),
+                       "output_shape":healthcheck_output_shape(output)})
+        if output:
+            output_lines.extend(output.splitlines())
         start=entry.get("Start")
         end=entry.get("End")
         if isinstance(start,str) and isinstance(end,str):
@@ -542,24 +599,28 @@ def healthcheck_diagnostics(health):
                     durations.append(elapsed)
             except (ValueError,TypeError,OverflowError):
                 pass
-        output=entry.get("Output")
-        if isinstance(output,str) and output:
-            output_lines.extend(output[:12000].splitlines())
-    reason_counts=Counter(safe_error_reason(line) for line in output_lines if ERR.search(line))
+    reasons=Counter(safe_error_reason(line) for line in output_lines if ERR.search(line))
     last_output=output_lines[-1] if output_lines else ""
+    last_check=checks[-1] if checks else {}
     return {
         "check_count":len(entries),
         "failed_check_count":sum(code != 0 for code in exits),
         "successful_check_count":sum(code == 0 for code in exits),
+        "exit_127_count":sum(code == 127 for code in exits),
+        "exit_reason_counts":dict(sorted(Counter(x["exit_reason"] for x in checks).items())),
+        "output_shape_counts":dict(sorted(Counter(x["output_shape"] for x in checks).items())),
         "last_exit_code":exits[-1] if exits else None,
+        "last_exit_reason":last_check.get("exit_reason","unknown"),
+        "last_output_shape":last_check.get("output_shape","empty"),
         "duration_ms_max":max(durations) if durations else None,
         "duration_ms_min":min(durations) if durations else None,
         "output_error_line_count":sum(1 for line in output_lines if ERR.search(line)),
-        "output_reason_counts":dict(sorted(reason_counts.items())),
+        "output_reason_counts":dict(sorted(reasons.items())),
         "last_output_reason":safe_error_reason(last_output) if last_output else "unclassified",
         "last_output_excerpt":sanitized_error_excerpt(last_output) if last_output else "",
         "raw_health_output_included":False,
         "healthcheck_definition_included":False,
+        "healthcheck_command_included":False,
     }
 
 def snapshot():
@@ -808,6 +869,8 @@ def realtime_service_diagnostics(snapshot_services, watch_services):
                 "structural_shape_counts": logs.get("structural_shape_counts", {}),
                 "healthcheck_diagnostics": item.get("healthcheck_diagnostics", {}),
                 "postgres_init_diagnostics": item.get("postgres_init_diagnostics", {}),
+                "oom_killed": bool(item.get("oom_killed", False)),
+                "restart_count": item.get("restart_count", 0) if isinstance(item.get("restart_count", 0), int) else 0,
             })
         return {"observation_count": len(matches), "observations": output}
     return {

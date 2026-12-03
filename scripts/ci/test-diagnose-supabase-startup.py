@@ -24,6 +24,8 @@ class DiagnosticTests(unittest.TestCase):
         self.assertEqual(result["last_exit_code"],1)
         self.assertEqual(result["duration_ms_max"],1000)
         self.assertEqual(result["last_output_reason"],"filesystem_capacity")
+        self.assertEqual(result["last_exit_reason"],"nonzero_exit_unclassified")
+        self.assertEqual(result["exit_127_count"],0)
         rendered=json.dumps(result)
         self.assertNotIn("/srv/private",rendered)
         self.assertNotIn("tenant-secret",rendered)
@@ -40,6 +42,41 @@ class DiagnosticTests(unittest.TestCase):
         rendered=json.dumps(result)
         self.assertNotIn("tenant-private",rendered)
         self.assertNotIn("/private/config.yaml",rendered)
+        module.assert_safe_serialized_report(rendered)
+
+    def test_healthcheck_exit_127_is_interpreted_only_with_safe_output_signature(self):
+        matched=module.healthcheck_diagnostics({"Log":[
+            {"ExitCode":127,"Output":"sh: private-command: command not found /srv/private/tenant-secret"}
+        ]})
+        self.assertEqual(matched["last_exit_reason"],"exit_127_command_not_found_signature")
+        self.assertEqual(matched["last_output_shape"],"command_not_found_signature")
+        opaque=module.healthcheck_diagnostics({"Log":[
+            {"ExitCode":127,"Output":"opaque probe failure for tenant-private https://private.example/path"}
+        ]})
+        self.assertEqual(opaque["last_exit_reason"],"exit_127_unresolved")
+        rendered=json.dumps({"matched":matched,"opaque":opaque})
+        for forbidden in ("private-command","tenant-secret","tenant-private","private.example","/srv/private"):
+            self.assertNotIn(forbidden,rendered)
+        module.assert_safe_serialized_report(rendered)
+
+    def test_healthcheck_exit_127_without_output_remains_unresolved(self):
+        result=module.healthcheck_diagnostics({"Log":[{"ExitCode":127,"Output":""}]})
+        self.assertEqual(result["last_exit_reason"],"exit_127_unresolved")
+        self.assertEqual(result["last_output_shape"],"empty")
+        self.assertFalse(result["raw_health_output_included"])
+        self.assertFalse(result["healthcheck_command_included"])
+
+    def test_postgres_init_stage_evidence_is_enum_only_and_non_causal(self):
+        raw=("initdb: initializing database system\\n"
+             "database system was interrupted; recovery in progress\\n"
+             "FATAL could not write file /srv/private/tenant-secret\\n"
+             "migration failed for tenant-private https://private.example")
+        result=module.postgres_init_diagnostics(raw)
+        self.assertIn("init_stage_counts",result)
+        self.assertFalse(result["context_is_causal_proof"])
+        rendered=json.dumps(result)
+        for forbidden in ("tenant-secret","tenant-private","private.example","/srv/private"):
+            self.assertNotIn(forbidden,rendered)
         module.assert_safe_serialized_report(rendered)
 
     def test_known_signatures_and_unclassified_line_evidence(self):
@@ -512,6 +549,8 @@ class DiagnosticTests(unittest.TestCase):
         result = module.realtime_service_diagnostics([row],[row])
         self.assertEqual(result["snapshot"]["observation_count"],1)
         self.assertEqual(result["watch"]["observations"][0]["error_line_count"],2)
+        self.assertIn("oom_killed",result["watch"]["observations"][0])
+        self.assertIn("restart_count",result["watch"]["observations"][0])
         self.assertFalse(result["causal_reason_established"])
         rendered = json.dumps(result)
         module.assert_safe_serialized_report(rendered)

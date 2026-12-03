@@ -249,6 +249,8 @@ jobs:
           print("Supabase postgres_init diagnostic summary: "
                 f"errors={postgres.get('error_line_count', 0)} "
                 f"reasons={json.dumps(postgres.get('reason_counts', {}), sort_keys=True)} "
+                f"shapes={json.dumps(postgres.get('structural_shape_counts', {}), sort_keys=True)} "
+                f"stages={json.dumps(postgres.get('init_stage_counts', {}), sort_keys=True)} "
                 "context_is_causal_proof=false")
 
           lifecycle = report.get("docker_lifecycle_diagnostics", {})
@@ -267,6 +269,10 @@ jobs:
                     f"source={source} observations={section.get('observation_count', 0)} "
                     f"error_lines={sum(item.get('error_line_count', 0) for item in observations)} "
                     f"states={json.dumps([item.get('state', 'unknown') for item in observations])} "
+                    f"reasons={json.dumps([item.get('reason_counts', {}) for item in observations], sort_keys=True)} "
+                    f"shapes={json.dumps([item.get('structural_shape_counts', {}) for item in observations], sort_keys=True)} "
+                    f"exit_codes={json.dumps([item.get('exit_code') for item in observations])} "
+                    f"oom_observed={any(item.get('oom_killed', False) for item in observations)} "
                     "causal_reason_established=false")
           for service in report.get("docker", {}).get("services", []):
               health = service.get("healthcheck_diagnostics", {})
@@ -275,7 +281,12 @@ jobs:
                         f"service={service.get('service', 'unknown_service')} "
                         f"checks={health.get('check_count', 0)} "
                         f"failed={health.get('failed_check_count', 0)} "
-                        f"last_exit_code={health.get('last_exit_code')} "
+                        f"exit_127_count={health.get('exit_127_count', 0)} "
+                    f"exit_reason_counts={json.dumps(health.get('exit_reason_counts', {}), sort_keys=True)} "
+                    f"output_shape_counts={json.dumps(health.get('output_shape_counts', {}), sort_keys=True)} "
+                    f"last_exit_code={health.get('last_exit_code')} "
+                    f"last_exit_reason={health.get('last_exit_reason', 'unknown')} "
+                    f"last_output_shape={health.get('last_output_shape', 'empty')} "
                         f"duration_ms_max={health.get('duration_ms_max')} "
                         f"last_reason={health.get('last_output_reason', 'unclassified')} "
                         f"detail={health.get('last_output_excerpt', '')}")
