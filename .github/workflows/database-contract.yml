@@ -274,22 +274,30 @@ jobs:
                     f"exit_codes={json.dumps([item.get('exit_code') for item in observations])} "
                     f"oom_observed={any(item.get('oom_killed', False) for item in observations)} "
                     "causal_reason_established=false")
-          for service in report.get("docker", {}).get("services", []):
-              health = service.get("healthcheck_diagnostics", {})
-              if health.get("check_count", 0):
-                  print("Supabase healthcheck diagnostic summary: "
-                        f"service={service.get('service', 'unknown_service')} "
-                        f"checks={health.get('check_count', 0)} "
-                        f"failed={health.get('failed_check_count', 0)} "
-                        f"exit_127_count={health.get('exit_127_count', 0)} "
-                    f"exit_reason_counts={json.dumps(health.get('exit_reason_counts', {}), sort_keys=True)} "
-                    f"output_shape_counts={json.dumps(health.get('output_shape_counts', {}), sort_keys=True)} "
-                    f"last_exit_code={health.get('last_exit_code')} "
-                    f"last_exit_reason={health.get('last_exit_reason', 'unknown')} "
-                    f"last_output_shape={health.get('last_output_shape', 'empty')} "
-                        f"duration_ms_max={health.get('duration_ms_max')} "
-                        f"last_reason={health.get('last_output_reason', 'unclassified')} "
-                        f"detail={health.get('last_output_excerpt', '')}")
+          for source, services in (
+              ("snapshot", report.get("docker", {}).get("services", [])),
+              ("watch", (report.get("docker_watch") or {}).get("services", [])),
+          ):
+              for service in services:
+                  health = service.get("healthcheck_diagnostics", {})
+                  if health.get("check_count", 0):
+                      print("Supabase healthcheck diagnostic summary: "
+                            f"source={source} "
+                            f"service={health.get('service', service.get('service', 'unknown_service'))} "
+                            f"phase={health.get('phase', 'healthcheck')} "
+                            f"checks={health.get('check_count', 0)} "
+                            f"failed={health.get('failed_check_count', 0)} "
+                            f"exit_127_count={health.get('exit_127_count', 0)} "
+                            f"exit_reason_counts={json.dumps(health.get('exit_reason_counts', {}), sort_keys=True)} "
+                            f"output_shape_counts={json.dumps(health.get('output_shape_counts', {}), sort_keys=True)} "
+                            f"failure_stage_counts={json.dumps(health.get('failure_stage_counts', {}), sort_keys=True)} "
+                            f"last_failure_stage={health.get('last_failure_stage', 'unknown')} "
+                            f"last_exit_code={health.get('last_exit_code')} "
+                            f"last_exit_reason={health.get('last_exit_reason', 'unknown')} "
+                            f"last_output_shape={health.get('last_output_shape', 'empty')} "
+                            f"duration_ms_max={health.get('duration_ms_max')} "
+                            f"last_reason={health.get('last_output_reason', 'unclassified')} "
+                            f"detail={health.get('last_output_excerpt', '')}")
               pg = service.get("postgres_init_diagnostics", {})
               if pg.get("error_line_count", 0):
                   print("Supabase container postgres_init summary: "
