@@ -45,7 +45,7 @@ export function parseCopilotSourceAttribution(value: unknown): CopilotSourceAttr
 
   const validSources = sources.filter(
     (source): source is CopilotSourceId =>
-      typeof source === 'string' && Object.hasOwn(COPILOT_SOURCE_LABELS, source),
+      typeof source === 'string' && Object.prototype.hasOwnProperty.call(COPILOT_SOURCE_LABELS, source),
   );
   if (validSources.length !== sources.length) return null;
 
