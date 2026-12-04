@@ -25,7 +25,7 @@ describe('report date and export utilities', () => {
   });
 
   test('quotes delimiters, escapes quotes, and neutralizes spreadsheet formulas in text cells', () => {
-    const csv = serializeCsv([['name', 'value'], ['=HYPERLINK("https://example.invalid")', 12], ['line,break', -3]]);
-    expect(csv).toBe('\ufeff"name","value"\r\n"\'=HYPERLINK(""https://example.invalid"")","12"\r\n"line,break","-3"');
+    const csv = serializeCsv([['name', 'value'], ['=HYPERLINK("https://example.invalid")', 12], ['line,break', -3], ['  =2+2', 'safe text']]);
+    expect(csv).toBe('\ufeff"name","value"\r\n"\'=HYPERLINK(""https://example.invalid"")","12"\r\n"line,break","-3","'=2+2","safe text"');
   });
 });

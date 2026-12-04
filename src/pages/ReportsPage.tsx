@@ -7,7 +7,7 @@ import { formatNumber, formatCurrency, formatDate } from '@/lib/utils';
 import { getYemenBusinessDate, getExclusiveDateEnd, toYemenBoundaryUtc, serializeCsv } from '@/lib/report-utils';
 import {
   BarChart3, Droplets, Users, Receipt, AlertTriangle,
-  Wrench, TrendingDown, Activity, Download, FileText, Printer,
+  Wrench, TrendingDown, Activity, Download, FileText,
 } from 'lucide-react';
 
 export function ReportsPage() {
@@ -78,7 +78,7 @@ export function ReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentProject, periodStart, periodEnd, validPeriod]);
+  }, [currentProject, periodStartAt, periodEndExclusiveAt]);
 
   useEffect(() => { fetchData(false); }, [fetchData]);
 
@@ -95,7 +95,7 @@ export function ReportsPage() {
       else setMaintenanceReport(result as any);
     });
     return () => { active = false; };
-  }, [currentProject, periodStart, periodEnd]);
+  }, [currentProject, periodStart, periodEnd, periodEndExclusive, validPeriod]);
 
   useEffect(() => {
     if (!currentProject || !periodStart || !periodEnd) return;
@@ -110,7 +110,7 @@ export function ReportsPage() {
       else setOperationalReport(result as any);
     });
     return () => { active = false; };
-  }, [currentProject, periodStart, periodEnd]);
+  }, [currentProject, periodStart, periodEnd, periodEndExclusive]);
 
   useEffect(() => {
     if (!currentProject) return;
