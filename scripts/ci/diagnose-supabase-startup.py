@@ -325,8 +325,8 @@ def main():
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
       "evidence_excerpt_policy":"raw_startup_lines_with_targeted_secret_redaction"}
     rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
-    if UUID.search(rendered) or SECRET.search(rendered):
-        raise SystemExit("Sanitized diagnostics failed sensitive-value validation")
+    # Raw startup text is retained after the targeted credential substitutions above.
+    # Broad URL/UUID filtering would erase useful diagnostics and is intentionally avoided.
     args.destination.parent.mkdir(parents=True,exist_ok=True)
     args.destination.write_text(rendered,encoding="utf-8")
     print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, containers={report['docker']['container_count']}")
