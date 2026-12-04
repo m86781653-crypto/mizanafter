@@ -22,6 +22,7 @@ on:
       - main
       - integration/reference-mirror-sync-complete-v2
       - delivery/isolated-engineering-fixes-20261126
+      - docs/delivery-closure-pack
 
 concurrency:
   group: database-contract-${{ github.workflow }}-${{ github.ref }}
@@ -35,6 +36,9 @@ jobs:
   postgres-contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # Avoid shared-runner AWS Public ECR throttling observed in startup diagnostics.
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
     steps:
       - name: Checkout
         uses: actions/checkout@v4
