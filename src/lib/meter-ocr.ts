@@ -66,10 +66,26 @@ export function normalizeSerial(v: string) {
     .replace(/[^A-Z0-9]+/g, "");
 }
 
-export function serialFoundInOcrText(rawText: string, knownSerial: string): boolean {
+export function findSerialLineInOcrText(rawText: string, knownSerial: string): string | null {
   const known = normalizeSerial(knownSerial);
-  if (!known) return false;
-  return rawText.split(/\r?\n/).some((line) => normalizeSerial(line) === known);
+  if (!known) return null;
+  return rawText.split(/\r?\n/).map((line) => line.trim()).find((line) => normalizeSerial(line) === known) ?? null;
+}
+
+export function serialFoundInOcrText(rawText: string, knownSerial: string): boolean {
+  return findSerialLineInOcrText(rawText, knownSerial) !== null;
+}
+
+/** Prefer a complete OCR token; fall back to the complete raw OCR line only when tokenization split it. */
+export function resolveDetectedMeterSerialNumber(
+  rawText: string,
+  recognizedTokens: ReadonlyArray<Pick<OcrToken, "text">>,
+  knownSerial: string,
+): string | null {
+  const known = normalizeSerial(knownSerial);
+  if (!known) return null;
+  const matchedToken = recognizedTokens.find((token) => normalizeSerial(token.text) === known);
+  return matchedToken?.text ?? findSerialLineInOcrText(rawText, knownSerial);
 }
 
 const DATE_RE = /^(19|20)\d{2}$|^\d{1,2}[./-]\d{1,2}([./-]\d{2,4})?$/;
@@ -187,9 +203,10 @@ export async function recognizeMeterImage(image: Blob | File | string, options: 
         const scored = candidates.map((c) => { const digitLen = normalizeDigits(c.text).replace(/\D/g, "").length; let score = c.height * 2 + c.confidence + digitLen * 8; if (prev != null && c.shape.value != null) { if (c.shape.value >= prev) score += 25; if (Math.abs(c.shape.value - prev) <= Math.max(50, prev * 0.5)) score += 25; } return { ...c, score }; }).sort((a, b) => b.score - a.score);
         const filteredPrev = scored.filter((c) => prev == null || c.shape.value !== prev); const seen = new Set<number>(); const usable = filteredPrev.filter((c) => { const v = c.shape.value as number; if (seen.has(v)) return false; seen.add(v); return true; }); const best = usable[0] ?? null; const second = usable[1] ?? null; const readingAmbiguous = (!!best && !!second && second.score >= best.score * 0.97) || (profile.decimalDigits == null && decimalLike);
         const tokens: OcrToken[] = allWords.map((w) => ({ text: w.text, confidence: Math.round(w.confidence), height: Math.round(w.height), kind: classify(w.text, known, best ? w.text === best.text : false) }));
-        const matchedSerialToken = known ? allWords.find((w) => normalizeSerial(w.text) === known) : null;
         const meterNumberMatch = serialProven ? (options.knownMeterNumber ?? null) : null;
-        const detectedMeterSerialNumber = matchedSerialToken?.text ?? null;
+        const detectedMeterSerialNumber = known
+          ? resolveDetectedMeterSerialNumber(rawText, allWords, options.knownMeterNumber!)
+          : null;
         if (known && !serialProven) throw new Error(`عذراً، تعذر إثبات رقم العداد المرتبط (${options.knownMeterNumber}). أعد تصوير الرقم كاملاً وبوضوح.`);
         if (readingAmbiguous) return { rawText, tokens, meterNumberMatch, detectedMeterSerialNumber, readingCandidate: null, readingValue: null, readingConfidence: 0, readingAmbiguous: true, otherTokens: tokens.filter((t) => t.kind !== "reading") };
         deadline.assertWithinDeadline();
