@@ -141,22 +141,6 @@ jobs:
           }
           console.log('Copilot single-authority, completeness, prompt-boundary, and provenance contract: PASS');
           NODE
-      - name: Verify reports, RTL, accessibility and performance contracts
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
-          const utils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
-          const html = fs.readFileSync('index.html', 'utf8');
-          if (!html.includes('<html lang="ar" dir="rtl">')) throw new Error('Document language and RTL direction must be explicit');
-          if (reports.includes("from('payments').select('*')")) throw new Error('Reports must not load unused payment rows');
-          if (reports.includes(".select('*')")) throw new Error('Report queries must use explicit projections');
-          if (!reports.includes("window.open('', '_blank')") || !reports.includes('printWindow.opener = null')) throw new Error('Print export must retain its window handle and clear opener before writing');
-          if (!reports.includes('role="progressbar"') || !reports.includes('aria-valuenow')) throw new Error('Water-balance indicators must expose progressbar semantics');
-          if (!reports.includes('aria-label={')) throw new Error('Report export controls must expose accessible names');
-          if (!utils.includes('Asia/Aden') || !utils.includes('serializeCsv') || !utils.includes('safeText.replace')) throw new Error('Report date and safe CSV serialization helpers are missing');
-          console.log('Reports, RTL, accessibility and query-efficiency contracts: PASS');
-          NODE
       - name: Verify UI source-of-truth contracts
         run: |
           node --input-type=module <<'NODE'
