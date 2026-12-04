@@ -34,7 +34,6 @@ export function ReportsPage() {
     wellCount: 0,
     pumpCount: 0,
     assetCount: 0,
-    assets: [] as any[],
     interruptions: [] as any[],
   });
 
@@ -44,7 +43,7 @@ export function ReportsPage() {
     setError(null);
     const pid = currentProject.id;
     try {
-      const [c, m, inv, r, f, wo, w, p, a, assetRows, si] = await Promise.all([
+      const [c, m, inv, r, f, wo, w, p, a, si] = await Promise.all([
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('invoices').select('invoice_number,grand_total,amount_paid,balance,status,issue_date').eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
@@ -54,10 +53,9 @@ export function ReportsPage() {
         supabase.from('wells').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('pumps').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('assets').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('assets').select('asset_code,name_ar,category,status,purchase_cost').eq('project_id', pid),
         supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3').eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
       ]);
-      const firstError = c.error || m.error || inv.error || r.error || f.error || wo.error || w.error || p.error || a.error || assetRows.error || si.error;
+      const firstError = c.error || m.error || inv.error || r.error || f.error || wo.error || w.error || p.error || a.error || si.error;
       if (firstError) throw firstError;
       setData({
         customers: c.count || 0,
@@ -70,7 +68,6 @@ export function ReportsPage() {
         wellCount: w.count || 0,
         pumpCount: p.count || 0,
         assetCount: a.count || 0,
-        assets: assetRows.data || [],
         interruptions: si.data || [],
       });
     } catch (err) {
@@ -399,7 +396,7 @@ export function ReportsPage() {
                 <div className={`p-2.5 rounded-xl mb-3 ${colorMap[r.color]}`}><Icon size={20} /></div>
                 <h3 className="font-bold text-neutral-900 text-sm">{r.title}</h3>
                 <p className="text-xs text-neutral-500 mt-1">{r.desc}</p>
-                <button aria-label={`تصدير ${r.title} بصيغة CSV`} onClick={() => exportCSV(r.id)} className="text-primary-600 text-xs font-medium mt-3 flex items-center gap-1 hover:text-primary-700 transition-smooth">
+                <button onClick={() => exportCSV(r.id)} className="text-primary-600 text-xs font-medium mt-3 flex items-center gap-1 hover:text-primary-700 transition-smooth">
                   <Download size={14} /> تصدير CSV
                 </button>
               </div>
