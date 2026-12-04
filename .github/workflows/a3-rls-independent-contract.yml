@@ -71,7 +71,7 @@ jobs:
             echo "::error::Unexpected Supabase CLI version: $cli_version"
             exit 1
           fi
-          printf '[]\\n' > supabase/signing_keys.json
+          printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append
           diagnostics_dir="$RUNNER_TEMP/mizan-a3-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
