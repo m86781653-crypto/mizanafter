@@ -127,6 +127,59 @@ Proceed to **WP-08 — Reports, RTL, accessibility and performance** using the e
 
 No Production connection or access attempt was made. `main`, PR #128, deferred A3, and contract 067 remain untouched. §6 remains OPEN; Gate G remains Blocked / Out of Scope. No merge or deployment was performed.
 
-### Next package
+## WP-08 — Reports, RTL, accessibility and performance (2026-12-05)
 
-Proceed with **WP-08 — Reports, RTL, accessibility and performance**. Keep RAG corpus/requirement approval as a separate unresolved decision and do not treat WP-07 as fully closed until that decision is recorded.
+**Overall requirement status: Partially Implemented.** The bounded source and CI work below is verified. Full accessibility conformance and measured performance acceptance remain Requires Further Evidence; this package is not a platform-wide WCAG or production-performance certification.
+
+### Findings, changes, and evidence
+
+- **Reports and export — Implemented within the inspected scope.**
+  - `src/pages/ReportsPage.tsx`: replaced broad row projections with explicit report column projections; removed an unused payments data query; changed count-only datasets to exact head-count queries; retained only the selected asset columns required by CSV export; constrained work-order retrieval to the selected reporting period.
+  - Corrected the print-window lifecycle by opening a window handle and clearing `opener` before writing, rather than combining `noopener` with a required return handle.
+  - CSV serialization now quotes fields, doubles embedded quotes, emits UTF-8 BOM and CRLF records, and neutralizes spreadsheet formulas in untrusted text cells while preserving numeric values.
+  - Added `src/lib/report-utils.ts` and `src/lib/report-utils.test.ts` for Aden business-date calculation, exclusive date boundaries, Yemen-midnight-to-UTC conversion, and CSV safety. The unit suite covers date rollover/leap day, invalid dates, timezone conversion, quoting, and formula injection.
+
+- **RTL and language — Verified Control.**
+  - `index.html` already declares Arabic document language and `dir="rtl"`. No directionality change was justified; existing application direction was preserved.
+  - No separate RTL rewrite was made. The CI source contract now asserts the document language/direction and the report business-date helper location.
+
+- **Accessibility — Partially Implemented.**
+  - Water-balance visual indicators now expose `progressbar` semantics with accessible labels and bounded values.
+  - CSV export controls have report-specific accessible names.
+  - The CI contract checks these semantics. A full WCAG 2.2 AA audit, axe scan, keyboard/screen-reader UAT, and accessibility review across every application route were not performed and remain unverified.
+
+- **Performance — Partially Implemented.**
+  - Report count queries use `head: true` with exact counts where row materialization is unnecessary.
+  - Removed the unused payment-row retrieval and narrowed the projections for invoices, faults, work orders, interruptions, and assets.
+  - Work orders are restricted to the selected reporting period.
+  - No production telemetry, representative large-tenant benchmark, query-plan capture, or pagination/maximum-export-size test was performed. Export datasets that still require row materialization need further scale verification.
+
+### Test and CI evidence
+
+- MIZAN CI run **47447032968**, run #1414, **SUCCESS** on commit `d710ce0ca9a0ed7bcb59527fa43b30c324d6558d`.
+  - 70 Bun tests passed across 10 files; 253 assertions.
+  - TypeScript, ESLint, and Vite build passed.
+  - Playwright MRX/offline/Copilot checks passed.
+  - Reports/RTL/accessibility/query-efficiency and UI source-of-truth static contracts passed.
+- Database Contract run **47447032956**, run #1455, **SUCCESS on attempt 2** on the same commit.
+  - Local Supabase startup, runtime integration, and SQL contract suite passed.
+  - WP-06 test 072 passed with 62 assertions.
+  - Attempt 1 encountered Docker container cleanup exit 125 after the affected SQL contract itself reported PASS; the failed job was rerun and the complete job passed on attempt 2.
+- The new tests are UI/report utility tests, not database SQL contracts; no new test was required in `.github/workflows/database-contract.yml`. The report utility test was registered in `.github/workflows/mizan-ci.yml`.
+- CI evidence is isolated GitHub Actions/local Supabase evidence. It is not Production behavioral evidence.
+
+### Protected boundaries
+
+No Production connection, query, DDL, or data change was attempted. No `service_role` was used to prove authorization. `main`, PR #128, deferred A3, and contract 067 remain untouched. §6 remains **OPEN**; Gate G remains **Blocked / Out of Scope**. WP-06 remains closed within its previously established repository/local-test scope. WP-07 is not reopened; RAG remains separately Unverified as recorded above. No merge or deployment was performed.
+
+## WP-09 — Operational readiness and acceptance evidence (proposed; owner approval required)
+
+The next package should consolidate G7/G8 evidence without assuming Production readiness:
+
+1. Read-only inventory of monitoring/alerting, operational runbooks, backup schedules, restore evidence, release controls, and rollback procedures.
+2. Evidence-based gap matrix for backup/restore, incident response, access recovery, integration health, and release observability.
+3. Define isolated restore/rollback rehearsal scope and acceptance criteria before any execution.
+4. Prepare customer UAT scenarios, traceability to requirements, defect disposition, sign-off evidence, and knowledge-transfer checklist.
+5. Keep deployment and Production changes separately gated by explicit authorization. Do not declare G7 or G8 passed until the required evidence and approvals exist.
+
+**WP-09 status: Not Started / proposed.** Confirm scope and acceptance authority before any operational or Production action.
