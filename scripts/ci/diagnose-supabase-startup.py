@@ -19,8 +19,11 @@ def redact(line):
     """Remove credential values while retaining the surrounding diagnostic text."""
     for pattern in REDACTED_PATTERNS:
         line = pattern.sub(
-            lambda match: (match.group(1) + "***REDACTED***")
-            if match.lastindex else "***REDACTED***",
+            lambda match: (
+                match.group(1) + "***REDACTED***" + match.group(2)
+                if match.lastindex == 2
+                else (match.group(1) + "***REDACTED***" if match.lastindex else "***REDACTED***")
+            ),
             line,
         )
     return line
