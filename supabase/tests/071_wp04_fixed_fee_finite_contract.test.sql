@@ -14,30 +14,34 @@ SELECT ok(
 );
 
 SELECT throws_ok(
-  $$INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
-    VALUES (gen_random_uuid(),'WP04 NaN tariff','residential','NaN'::numeric)$$,
+  $INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
+    VALUES (gen_random_uuid(),'WP04 NaN tariff','residential','NaN'::numeric)$,
   '23514',
+  'new row for relation "tariffs" violates check constraint "tariffs_fixed_fee_nonnegative"',
   'NaN fixed_fee is rejected'
 );
 
 SELECT throws_ok(
-  $$INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
-    VALUES (gen_random_uuid(),'WP04 positive infinity tariff','residential','Infinity'::numeric)$$,
+  $INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
+    VALUES (gen_random_uuid(),'WP04 positive infinity tariff','residential','Infinity'::numeric)$,
   '23514',
+  'new row for relation "tariffs" violates check constraint "tariffs_fixed_fee_nonnegative"',
   'positive Infinity fixed_fee is rejected'
 );
 
 SELECT throws_ok(
-  $$INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
-    VALUES (gen_random_uuid(),'WP04 negative infinity tariff','residential','-Infinity'::numeric)$$,
+  $INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
+    VALUES (gen_random_uuid(),'WP04 negative infinity tariff','residential','-Infinity'::numeric)$,
   '23514',
+  'new row for relation "tariffs" violates check constraint "tariffs_fixed_fee_nonnegative"',
   'negative Infinity fixed_fee is rejected'
 );
 
 SELECT throws_ok(
-  $$INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
-    VALUES (gen_random_uuid(),'WP04 negative tariff','residential',-0.01)$$,
+  $INSERT INTO public.tariffs (id,name_ar,customer_type,fixed_fee)
+    VALUES (gen_random_uuid(),'WP04 negative tariff','residential',-0.01)$,
   '23514',
+  'new row for relation "tariffs" violates check constraint "tariffs_fixed_fee_nonnegative"',
   'negative finite fixed_fee remains rejected'
 );
 
