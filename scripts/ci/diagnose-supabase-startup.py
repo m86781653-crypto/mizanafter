@@ -10,8 +10,8 @@ from pathlib import Path
 
 REDACTED_PATTERNS = [
     re.compile(r'(Bearer\s+)[A-Za-z0-9\-._~+/]+=*', re.I),
-    re.compile(r'(eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,})'),
-    re.compile(r'(postgres(?:ql)?://)[^@\s]+@', re.I),
+    re.compile(r'eyJ[A-Za-z0-9_\\-]{20,}\\.[A-Za-z0-9_\\-]{20,}\\.[A-Za-z0-9_\\-]{20,}'),
+    re.compile(r'(postgres(?:ql)?://)[^@\\s]+(@)', re.I),
     re.compile(r'(SUPABASE_[A-Z_]*KEY=)[^\s]+', re.I),
     re.compile(r'(password=)[^\s&]+', re.I),
 ]
