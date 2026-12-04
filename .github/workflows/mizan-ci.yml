@@ -162,8 +162,9 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
+          const reportUtils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
           const settings = fs.readFileSync('src/pages/SettingsPage.tsx', 'utf8');
-          if (!reports.includes("timeZone: 'Asia/Aden'")) throw new Error('ReportsPage must derive business dates in Asia/Aden');
+          if (!reportUtils.includes("timeZone: 'Asia/Aden'")) throw new Error('Report date helper must derive business dates in Asia/Aden');
           if (reports.includes("useState(() => new Date().toISOString().slice(0,10))")) throw new Error('ReportsPage uses unsafe UTC default date');
           if (reports.includes("new Date(new Date().getFullYear(), 0, 1).toISOString()")) throw new Error('ReportsPage uses unsafe local-date-to-UTC conversion');
           if (!reports.includes("periodEndExclusive")) throw new Error('ReportsPage must use exclusive end boundary');
