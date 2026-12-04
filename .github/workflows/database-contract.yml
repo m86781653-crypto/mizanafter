@@ -62,7 +62,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v2
         with:
-          version: 3.4.0
+          version: 3.5.0
 
       - name: Validate migration ordering
         shell: bash
@@ -102,8 +102,8 @@ jobs:
           # not only PostgreSQL. CLI status exports API_URL and public auth keys only
           # for services that are actually running. Never use a remote project.
           cli_version="$(supabase --version)"
-          if [[ "$cli_version" != *"3.4.0"* ]]; then
-            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.4.0)." >&2
+          if [[ "$cli_version" != *"3.5.0"* ]]; then
+            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.5.0)." >&2
             exit 1
           fi
           # Generate a fresh ES256 key for this isolated CI stack only.
@@ -255,7 +255,7 @@ jobs:
           eval "$status_env"
           : "${DB_URL:?Missing local DB_URL}"
           : "${API_URL:?Missing local API_URL exported by Supabase CLI}"
-          # Supabase CLI v3.4.0 derives these values from local config and running
+          # Supabase CLI v3.5.0 derives these values from local config and running
           # services: PUBLISHABLE_KEY is current; ANON_KEY is the legacy public key.
           # Do not accept SECRET_KEY or SERVICE_ROLE_KEY under any circumstances.
           LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
