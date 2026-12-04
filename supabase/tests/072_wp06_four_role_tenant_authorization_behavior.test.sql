@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(60);
+SELECT plan(62);
 
 -- Disposable synthetic tenants/projects/users. All fixture rows and role changes
 -- are contained in this transaction and removed by the final ROLLBACK.
@@ -57,8 +57,8 @@ RESET ROLE;
 SET LOCAL ROLE authenticated;
 
 -- project_manager: project.read on own project, no cross-project visibility;
--- project.manage/customer.manage permit the scoped operational writes; payments
--- insert is separately governed by collection.record.
+-- project.manage/customer.manage permit scoped operational writes. Payment duties
+-- are separated: project managers approve, while collection officers record.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000821',true);
 SELECT is((SELECT count(*)::integer FROM public.pumps WHERE id='00000000-0000-4000-8000-000000000831'),1,'project_manager reads own-project pumps');
 SELECT is((SELECT count(*)::integer FROM public.pumps WHERE id='00000000-0000-4000-8000-000000000832'),0,'project_manager cannot read cross-project pumps');
@@ -72,7 +72,8 @@ SELECT ok(private.mizan_can_access_project('00000000-0000-4000-8000-000000000811
 SELECT ok(NOT private.mizan_can_access_project('00000000-0000-4000-8000-000000000812'::uuid),'project_manager authorization helper rejects another tenant project');
 SELECT ok(private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'pumps','insert'),'project_manager can manage pumps in assigned project');
 SELECT ok(private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'customers','insert'),'project_manager can manage customers in assigned project');
-SELECT ok(private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'payments','insert'),'project_manager has collection.record for project payments');
+SELECT ok(NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'payments','insert'),'project_manager cannot record payments');
+SELECT ok(private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'payments','update'),'project_manager can review payments in assigned project');
 SELECT ok(private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'field_tasks','insert'),'project_manager can create field tasks in assigned project');
 
 -- meter_reader: read-only project visibility; no writes to the four tested tables.
@@ -107,6 +108,7 @@ SELECT ok(NOT private.mizan_can_access_project('00000000-0000-4000-8000-00000000
 SELECT ok(NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'pumps','insert'),'collection_officer cannot manage pumps');
 SELECT ok(NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'customers','insert'),'collection_officer cannot manage customers');
 SELECT ok(private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'payments','insert'),'collection_officer can record payments in assigned project');
+SELECT ok(NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'payments','update'),'collection_officer cannot approve payments');
 SELECT ok(NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000811'::uuid,'field_tasks','insert'),'collection_officer cannot create field tasks');
 
 -- operations_maintenance: project.read and maintenance permissions do not imply
