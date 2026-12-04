@@ -33,7 +33,7 @@ export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string | number |
   const escapeCell = (value: string | number | null | undefined): string => {
     const text = String(value ?? '');
     // Spreadsheet formula injection is relevant to untrusted text, not numeric values.
-    const safeText = typeof value === 'string' && /^[\u0000-\u0020]*[=+@-]/.test(text)
+    const safeText = typeof value === 'string' && /^[=+@-]/.test(text.trimStart())
       ? `'${text}`
       : text;
     return `"${safeText.replace(/"/g, '""')}"`;
