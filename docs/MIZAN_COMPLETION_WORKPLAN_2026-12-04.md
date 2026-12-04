@@ -94,4 +94,39 @@ Each batch should be small, isolated, independently testable, and recorded with 
 
 ## 7. Immediate next action
 
-Start **WP-01 / WP-02** with a read-only crosswalk of the existing production RPCs, `mizan_water_balance`, operational report RPC, accepted-reading definitions, and their current SQL/UI tests. Produce exact expected-versus-actual cases for same-day, missing-day, late/offline capture, and non-comparable periods. Do not modify the view, migration chain, A3, or production. Once the cases are grounded in the authoritative business rules, implement the smallest isolated application/test change and verify it in local disposable CI.
+Proceed to **WP-08 — Reports, RTL, accessibility and performance** using the existing source-to-report contracts and current UI paths. Preserve the unresolved RAG decision as a separate owner-decision item; do not introduce an embedding store or corpus without approved sources.
+
+
+## 8. Verified execution update — 2026-12-05
+
+**Latest verified execution HEAD:** `c604ae8f34a6863bb6f038571163134a60f5995d` on `docs/delivery-closure-pack`.
+
+### WP-06 — four-role tenant authorization
+
+**Status: CLOSED (repository and isolated local CI scope only).**
+
+- The first run on the prior head exposed assertion 17 expecting `project_manager` to record payments. The approved tenant governance matrix assigns payment recording to `collection_officer` and payment review/approval to `project_manager`; the original test expectation did not match that separation of duties.
+- Added `supabase/migrations/20261205120000_wp06_payment_role_permission_alignment.sql` to remove `collection.record` from `project_manager` and grant `collection.approve`, with explicit catalog preflight checks.
+- Updated `supabase/tests/072_wp06_four_role_tenant_authorization_behavior.test.sql` to verify project-manager review versus collector recording, including the negative authorization assertion. Plan: 62 assertions.
+- Evidence on HEAD `c604ae8f34a6863bb6f038571163134a60f5995d`: Database Contract run `47438851199` (#1443) SUCCESS; test 072 = 62/62 PASS. MIZAN CI run `47438851220` (#1402) SUCCESS.
+- The earlier test-only correction was also verified on `49755b12319cf24458f172432c8c735e037c92eb`: Database Contract `47437537139` (#1441) and MIZAN CI `47437537202` (#1400) both SUCCESS.
+- Scope limitation: these results prove isolated local migration/test behavior and CI only. They do not prove that any migration or permission change is applied in Production.
+
+### WP-07 — Copilot / RAG
+
+**Status: Partially Implemented; structured Copilot path enhanced; RAG remains Unverified / not evidenced.**
+
+- Repository evidence confirms an existing read-only structured-data Copilot path in `src/pages/CopilotPage.tsx` and `supabase/functions/mizan-copilot/index.ts`: project-scoped Supabase queries, governed operational report RPC, Gemini generation, and the `mizan_log_ai_interaction` audit RPC. Existing controls include project/tenant checks, fail-closed authoritative-query handling, bounded incident samples with exact counts, prompt-injection boundary instructions, and water-balance comparability handling.
+- Verified UI provenance gap: the Edge Function previously returned only a small subset of counts in `data_context`, and the page discarded that metadata. The answer UI therefore did not show the reporting period, source datasets, data collection timestamp, or whether the water-balance period was comparable.
+- Implemented on this branch: the Edge Function now returns period start/end, `Asia/Aden` timezone, collection timestamp, an allowlisted list of source identifiers, and water-balance comparability. The UI validates the metadata before rendering Arabic source labels, period, timestamp, and a non-comparability warning. Added `src/lib/copilot-source-attribution.ts` and five unit tests; included the new test in MIZAN CI and extended the Copilot source contract.
+- Verification on HEAD `c604ae8f34a6863bb6f038571163134a60f5995d`: MIZAN CI #1402 SUCCESS; Bun reported 64 tests across 9 files, including five source-attribution tests; typecheck, lint, build, browser MRX tests, and Copilot source/provenance static contract completed successfully. Database Contract #1443 also SUCCESS, including test 072.
+- RAG evidence: no distinct document ingestion/chunking, embedding generation, vector index, retrieval, or citation pipeline was identified in the inspected repository tree and Copilot implementation. Searches for `pgvector`, embeddings, and knowledge-base artifacts returned no matching repository results. This is classified **Unverified / not evidenced**, not proof that no external or untracked implementation exists.
+- No RAG pipeline or vector store was introduced. Before such work, the owner must confirm whether RAG is required and approve the corpus, source ownership, tenant isolation, retention/deletion rules, citation requirements, and evaluation criteria.
+
+### Protected boundaries reaffirmed
+
+No Production connection or access attempt was made. `main`, PR #128, deferred A3, and contract 067 remain untouched. §6 remains OPEN; Gate G remains Blocked / Out of Scope. No merge or deployment was performed.
+
+### Next package
+
+Proceed with **WP-08 — Reports, RTL, accessibility and performance**. Keep RAG corpus/requirement approval as a separate unresolved decision and do not treat WP-07 as fully closed until that decision is recorded.
