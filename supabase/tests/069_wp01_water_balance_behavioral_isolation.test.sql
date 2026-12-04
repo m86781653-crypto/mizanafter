@@ -13,19 +13,17 @@ values
  ('00000000-0000-4000-8000-000000000611','WP01 Project A','00000000-0000-4000-8000-000000000601','active'),
  ('00000000-0000-4000-8000-000000000612','WP01 Project B','00000000-0000-4000-8000-000000000602','active');
 
--- The auth trigger creates each profile. Authorization scope is then assigned through
--- the database-owned project_id/tenant_id columns; no client JWT claims grant access.
 insert into auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
 values
- ('00000000-0000-4000-8000-000000000621','authenticated','authenticated','wp01-project-a@test.invalid',now(),now(),now(),
-  '{"full_name":"WP01 Project A User","role":"project_manager","must_change_password":false}'::jsonb),
- ('00000000-0000-4000-8000-000000000622','authenticated','authenticated','wp01-project-b@test.invalid',now(),now(),now(),
-  '{"full_name":"WP01 Project B User","role":"project_manager","must_change_password":false}'::jsonb);
+ ('00000000-0000-4000-8000-000000000621','authenticated','authenticated','wp01-project-a@test.invalid',now(),now(),now(),'{}'::jsonb),
+ ('00000000-0000-4000-8000-000000000622','authenticated','authenticated','wp01-project-b@test.invalid',now(),now(),now(),'{}'::jsonb);
 
-update public.profiles set project_id='00000000-0000-4000-8000-000000000611',tenant_id='00000000-0000-4000-8000-000000000601'
-where id='00000000-0000-4000-8000-000000000621';
-update public.profiles set project_id='00000000-0000-4000-8000-000000000612',tenant_id='00000000-0000-4000-8000-000000000602'
-where id='00000000-0000-4000-8000-000000000622';
+-- Match the repository's established disposable-DB fixture pattern: seed profile
+-- scope explicitly, including the composite project/tenant relationship.
+insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
+values
+ ('00000000-0000-4000-8000-000000000621','wp01-project-a@test.invalid','WP01 Project A User','project_manager',false,'00000000-0000-4000-8000-000000000601','00000000-0000-4000-8000-000000000611'),
+ ('00000000-0000-4000-8000-000000000622','wp01-project-b@test.invalid','WP01 Project B User','project_manager',false,'00000000-0000-4000-8000-000000000602','00000000-0000-4000-8000-000000000612');
 
 insert into public.wells (id,project_id,code,name_ar,status)
 values
