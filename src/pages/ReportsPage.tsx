@@ -396,7 +396,7 @@ export function ReportsPage() {
                 <div className={`p-2.5 rounded-xl mb-3 ${colorMap[r.color]}`}><Icon size={20} /></div>
                 <h3 className="font-bold text-neutral-900 text-sm">{r.title}</h3>
                 <p className="text-xs text-neutral-500 mt-1">{r.desc}</p>
-                <button onClick={() => exportCSV(r.id)} className="text-primary-600 text-xs font-medium mt-3 flex items-center gap-1 hover:text-primary-700 transition-smooth">
+                <button aria-label={`تصدير ${r.title} بصيغة CSV`} onClick={() => exportCSV(r.id)} className="text-primary-600 text-xs font-medium mt-3 flex items-center gap-1 hover:text-primary-700 transition-smooth">
                   <Download size={14} /> تصدير CSV
                 </button>
               </div>
