@@ -525,6 +525,9 @@ jobs:
       - name: Run water production measurement contract
         run: supabase test db supabase/tests/029_water_production_measurement_contract.test.sql
 
+      - name: Run WP-01 water balance availability and observation chronology contract
+        run: supabase test db supabase/tests/068_wp01_water_balance_availability_contract.test.sql
+
       - name: Run production reading OCR metadata contract
         run: supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
 
