@@ -11,6 +11,27 @@ module=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 class DiagnosticTests(unittest.TestCase):
+    def test_targeted_redaction_preserves_diagnostic_text(self):
+        jwt="eyJ"+"a"*24+"."+"b"*24+"."+"c"*24
+        raw=(
+            "Bearer abc.DEF_123+/== "
+            + jwt
+            + " postgres://dbuser:dbpass@db.example:5432/app "
+            + "SUPABASE_ANON_KEY=secret-key password=hunter2 "
+            + "postgres_init failed at /docker-entrypoint-initdb.d/01-init.sql "
+            + "https://docs.example/config"
+        )
+        result=module.redact(raw)
+        self.assertIn("Bearer ***REDACTED***",result)
+        self.assertIn("***REDACTED***",result)
+        self.assertNotIn(jwt,result)
+        self.assertNotIn("dbuser:dbpass",result)
+        self.assertNotIn("secret-key",result)
+        self.assertNotIn("hunter2",result)
+        self.assertIn("postgres_init failed",result)
+        self.assertIn("/docker-entrypoint-initdb.d/01-init.sql",result)
+        self.assertIn("https://docs.example/config",result)
+
     def test_known_signatures_and_unclassified_line_evidence(self):
         raw="Pulling image from registry\nfailed to pull image\ncontext deadline exceeded\nfatal opaque failure"
         result=module.counts(raw)
