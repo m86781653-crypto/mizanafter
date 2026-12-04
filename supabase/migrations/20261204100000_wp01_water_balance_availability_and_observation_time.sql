@@ -165,4 +165,5 @@ create trigger trg_validate_production_cycle_observation_order
 before insert or update of started_at, start_reading_id, stopped_at, stop_reading_id
 on public.pump_operation_cycles for each row
 execute function private.mizan_validate_production_cycle_observation_order();
+revoke all on public.mizan_water_balance from public, anon;
 grant select on public.mizan_water_balance to authenticated;
