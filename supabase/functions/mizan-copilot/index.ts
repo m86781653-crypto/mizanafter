@@ -149,6 +149,7 @@ export default {
       data_quality: waterBalanceContext.data_quality,
       faults: faults.data || [], interruptions: interruptions.data || [], wells: wd,
     };
+    const dataCollectedAt = new Date().toISOString();
     const prompt = `أنت "مساعد ميزان" لمنصة استدامة خدمات المياه. أجب بالعربية من البيانات المرفقة فقط. لا تخترع رقماً أو اسماً أو سبباً غير موجود. إذا كانت البيانات غير كافية فقل ذلك. لا تنفذ أي تغيير. لا تصف فجوة الإنتاج والاستهلاك بأنها تسرب مؤكد. السؤال: ${question.trim()}\n\nبيانات المشروع المصرح بها:\n${JSON.stringify(context)}`;
 
     let aiResponse: Response;
@@ -181,6 +182,20 @@ export default {
       return json({ error: logged ? 'لم ينتج محرك الذكاء الاصطناعي إجابة' : 'تعذر تسجيل فشل التحليل' }, 502);
     }
     if (!(await recordAiLog(answer, true, null))) return json({ error: 'تعذر تسجيل نشاط المساعد الذكي' }, 502);
-    return json({ answer, model: 'gemini-3.8-flash', data_context: { anomalies: context.kpis.anomalies, open_faults: context.kpis.open_faults, open_interruptions: context.kpis.open_interruptions } });
+    return json({
+      answer,
+      model: 'gemini-3.8-flash',
+      data_context: {
+        anomalies: context.kpis.anomalies,
+        open_faults: context.kpis.open_faults,
+        open_interruptions: context.kpis.open_interruptions,
+        period_start: periodStart,
+        period_end: today,
+        timezone: 'Asia/Aden',
+        generated_at: dataCollectedAt,
+        sources: ['mizan_operational_report', 'customers', 'meters', 'faults', 'service_interruptions', 'meter_readings', 'wells'],
+        water_balance_comparable: waterBalanceContext.data_quality.water_balance_comparable,
+      },
+    });
   }),
 };

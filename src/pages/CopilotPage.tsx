@@ -1,12 +1,14 @@
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
+import { getCopilotSourceLabels, parseCopilotSourceAttribution, type CopilotSourceAttribution } from '@/lib/copilot-source-attribution';
 import { Bot, Send, Sparkles, User, Loader2, AlertTriangle } from 'lucide-react';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   data?: Record<string, unknown>[];
+  source?: CopilotSourceAttribution;
 }
 
 export function CopilotPage() {
@@ -43,7 +45,11 @@ export function CopilotPage() {
     });
 
     if (!aiError && aiResult?.answer) {
-      return { role: 'assistant', content: aiResult.answer };
+      return {
+        role: 'assistant',
+        content: aiResult.answer,
+        source: parseCopilotSourceAttribution(aiResult.data_context) ?? undefined,
+      };
     }
 
     console.error('MIZAN Copilot request failed:', aiError);
@@ -91,6 +97,14 @@ export function CopilotPage() {
               </div>
               <div className={`max-w-[75%] rounded-2xl px-4 py-3 ${msg.role === 'user' ? 'bg-primary-600 text-white' : 'bg-neutral-100 text-neutral-800'}`}>
                 <p className="text-sm whitespace-pre-line leading-relaxed">{msg.content}</p>
+                {msg.source && (
+                  <div className="mt-3 border-t border-neutral-200/70 pt-2 text-[11px] leading-relaxed text-neutral-500">
+                    <p>مصادر البيانات: {getCopilotSourceLabels(msg.source).join('، ')}</p>
+                    <p>الفترة: {msg.source.period_start} إلى {msg.source.period_end} ({msg.source.timezone})</p>
+                    <p>وقت جمع البيانات: {new Intl.DateTimeFormat('ar-YE', { dateStyle: 'short', timeStyle: 'short', timeZone: msg.source.timezone }).format(new Date(msg.source.generated_at))}</p>
+                    {!msg.source.water_balance_comparable && <p>تنبيه: بيانات الإنتاج والاستهلاك غير قابلة للمقارنة لهذه الفترة.</p>}
+                  </div>
+                )}
               </div>
             </div>
           ))}
