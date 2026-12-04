@@ -471,6 +471,9 @@ jobs:
       - name: Run update write-boundary contract
         run: supabase test db supabase/tests/014_update_write_boundary_contract.test.sql
 
+      - name: Run WP-05 field_tasks RLS behavior contract
+        run: supabase test db supabase/tests/070_wp05_field_tasks_rls_behavior.test.sql
+
       - name: Run privilege minimization contract
         run: supabase test db supabase/tests/015_privilege_minimization_contract.test.sql
 
@@ -479,6 +482,9 @@ jobs:
 
       - name: Run tariff engine contract
         run: supabase test db supabase/tests/017_tariff_engine_contract.test.sql
+
+      - name: Run WP-04 fixed_fee finite-value contract
+        run: supabase test db supabase/tests/071_wp04_fixed_fee_finite_contract.test.sql
 
       - name: Run governed tariff creation contract
         run: supabase test db supabase/tests/029_governed_tariff_creation_contract.test.sql
