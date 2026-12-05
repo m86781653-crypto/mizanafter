@@ -80,7 +80,7 @@ jobs:
           if (!page.includes('finally {') || !page.includes('setLoading(false);') || !page.includes("setMessages((prev) => [...prev, { role: 'user', content: query }])")) {
             throw new Error('Copilot UI must recover loading state and avoid stale message-state writes');
           }
-          if (!page.includes('projectScopeVersion') || !page.includes('activeProjectId.current') || !page.includes('}, [currentProject?.id]);')) {
+          if (!page.includes('projectScopeVersion') || !page.includes('activeProjectId.current') || !page.includes('useLayoutEffect') || !page.includes('}, [currentProject?.id]);')) {
             throw new Error('Copilot chat state must reset and invalidate pending responses on project switches');
           }
           if (!page.includes('requestScopeVersion !== projectScopeVersion.current') || !page.includes('requestScopeVersion === projectScopeVersion.current')) {
