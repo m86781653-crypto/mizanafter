@@ -2,7 +2,7 @@
 
 **Status:** Working register for delivery planning. Items below are not all confirmed product defects.  
 **Branch:** `docs/delivery-closure-pack`  
-**Last updated:** 2026-12-04
+**Last updated:** 2026-12-05
 
 ## 1. CI startup / AWS ECR issue
 
@@ -67,12 +67,15 @@
 - No merge, deployment, production mutation, or PR #128 action was performed in this round.
 
 
-## 7. CRITICAL-KI-01 — Production Supabase MCP database authentication unavailable
+## 7. CRITICAL-KI-01 — Production field_tasks RLS and fixed_fee remediation
 
-- **Classification:** Critical / Blocked / Requires Further Evidence.
-- **Affected production surface:** `public.field_tasks` RLS. The original core-schema migration created permissive policies for `anon, authenticated` with unconditional `USING (true)` / `WITH CHECK (true)`. The approved corrective migration removes policies targeting `anon` or `PUBLIC` and recreates four authenticated, project/permission-scoped policies: `sel_ftasks`, `ins_ftasks`, `upd_ftasks`, and `del_ftasks`. This is a serious exposure risk if the legacy policy set remains effective in Production. **The current Production policy catalog has not been read, so deployed state and actual exposure remain Unverified.**
-- **Ready corrective artifact:** `supabase/migrations/20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql` is present at branch `docs/delivery-closure-pack`, baseline commit `ac692fbe6bb3024743fa082d8c9f2ab09093c952`. Isolated CI evidence: Database Contract run `47417213622` completed successfully at that SHA, including test 070 (8 assertions) and test 071 (7 assertions). This is local CI evidence only, not proof of Production application or security.
-- **Observed blocker:** Production project `dofteozulbjwnzofcfmo` reports `ACTIVE_HEALTHY`, but Supabase MCP database paths fail authentication: `execute_sql` returned PostgreSQL `28P01: password authentication failed for user "postgres"`; the alternate database metadata/list path returned `28P01: password authentication failed for user "supabase_read_only_user"`. No database query route succeeded. This establishes an MCP database credential/session authorization failure, not database-service unavailability.
-- **Impact:** Production state of `field_tasks` RLS and `tariffs_fixed_fee_nonnegative` remains Unverified. The migration has not been applied to Production and Production behavioral tests have not run. Do not report closure.
-- **Safe recovery procedure:** (1) Reauthorize/refresh the Supabase MCP OAuth/database connection for the existing project; do not place database passwords in repository files. (2) Run read-only `pg_policies` and `pg_constraint` snapshots; preserve complete outputs and a reviewed rollback reference in `docs/evidence/rollback_reference_field_tasks_20261205.md`, then commit/push that evidence before DDL. (3) Verify migration history, actual table columns, and preflight data. (4) Apply only migration `20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql` in one explicit transaction; abort on any preflight or DDL error. (5) Re-read policies/constraint and execute least-privilege, project-scoped checks as `anon` and real `authenticated` identities, each inside explicit rollback-only transactions; never use `service_role` to prove authorization. (6) Record exact environment, timestamps, outputs, limitations, and evidence commit.
-- **Boundaries:** Do not touch `main`, PR #128, deferred A3 migration, or contract 067. Keep §6 **OPEN** and Gate G **Blocked / Out of Scope**. No Production DDL/DML was executed in the blocked attempt; no test rows were created.
+- **Classification:** Critical / OPEN / Requires Further Evidence. Production application remains pending a separate owner decision.
+- **Production baseline evidence:** `docs/evidence/rollback_reference_field_tasks_20261205.md` records the read-only catalog snapshot captured before this correction. It showed four authenticated permissive `mizan_tenant_*` policies on `public.field_tasks`, and the existing validated constraint `CHECK (COALESCE(fixed_fee, 0::numeric) >= 0::numeric)`. The snapshot is not a post-change Production state.
+- **Corrective artifact:** `supabase/migrations/20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql` on `docs/delivery-closure-pack` now removes all existing policies on `public.field_tasks` (and only that table) inside `BEGIN; ... COMMIT;` before creating exactly four canonical authenticated policies. This removes the observed `mizan_tenant_*` identities and any anon/PUBLIC or other parallel permissive policies from that table.
+- **Read policy:** `sel_ftasks` requires project access, excludes `central_governance`, and requires `project.read`. INSERT/UPDATE/DELETE continue to use the project-scoped `private.mizan_can_write_project` helper with action-specific arguments. The four-role permission catalog/helper implementation is unchanged.
+- **fixed_fee:** the preflight aborts on negative or non-finite values; the replacement CHECK preserves NULL and rejects negative finite values, NaN, Infinity, and -Infinity.
+- **Behavioral evidence added/retained:** test 070 has 20 rollback-only assertions using synthetic authenticated users, including the four operational roles, central governance, a synthetic role without `project.read`, project isolation, and actual project-manager writes. Existing test 071 has seven rollback-only assertions for the fixed-fee domain. No `service_role` is used to prove user permissions.
+- **CI status:** Pending final Database Contract and MIZAN CI runs on the final branch HEAD. Record exact run IDs, commit SHA, job outcomes and relevant test summaries after completion. A successful isolated CI run is not Production evidence.
+- **Impact / limits:** the migration has not been applied to Production. No Production data was read or changed during this correction. Whether the Production preflight would pass remains unverified because no Production tariff rows were queried.
+- **Next action:** complete isolated CI, review the final diff and test logs, then submit the corrected migration and evidence to the owner for a separate Production-application decision. No application is authorized by this entry.
+- **Protected boundaries:** do not touch `main`, PR #128, deferred A3, or contract 067. Keep §6 **OPEN** and Gate G **Blocked / Out of Scope**. No merge, deployment, or Production mutation is included.
