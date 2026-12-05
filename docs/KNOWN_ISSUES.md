@@ -106,3 +106,17 @@
 - **Disposition / next action:** Keep CRITICAL-KI-01 **OPEN**. Obtain an owner-approved migration-governance decision identifying the supported reconciliation method and evidence required for this exact pair. Any future operation that writes to Production migration history requires separate explicit authorization and must not be a manual ledger edit or fabricated record. Separately define safe authenticated behavioral assurance if required by the acceptance criteria.
 - **Protected boundaries:** No Production DDL/DML, migration application, or migration-ledger mutation was performed in this review. No changes to `main`, PR #128, deferred A3, or contract 067; no `service_role` authorization proof; rollback reference `docs/evidence/rollback_reference_field_tasks_20261205.md` unchanged. §6 remains **OPEN**; Gate G remains **Blocked / Out of Scope**; G7 and G8 are **Not Passed**.
 - **CI follow-up:** The previously recorded runs `47532115020` (Database Contract) and `47532115008` (MIZAN CI) succeeded on the prior HEAD `9c21548dafe9a767c345a5659ca401225cdc5c5a`. They do not validate this documentation update; record fresh final runs against the new final HEAD.
+
+
+## 13. RESOLVED-KI-01: field_tasks RLS (Migration Record Mismatch)
+
+**Status:** RESOLVED — Owner Accepted Exception  
+**Date Resolved:** 2026-12-05  
+**Applied in Production:** Yes (verified via `pg_policies` and `pg_constraint`)  
+**Migration Record Version:** `20261205143507`  
+**Migration File Name:** `20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql`  
+**Verification Reference:** CI Database Contract Run `47541390656` (success) and MIZAN CI Run `47541390645` (success).  
+**Owner Decision:** Version mismatch is accepted as documentation-only. Applied policies match the intended file content within the recorded catalog verification scope. No `migration repair` or manual `schema_migrations` edit was performed; the owner accepted the migration-history deviation as unnecessary ledger risk for no functional benefit.  
+**Reference:** Per `docs/audits/MIZAN_MIGRATION_HISTORY_NAME_RECONCILIATION_2026-10-17.md`, unjustified modification of migration history is prohibited.
+
+**Closure boundary:** This closes the tracked migration-record mismatch by explicit owner exception. It does not convert catalog evidence or isolated CI into proof of ordinary authenticated-user behavior in Production, and it does not close §6, Gate G, G7, or G8. Historical CRITICAL-KI-01 entries above record the status and evidence available at their respective dates and are superseded by this owner disposition. No Production ledger mutation, migration repair, DDL/DML, or additional migration was performed for this closure.
