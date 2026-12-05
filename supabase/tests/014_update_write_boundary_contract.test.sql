@@ -28,7 +28,7 @@ SELECT ok(
   AND replace(replace(coalesce(with_check,''),'::text',''),' ','') LIKE $$%mizan_can_write_project(project_id,'field_tasks','update')%$$,
   'field_tasks UPDATE is role/write bounded'
 )
-FROM pg_policies WHERE schemaname='public' AND tablename='field_tasks' AND policyname='mizan_tenant_update';
+FROM pg_policies WHERE schemaname='public' AND tablename='field_tasks' AND policyname='upd_ftasks';
 
 SELECT ok(
   replace(replace(coalesce(qual,''),'::text',''),' ','') LIKE $$%mizan_can_write_project(project_id,'invoices','update')%$$
