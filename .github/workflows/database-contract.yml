@@ -654,6 +654,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/072_wp06_four_role_tenant_authorization_behavior.test.sql
 
+      - name: Run WP-07 Copilot RLS and project isolation contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/073_wp07_copilot_rls_project_isolation.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash
