@@ -158,60 +158,60 @@ SELECT is(
 -- All fixture rows are rolled back; no service_role identity is used.
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
 VALUES
- ('00000000-0000-4000-8000-00000000d0730001','WP07 Parent','WP07 Parent','main_tenant','active',NULL),
- ('00000000-0000-4000-8000-00000000d0730002','WP07 Tenant A','WP07 Tenant A','sub_tenant','active','00000000-0000-4000-8000-00000000d0730001'),
- ('00000000-0000-4000-8000-00000000d0730003','WP07 Tenant B','WP07 Tenant B','sub_tenant','active','00000000-0000-4000-8000-00000000d0730001');
+ ('00000000-0000-4000-8000-d07300000001','WP07 Parent','WP07 Parent','main_tenant','active',NULL),
+ ('00000000-0000-4000-8000-d07300000002','WP07 Tenant A','WP07 Tenant A','sub_tenant','active','00000000-0000-4000-8000-d07300000001'),
+ ('00000000-0000-4000-8000-d07300000003','WP07 Tenant B','WP07 Tenant B','sub_tenant','active','00000000-0000-4000-8000-d07300000001');
 
 INSERT INTO public.projects (id,name_ar,tenant_id,status)
 VALUES
- ('00000000-0000-4000-8000-00000000d0730011','WP07 Project A','00000000-0000-4000-8000-00000000d0730002','active'),
- ('00000000-0000-4000-8000-00000000d0730012','WP07 Project B','00000000-0000-4000-8000-00000000d0730003','active');
+ ('00000000-0000-4000-8000-d07300000011','WP07 Project A','00000000-0000-4000-8000-d07300000002','active'),
+ ('00000000-0000-4000-8000-d07300000012','WP07 Project B','00000000-0000-4000-8000-d07300000003','active');
 
 INSERT INTO auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
 VALUES
- ('00000000-0000-4000-8000-00000000d0730021','authenticated','authenticated','wp07-a@test.invalid',now(),now(),now(),'{}'::jsonb),
- ('00000000-0000-4000-8000-00000000d0730022','authenticated','authenticated','wp07-b@test.invalid',now(),now(),now(),'{}'::jsonb);
+ ('00000000-0000-4000-8000-d07300000021','authenticated','authenticated','wp07-a@test.invalid',now(),now(),now(),'{}'::jsonb),
+ ('00000000-0000-4000-8000-d07300000022','authenticated','authenticated','wp07-b@test.invalid',now(),now(),now(),'{}'::jsonb);
 
 INSERT INTO public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
 VALUES
- ('00000000-0000-4000-8000-00000000d0730021','wp07-a@test.invalid','WP07 Project A User','project_manager',false,'00000000-0000-4000-8000-00000000d0730002','00000000-0000-4000-8000-00000000d0730011'),
- ('00000000-0000-4000-8000-00000000d0730022','wp07-b@test.invalid','WP07 Project B User','project_manager',false,'00000000-0000-4000-8000-00000000d0730003','00000000-0000-4000-8000-00000000d0730012');
+ ('00000000-0000-4000-8000-d07300000021','wp07-a@test.invalid','WP07 Project A User','project_manager',false,'00000000-0000-4000-8000-d07300000002','00000000-0000-4000-8000-d07300000011'),
+ ('00000000-0000-4000-8000-d07300000022','wp07-b@test.invalid','WP07 Project B User','project_manager',false,'00000000-0000-4000-8000-d07300000003','00000000-0000-4000-8000-d07300000012');
 
 INSERT INTO public.customers (id,project_id,customer_number,name_ar)
 VALUES
- ('00000000-0000-4000-8000-00000000d0730031','00000000-0000-4000-8000-00000000d0730011','WP07-CUST-A','WP07 Customer A'),
- ('00000000-0000-4000-8000-00000000d0730032','00000000-0000-4000-8000-00000000d0730012','WP07-CUST-B','WP07 Customer B');
+ ('00000000-0000-4000-8000-d07300000031','00000000-0000-4000-8000-d07300000011','WP07-CUST-A','WP07 Customer A'),
+ ('00000000-0000-4000-8000-d07300000032','00000000-0000-4000-8000-d07300000012','WP07-CUST-B','WP07 Customer B');
 
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000d0730021',true);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-d07300000021',true);
 
 SELECT ok(
-  private.mizan_can_access_project('00000000-0000-4000-8000-00000000d0730011'::uuid),
+  private.mizan_can_access_project('00000000-0000-4000-8000-d07300000011'::uuid),
   'Project A user is authorized for Project A'
 );
 SELECT ok(
-  NOT private.mizan_can_access_project('00000000-0000-4000-8000-00000000d0730012'::uuid),
+  NOT private.mizan_can_access_project('00000000-0000-4000-8000-d07300000012'::uuid),
   'Project A user is not authorized for Project B'
 );
 SELECT is(
-  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-00000000d0730031'),
+  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-d07300000031'),
   1,
   'Project A Copilot source query can see Project A customer context'
 );
 SELECT is(
-  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-00000000d0730032'),
+  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-d07300000032'),
   0,
   'Project A Copilot source query cannot see Project B customer context'
 );
 
-SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-00000000d0730022',true);
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-d07300000022',true);
 SELECT is(
-  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-00000000d0730032'),
+  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-d07300000032'),
   1,
   'Project B Copilot source query can see Project B customer context'
 );
 SELECT is(
-  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-00000000d0730031'),
+  (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-d07300000031'),
   0,
   'Project B Copilot source query cannot see Project A customer context'
 );
