@@ -338,3 +338,39 @@ Recommended next step is to request a narrowly scoped owner decision for **read-
 - **CI:** the first Database Contract attempt (`47525803505`) stopped at contract 014 because that test still selected the retired `mizan_tenant_update` identity for `field_tasks`; no WP-05 test ran in that attempt. Contract 014 was corrected to select `upd_ftasks` without changing its authorization assertions. MIZAN CI passed on the preceding source/doc HEAD (`84e3c2e84a3286ae361036f03038898024d405fb`, run `47525803544`). Both workflows must be re-run and recorded on the final HEAD after this compatibility-contract update. CI evidence is isolated local CI only.
 - **Decision boundary:** `CRITICAL-KI-01` remains **OPEN / Critical / Requires Further Evidence** until the owner separately approves Production application and the resulting deployed catalog/behavior is verified. No Production DDL/DML or behavioral test was performed.
 - **Protected boundaries:** no changes to `main`, PR #128, deferred A3 migration, or contract 067; no `service_role` use for user authorization; §6 remains **OPEN**; Gate G remains **Blocked / Out of Scope**.
+
+
+## 11. WP-05 — Production application and catalog verification (2026-12-05)
+
+**Status: Applied in Production; target catalog state verified read-only; migration-history version parity deviation remains open.**
+
+### Execution record
+
+- **Target:** Supabase project `dofteozulbjwnzofcfmo`.
+- **Authorized artifact:** `supabase/migrations/20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql` from `docs/delivery-closure-pack`, previously verified at HEAD `1726a302e0c44808cbcb0e8a4b5770a49a9ac627`.
+- **Preflight:** catalog checks confirmed the required tables and authorization helpers. Aggregate-only preflight returned zero rejected `fixed_fee` values; no tariff rows or tenant/user data were retrieved.
+- **Application:** Supabase MCP migration application returned `success: true`. Only the WP-05 migration was submitted. Its DDL is wrapped in one explicit `BEGIN` / `COMMIT` transaction. No manual SQL patch was used.
+- **Catalog verification:** Read-only query returned zero `mizan_tenant_*` policies and zero anon/PUBLIC policies on `public.field_tasks`; the four and only four policies are `sel_ftasks`, `ins_ftasks`, `upd_ftasks`, and `del_ftasks`, all with role `authenticated`. The `tariffs_fixed_fee_nonnegative` constraint exists with definition `CHECK (((fixed_fee IS NULL) OR ((fixed_fee >= (0)::numeric) AND ((fixed_fee)::text <> ALL (ARRAY['NaN'::text, 'Infinity'::text, '-Infinity'::text])))))` and `convalidated = true`.
+- **Migration history deviation:** Supabase MCP recorded the migration name `20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite` at version `20261205143507`, not literal version `20261204110000`. The migration body is applied and the catalog state is verified, but the exact requested history version is a deviation. Do not patch `schema_migrations` manually; record and resolve through the supported migration-history governance process.
+- **Data protection:** No PII, tenant rows, user rows, credentials, keys, or secrets were queried or displayed. No service_role authorization proof was used.
+
+### Work package status and remaining proof
+
+- WP-05 schema/catalog remediation: **Applied / Verified (catalog scope)**.
+- Runtime behavior under ordinary authenticated identities after Production change: **Requires Further Evidence**; no user data or production behavioral writes were used for verification.
+- CRITICAL-KI-01: **OPEN** pending explicit owner disposition of migration-history version parity and remaining behavioral assurance. The underlying policy/constraint catalog remediation itself is applied.
+- Rollback reference `docs/evidence/rollback_reference_field_tasks_20261205.md` was not modified.
+- No other migration, including WP-06 or deferred A3, was applied.
+
+### Gate and protected-boundary disposition
+
+- §6 remains **OPEN**.
+- Gate G remains **Blocked / Out of Scope**.
+- G7 and G8 remain **Not Passed**; no release readiness, customer acceptance, backup/restore acceptance, merge, or deployment is claimed.
+- `main`, PR #128, deferred A3, and contract 067 remain untouched.
+- No use of `service_role` to prove ordinary-user authorization.
+- Database Contract and MIZAN CI must be recorded against the final documentation HEAD; their outcomes do not substitute for Production runtime or release acceptance evidence.
+
+### Next action
+
+Resolve the migration-history version discrepancy through the approved Supabase migration governance procedure without direct edits to `schema_migrations`; then obtain final CI results on the final documentation commit. Keep CRITICAL-KI-01 open until the discrepancy and remaining acceptance evidence are formally dispositioned.
