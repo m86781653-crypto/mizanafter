@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(19);
+SELECT plan(18);
 
 -- Every table read by the Copilot Edge Function must enforce RLS and expose
 -- an authenticated SELECT policy. This is catalog-level coverage, not a
