@@ -374,3 +374,43 @@ Recommended next step is to request a narrowly scoped owner decision for **read-
 ### Next action
 
 Resolve the migration-history version discrepancy through the approved Supabase migration governance procedure without direct edits to `schema_migrations`; then obtain final CI results on the final documentation commit. Keep CRITICAL-KI-01 open until the discrepancy and remaining acceptance evidence are formally dispositioned.
+
+
+## 12. WP-05 — migration-history reconciliation review and documentation update (2026-12-05)
+
+**Status: Repository review and documentation update completed; Production ledger reconciliation remains BLOCKED / not authorized.**
+
+### 12.1 Repository evidence and method review
+
+- Reviewed the current workplan, known-issues register, reference authority index, reference governance closure register, reference parity audit, migration-history diagnostic audit, Supabase configuration, migration inventory, and both CI workflow definitions at the prior documentation HEAD `9c21548dafe9a767c345a5659ca401225cdc5c5a`.
+- The directly relevant prior artifact is `docs/audits/MIZAN_MIGRATION_HISTORY_NAME_RECONCILIATION_2026-10-17.md`. It expressly describes itself as diagnostic only, not applied-state equivalence or migration authorization. Its normalization method strips filename timestamps/prefixes/punctuation and compares names; it warns that normalized matches are many-to-many and do not prove SQL-body identity or semantic equivalence.
+- That audit leaves reconciliation **BLOCKED / unresolved** until each repository file and live record is compared with actual SQL definitions, deployment records, and schema state, with an explicit per-item status. It explicitly says not to use `supabase db push`, replay historical files, or edit migration history as a shortcut.
+- `.github/workflows/database-contract.yml` checks migration filename timestamp validity, duplicate timestamps, and lexical ordering; it isolates deferred A3 and boots/runs the migration chain in a local CI Supabase environment. This is a clean-chain CI check, not a Production migration-history repair/reconciliation mechanism. `.github/workflows/mizan-ci.yml` covers application and UI contracts, not migration-ledger repair.
+- No repository-approved, owner-ratified procedure was identified for reconciling the specific Production record below. The older audit's status taxonomy is useful for review but does not authorize writes or prescribe a safe ledger mutation.
+
+### 12.2 WP-05 Production record assessment
+
+- **Migration artifact:** `supabase/migrations/20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql`.
+- **Observed live record (previous read-only Supabase MCP evidence):** name `20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite`, version `20261205143507`.
+- **Expected filename timestamp:** `20261204110000`.
+- **Assessment:** name-to-artifact correspondence is observed, while literal version parity is **Deviation / Requires Further Evidence**. The catalog/application evidence establishes the WP-05 schema target was applied and verified within catalog scope; it does not establish a supported history rewrite or exact migration-version identity. Do not infer unapplied state from the mismatch.
+- **Post-application catalog evidence:** exactly `sel_ftasks`, `ins_ftasks`, `upd_ftasks`, and `del_ftasks` on `public.field_tasks`, all targeting `authenticated`; zero `mizan_tenant_*` policies; zero policies targeting `anon` or `PUBLIC`; validated `tariffs_fixed_fee_nonnegative` constraint with NULL allowed and negative/NaN/Infinity/-Infinity rejected; aggregate-only preflight rejected count zero.
+- **Limits:** catalog inspection does not prove ordinary authenticated runtime behavior in Production. Isolated CI does not prove Production behavior or resolve the live migration-history discrepancy.
+
+### 12.3 Required disposition
+
+1. Keep CRITICAL-KI-01 **OPEN / Critical / Requires Further Evidence**.
+2. Request an owner-governed decision identifying the supported Supabase migration-history reconciliation procedure and the evidence needed for this exact version/name pair. Do not execute `supabase db push`, replay the migration, or manually modify `supabase_migrations.schema_migrations`; no ledger correction is authorized in this work package.
+3. If approved as a separate task, evaluate any required ordinary-authenticated behavioral assurance using least-privilege identities and safe test conditions. Do not use `service_role` to prove user authorization.
+4. Preserve the existing rollback reference without modification.
+
+### 12.4 CI and protected boundaries
+
+- Previous final CI evidence on parent HEAD `9c21548dafe9a767c345a5659ca401225cdc5c5a`: Database Contract run `47532115020` SUCCESS; MIZAN CI run `47532115008` SUCCESS. Fresh runs are required for the new final documentation HEAD.
+- No Production DDL/DML, migration application, ledger mutation, or tenant/user data access was performed in this review.
+- `main`, PR #128, deferred A3 migration, contract 067, and `docs/evidence/rollback_reference_field_tasks_20261205.md` remain untouched.
+- §6 remains **OPEN**; Gate G remains **Blocked / Out of Scope**; G7 and G8 remain **Not Passed**. No merge, deployment, release-readiness, or customer-acceptance claim is made.
+
+### 12.5 Gate recommendation
+
+Do **not** advance to G7 or G8. The next action is governance-level resolution of CRITICAL-KI-01's migration-history discrepancy, followed by any required safe authenticated assurance. G7 still requires independent operational, backup/restore, monitoring, release and rollback evidence; G8 requires executed UAT, authorized customer acceptance, and knowledge-transfer evidence.
