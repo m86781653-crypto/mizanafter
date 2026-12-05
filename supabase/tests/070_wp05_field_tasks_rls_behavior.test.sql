@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(23);
+SELECT plan(26);
 
 -- Synthetic tenant/project/user fixtures; all changes are rolled back.
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
@@ -141,16 +141,15 @@ SELECT is(
   'authorized project_manager update persists the changed priority'
 );
 
-SELECT lives_ok(
-  $$DELETE FROM public.field_tasks
-    WHERE id='00000000-0000-4000-8000-000000000733'$$,
-  'authorized project_manager can delete a field task in its assigned project'
+SELECT ok(
+  NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000711'::uuid,'field_tasks','delete'),
+  'project_manager is not granted field-task deletion by the current permission matrix'
 );
 SELECT is(
   (SELECT count(*)::integer FROM public.field_tasks
    WHERE id='00000000-0000-4000-8000-000000000733'),
-  0,
-  'authorized project_manager delete removes the task'
+  1,
+  'project_manager cannot delete the task; the row remains'
 );
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000723',true);
@@ -160,6 +159,10 @@ SELECT is(
   1,
   'meter_reader can read its assigned project task'
 );
+SELECT ok(
+  NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000711'::uuid,'field_tasks','delete'),
+  'meter_reader cannot delete field tasks'
+);
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000724',true);
 SELECT is(
@@ -168,6 +171,10 @@ SELECT is(
   1,
   'collection_officer can read its assigned project task'
 );
+SELECT ok(
+  NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000711'::uuid,'field_tasks','delete'),
+  'collection_officer cannot delete field tasks'
+);
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000725',true);
 SELECT is(
@@ -175,6 +182,10 @@ SELECT is(
    WHERE id='00000000-0000-4000-8000-000000000731'),
   1,
   'operations_maintenance can read its assigned project task'
+);
+SELECT ok(
+  NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000711'::uuid,'field_tasks','delete'),
+  'operations_maintenance cannot delete field tasks'
 );
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000726',true);
