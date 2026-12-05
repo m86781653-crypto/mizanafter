@@ -8,6 +8,8 @@ type BalanceRow = {
   production_m3: number;
   recorded_consumption_m3: number;
   unaccounted_gap_m3: number;
+  has_production: boolean;
+  has_consumption: boolean;
 };
 
 export function LossAnalysisPage() {
@@ -22,7 +24,7 @@ export function LossAnalysisPage() {
       setLoading(true);
       const { data, error } = await supabase
         .from('mizan_water_balance')
-        .select('period_date,production_m3,recorded_consumption_m3,unaccounted_gap_m3')
+        .select('period_date,production_m3,recorded_consumption_m3,unaccounted_gap_m3,has_production,has_consumption')
         .eq('project_id', currentProject.id)
         .order('period_date', { ascending: false })
         .limit(366);
@@ -42,17 +44,21 @@ export function LossAnalysisPage() {
     }), { production: 0, consumption: 0, gap: 0 }),
     [rows],
   );
-  const comparable = summary.production > 0 && summary.consumption > 0;
+  const productionComplete = rows.length > 0 && rows.every((row) => row.has_production);
+  const consumptionComplete = rows.length > 0 && rows.every((row) => row.has_consumption);
+  const comparable = productionComplete && consumptionComplete;
   const gapPct = summary.production ? Math.abs(summary.gap) / summary.production * 100 : 0;
 
   const monthlyRows = useMemo(() => {
     const grouped = new Map<string, BalanceRow>();
     for (const row of rows) {
       const month = String(row.period_date).slice(0, 7);
-      const current = grouped.get(month) || { period_date: month, production_m3: 0, recorded_consumption_m3: 0, unaccounted_gap_m3: 0 };
+      const current = grouped.get(month) || { period_date: month, production_m3: 0, recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: true, has_consumption: true };
       current.production_m3 += Number(row.production_m3 || 0);
       current.recorded_consumption_m3 += Number(row.recorded_consumption_m3 || 0);
       current.unaccounted_gap_m3 += Number(row.unaccounted_gap_m3 || 0);
+      current.has_production = current.has_production && row.has_production;
+      current.has_consumption = current.has_consumption && row.has_consumption;
       grouped.set(month, current);
     }
     return Array.from(grouped.values()).sort((a, b) => b.period_date.localeCompare(a.period_date)).slice(0, 12);
@@ -67,13 +73,13 @@ export function LossAnalysisPage() {
     </div>
     {loading ? <div className="rounded-xl border bg-white p-8 text-center text-neutral-500">جاري تحميل القياسات...</div> :
       <><div className="grid md:grid-cols-3 gap-4">
-        <Metric title="الإنتاج المقاس" value={summary.production.toLocaleString('ar-YE')} unit="م³"/>
-        <Metric title="الاستهلاك المسجل" value={summary.consumption.toLocaleString('ar-YE')} unit="م³"/>
-        <Metric title="فجوة الميزان المائي" value={summary.gap.toLocaleString('ar-YE')} unit={comparable ? gapPct.toFixed(1)+'%' : 'غير قابلة للمقارنة'} alert={comparable && gapPct>15}/>
+        <Metric title="الإنتاج المقاس" value={productionComplete ? summary.production.toLocaleString('ar-YE') : 'غير مكتمل'} unit={productionComplete ? 'م³' : 'تغطية ناقصة'}/>
+        <Metric title="الاستهلاك المسجل" value={consumptionComplete ? summary.consumption.toLocaleString('ar-YE') : 'غير مكتمل'} unit={consumptionComplete ? 'م³' : 'تغطية ناقصة'}/>
+        <Metric title="فجوة الميزان المائي" value={comparable ? summary.gap.toLocaleString('ar-YE') : '—'} unit={comparable ? gapPct.toFixed(1)+'%' : 'غير قابلة للمقارنة'} alert={comparable && gapPct>15}/>
       </div>
       <div className="rounded-xl border bg-white overflow-hidden">
         <div className="p-4 border-b font-semibold">السجل الشهري المبني على القياسات الفعلية</div>
-        {monthlyRows.length===0?<div className="p-8 text-center text-neutral-500">لا توجد قياسات إنتاج واستهلاك قابلة للعرض بعد.</div>:<table className="w-full text-sm"><thead className="bg-neutral-50"><tr><th className="p-3 text-right">الفترة</th><th className="p-3 text-right">الإنتاج</th><th className="p-3 text-right">الاستهلاك</th><th className="p-3 text-right">فجوة الميزان</th></tr></thead><tbody>{monthlyRows.map((r)=><tr key={r.period_date} className="border-t"><td className="p-3">{r.period_date}</td><td className="p-3">{Number(r.production_m3||0).toLocaleString('ar-YE')}</td><td className="p-3">{Number(r.recorded_consumption_m3||0).toLocaleString('ar-YE')}</td><td className="p-3">{Number(r.unaccounted_gap_m3||0).toLocaleString('ar-YE')} م³</td></tr>)}</tbody></table>}
+        {monthlyRows.length===0?<div className="p-8 text-center text-neutral-500">لا توجد قياسات إنتاج واستهلاك قابلة للعرض بعد.</div>:<table className="w-full text-sm"><thead className="bg-neutral-50"><tr><th className="p-3 text-right">الفترة</th><th className="p-3 text-right">الإنتاج</th><th className="p-3 text-right">الاستهلاك</th><th className="p-3 text-right">فجوة الميزان</th><th className="p-3 text-right">التغطية</th></tr></thead><tbody>{monthlyRows.map((r)=><tr key={r.period_date} className="border-t"><td className="p-3">{r.period_date}</td><td className="p-3">{r.has_production ? Number(r.production_m3||0).toLocaleString('ar-YE') : '—'}</td><td className="p-3">{r.has_consumption ? Number(r.recorded_consumption_m3||0).toLocaleString('ar-YE') : '—'}</td><td className="p-3">{r.has_production && r.has_consumption ? Number(r.unaccounted_gap_m3||0).toLocaleString('ar-YE')+' م³' : '—'}</td><td className="p-3">{r.has_production && r.has_consumption ? 'متطابقة' : 'غير مكتملة'}</td></tr>)}</tbody></table>}
       </div>
       {comparable && gapPct>15 && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex gap-3"><AlertTriangle className="w-5 h-5"/><span>الفجوة التشغيلية تتجاوز 15% من الإنتاج المقاس ضمن البيانات المتاحة؛ يلزم التحقق من القياسات وسلسلة التشغيل قبل تفسيرها.</span></div>}
       </>

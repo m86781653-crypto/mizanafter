@@ -2,7 +2,7 @@ import React, { useRef, useState, useCallback, useEffect } from "react";
 import { Camera, RefreshCw, Check, AlertCircle, Loader2, Maximize2 } from "lucide-react";
 
 interface MeterCameraProps {
-  onCapture: (imageFile: File, previewUrl: string, metrics?: { captureMs: number | null }) => void;
+  onCapture: (imageFile: File, previewUrl: string, metrics?: { captureMs: number | null; capturedAt: string | null }) => void;
   onClear?: () => void;
   initialPreview?: string;
   disabled?: boolean;
@@ -305,7 +305,7 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
       cleanupPreview();
       applyPreview(newPreview);
       stopCamera();
-      onCapture(file, newPreview, { captureMs });
+      onCapture(file, newPreview, { captureMs, capturedAt: new Date().toISOString() });
     } catch (err) {
       console.error("Error capturing meter photo:", err);
       setError("حدث خطأ أثناء التقاط الصورة الأصلية. أعد المحاولة.");
@@ -330,7 +330,7 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
     cleanupPreview();
     applyPreview(newPreview);
     stopCamera();
-    onCapture(originalFile, newPreview, { captureMs: null });
+    onCapture(originalFile, newPreview, { captureMs: null, capturedAt: null });
   }, [applyPreview, cleanupPreview, disabled, onCapture, previewUrl, stopCamera]);
 
   const handleReset = useCallback(() => {

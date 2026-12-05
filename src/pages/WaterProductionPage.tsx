@@ -31,7 +31,7 @@ type ProductionCycle = {
   status: string;
 };
 
-type Photo = { file: File; previewUrl: string };
+type Photo = { file: File; previewUrl: string; capturedAt: string | null };
 type ProductionQueryStatus = 'pending' | 'success' | 'error' | 'unavailable';
 type ProductionReadiness = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 type ProductionQueryStatuses = { meters: ProductionQueryStatus; pumps: ProductionQueryStatus; wells: ProductionQueryStatus; cycles: ProductionQueryStatus };
@@ -231,13 +231,13 @@ export function WaterProductionPage() {
     setError(null);
   };
 
-  const capture = async (file: File, previewUrl: string) => {
+  const capture = async (file: File, previewUrl: string, metrics?: { captureMs: number | null; capturedAt: string | null }) => {
     const projectId = currentProject?.id;
     const meterSnapshot = selectedMeter ? { ...selectedMeter } : null;
     const phaseSnapshot = phase;
     const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
     const isCurrent = beginWrite('captureProductionPhoto', projectId);
-    setPhoto({ file, previewUrl });
+    setPhoto({ file, previewUrl, capturedAt: metrics?.capturedAt ?? null });
     setReading('');
     setDetectedSerial(null);
     setOcrConfidence(null);
@@ -315,7 +315,7 @@ export function WaterProductionPage() {
       const captureResponse = await supabase.rpc('mizan_capture_water_production_reading', {
         p_production_meter_id: meterSnapshot.id,
         p_reading_value: value,
-        p_captured_at: new Date().toISOString(),
+        p_captured_at: photoSnapshot.capturedAt ?? new Date().toISOString(),
         p_capture_phase: phaseSnapshot,
         p_image_url: imagePath,
         p_gps_lat: gps.lat,
@@ -364,7 +364,7 @@ export function WaterProductionPage() {
         const { error: startError } = await supabase.rpc('mizan_start_pump_operation_cycle', {
           p_production_meter_id: meterSnapshot.id,
           p_reading_id: readingId,
-          p_started_at: new Date().toISOString(),
+          p_started_at: photoSnapshot.capturedAt ?? new Date().toISOString(),
           p_notes: null,
         });
         if (startError) {
@@ -399,7 +399,7 @@ export function WaterProductionPage() {
         const { error: stopError } = await supabase.rpc('mizan_stop_pump_operation_cycle', {
           p_cycle_id: cycleSnapshot.id,
           p_reading_id: readingId,
-          p_stopped_at: new Date().toISOString(),
+          p_stopped_at: photoSnapshot.capturedAt ?? new Date().toISOString(),
           p_notes: null,
         });
         if (stopError) {

@@ -2,7 +2,7 @@ name: MIZAN CI
 
 on:
   push:
-    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126"]
+    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126", "docs/delivery-closure-pack"]
   pull_request:
     branches: ["main"]
 
@@ -22,7 +22,7 @@ jobs:
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts
+        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
@@ -80,6 +80,18 @@ jobs:
           if (!page.includes('finally {') || !page.includes('setLoading(false);') || !page.includes("setMessages((prev) => [...prev, { role: 'user', content: query }])")) {
             throw new Error('Copilot UI must recover loading state and avoid stale message-state writes');
           }
+          if (!page.includes('projectScopeVersion') || !page.includes('activeProjectId.current') || !page.includes('useLayoutEffect') || !page.includes('}, [currentProject?.id]);')) {
+            throw new Error('Copilot chat state must reset and invalidate pending responses on project switches');
+          }
+          if (!page.includes('requestScopeVersion !== projectScopeVersion.current') || !page.includes('requestScopeVersion === projectScopeVersion.current')) {
+            throw new Error('Copilot must discard stale responses and avoid clearing the new project loading state');
+          }
+          if (!edge.includes("withSupabase({ auth: 'user'") || !edge.includes('ctx.supabase.from(') || !edge.includes('ctx.supabase.rpc(')) {
+            throw new Error('Copilot data and audit calls must execute through the authenticated user-scoped Supabase client');
+          }
+          if (/(service_role|SERVICE_ROLE|SUPABASE_SERVICE_ROLE_KEY|createClient\s*\()/i.test(edge)) {
+            throw new Error('Copilot Edge Function must not instantiate or depend on a service-role client');
+          }
           if (edge.includes('daily_output_m3')) {
             throw new Error('mizan-copilot must not expose wells.daily_output_m3 to the model context');
           }
@@ -133,15 +145,45 @@ jobs:
           if (edge.includes('temperature: 0.1')) {
             throw new Error('Gemini 3.8 Flash must not receive deprecated sampling parameters');
           }
-          console.log('Copilot single-authority, completeness, and prompt-boundary contract: PASS');
+          if (!edge.includes('period_start: periodStart') || !edge.includes('generated_at: dataCollectedAt') || !edge.includes('water_balance_comparable: waterBalanceContext.data_quality.water_balance_comparable')) {
+            throw new Error('Copilot responses must expose period, freshness, and water-balance comparability provenance');
+          }
+          if (!page.includes('parseCopilotSourceAttribution') || !page.includes('مصادر البيانات:') || !page.includes('وقت جمع البيانات:')) {
+            throw new Error('Copilot UI must render validated source and freshness attribution');
+          }
+          console.log('Copilot single-authority, completeness, prompt-boundary, and provenance contract: PASS');
+          NODE
+      - name: Verify reports, RTL, accessibility and performance contracts
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
+          const utils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
+          const reportTests = fs.readFileSync('src/lib/report-utils.test.ts', 'utf8');
+          const html = fs.readFileSync('index.html', 'utf8');
+          if (!html.includes('<html lang="ar" dir="rtl">')) throw new Error('Document language and RTL direction must be explicit');
+          if (reports.includes("from('payments').select('*')")) throw new Error('Reports must not load unused payment rows');
+          if (reports.includes(".select('*')")) throw new Error('Report queries must use explicit projections');
+          if (!reports.includes("window.open('', '_blank')") || !reports.includes('printWindow.opener = null')) throw new Error('Print export must retain its window handle and clear opener before writing');
+          if (!reports.includes('role="progressbar"') || !reports.includes('aria-valuenow')) throw new Error('Water-balance indicators must expose progressbar semantics');
+          if (!reports.includes('aria-label={')) throw new Error('Report export controls must expose accessible names');
+          if (!utils.includes('Asia/Aden') || !utils.includes('serializeCsv') || !utils.includes('safeText.replace')) throw new Error('Report date and safe CSV serialization helpers are missing');
+          if (!utils.includes('isValidDateRange') || !utils.includes('assertReportRowsComplete') || !reports.includes('requestGeneration !== fetchGeneration.current')) throw new Error('Reports must validate date ranges, reject truncated datasets, and ignore stale fetches');
+          if (!reports.includes('aria-invalid={!validPeriod}') || !reports.includes('report-period-error')) throw new Error('Invalid report periods must be exposed accessibly');
+          if (!reportTests.includes('isValidDateRange') || !reportTests.includes('assertReportRowsComplete')) throw new Error('Report date and truncation regression tests are missing');
+          for (const table of ['invoices', 'faults', 'maintenance_work_orders', 'assets', 'service_interruptions']) {
+            if (!reports.includes("from('" + table + "').select(")) throw new Error('Missing report query: ' + table);
+          }
+          console.log('Reports, RTL, accessibility and query-efficiency contracts: PASS');
           NODE
       - name: Verify UI source-of-truth contracts
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
+          const reportUtils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
           const settings = fs.readFileSync('src/pages/SettingsPage.tsx', 'utf8');
-          if (!reports.includes("timeZone: 'Asia/Aden'")) throw new Error('ReportsPage must derive business dates in Asia/Aden');
+          if (!reportUtils.includes("timeZone: 'Asia/Aden'")) throw new Error('Report date helper must derive business dates in Asia/Aden');
           if (reports.includes("useState(() => new Date().toISOString().slice(0,10))")) throw new Error('ReportsPage uses unsafe UTC default date');
           if (reports.includes("new Date(new Date().getFullYear(), 0, 1).toISOString()")) throw new Error('ReportsPage uses unsafe local-date-to-UTC conversion');
           if (!reports.includes("periodEndExclusive")) throw new Error('ReportsPage must use exclusive end boundary');

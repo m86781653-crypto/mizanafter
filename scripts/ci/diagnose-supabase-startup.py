@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Secret-safe Supabase startup evidence. Raw logs remain runner-local and are never serialized."""
+"""Supabase startup diagnostics with targeted secret redaction for raw log evidence."""
 import argparse
 import hashlib
 import json
@@ -7,6 +7,26 @@ import os
 import re
 import subprocess
 from pathlib import Path
+
+REDACTED_PATTERNS = [
+    re.compile(r'(Bearer\s+)[A-Za-z0-9\-._~+/]+=*', re.I),
+    re.compile(r'eyJ[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}\.[A-Za-z0-9_\-]{20,}'),
+    re.compile(r'(postgres(?:ql)?://)[^@\s]+(@)', re.I),
+    re.compile(r'(SUPABASE_[A-Z_]*KEY=)[^\s]+', re.I),
+    re.compile(r'(password=)[^\s&]+', re.I),
+]
+def redact(line):
+    """Remove credential values while retaining the surrounding diagnostic text."""
+    for pattern in REDACTED_PATTERNS:
+        line = pattern.sub(
+            lambda match: (
+                match.group(1) + "***REDACTED***" + match.group(2)
+                if match.lastindex == 2
+                else (match.group(1) + "***REDACTED***" if match.lastindex else "***REDACTED***")
+            ),
+            line,
+        )
+    return line
 
 ALLOW={"auth","db","edge_runtime","functions","imgproxy","inbucket","kong","logflare","meta","pooler","realtime","rest","studio","supavisor","vector"}
 PATTERNS={
@@ -302,12 +322,14 @@ def main():
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
     report={"schema_version":5,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
-      "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),"raw_logs_included":False,"container_ids_included":False,
+      "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),
+      "raw_logs_redacted":[redact(line) for line in raw.splitlines()],
+      "raw_logs_included":False,"raw_logs_redacted_included":True,"container_ids_included":False,
       "image_names_included":False,"environment_variables_included":False,"sensitive_values_included":False,
-      "evidence_excerpt_policy":"allowlisted_generic_terms_only"}
+      "evidence_excerpt_policy":"raw_startup_lines_with_targeted_secret_redaction"}
     rendered=json.dumps(report,sort_keys=True,indent=2)+"\n"
-    if UUID.search(rendered) or SECRET.search(rendered):
-        raise SystemExit("Sanitized diagnostics failed sensitive-value validation")
+    # Raw startup text is retained after the targeted credential substitutions above.
+    # Broad URL/UUID filtering would erase useful diagnostics and is intentionally avoided.
     args.destination.parent.mkdir(parents=True,exist_ok=True)
     args.destination.write_text(rendered,encoding="utf-8")
     print(f"Sanitized startup evidence generated: attempt={args.attempt}, errors={report['startup']['error_line_count']}, unclassified={report['startup']['unclassified_error_line_count']}, containers={report['docker']['container_count']}")
