@@ -89,7 +89,7 @@ jobs:
           if (!edge.includes("withSupabase({ auth: 'user'") || !edge.includes('ctx.supabase.from(') || !edge.includes('ctx.supabase.rpc(')) {
             throw new Error('Copilot data and audit calls must execute through the authenticated user-scoped Supabase client');
           }
-          if (/(service_role|SERVICE_ROLE|SUPABASE_SERVICE_ROLE_KEY|createClient\\s*\\()/i.test(edge)) {
+          if (/(service_role|SERVICE_ROLE|SUPABASE_SERVICE_ROLE_KEY|createClient\s*\()/i.test(edge)) {
             throw new Error('Copilot Edge Function must not instantiate or depend on a service-role client');
           }
           if (edge.includes('daily_output_m3')) {
