@@ -183,3 +183,142 @@ The next package should consolidate G7/G8 evidence without assuming Production r
 5. Keep deployment and Production changes separately gated by explicit authorization. Do not declare G7 or G8 passed until the required evidence and approvals exist.
 
 **WP-09 status: Not Started / proposed.** Confirm scope and acceptance authority before any operational or Production action.
+
+## WP-09 — Operational readiness and delivery acceptance (Read-Only / Documentation) — 2026-12-05
+
+**Scope executed:** repository/documentation inspection and workplan update only. No Production connection, database query, migration, configuration change, restore/rollback execution, merge, or deployment was performed. This section records repository evidence and defines proposed future acceptance work; it does not certify operational readiness or close G7/G8.
+
+### 9.1 Inspection basis and evidence boundary
+
+- Branch and starting HEAD: `docs/delivery-closure-pack` at `1e7912f4f5de9e97c735b5d19d23559a9dbe062e`.
+- Recursive Git tree: 432 entries; response was not truncated. The inspected tree includes four workflow files, UAT checklist, known-issues register, production read-only smoke report, durable interruption-evidence plan, production delivery contract, and application/Edge Function source.
+- Search of repository paths for monitoring, alerting, observability, runbooks, incidents, backup, restore, rollback, release, health, and deployment found no dedicated monitoring/alerting configuration, operational runbook, backup schedule/retention specification, restore automation, or rollback runbook. This is **Requires Further Evidence / repository-scope observation**, not proof that no external provider configuration or operator-held procedure exists.
+- Workflow files are CI automation. Their existence and green results prove only the specific workflow execution on the exact commit/environment; they are not production uptime monitoring, alerting, deployment approval, backup evidence, or application health telemetry.
+- `docs/UAT_CHECKLIST.md` explicitly remains a draft with all acceptance items Not Run and customer decision Pending.
+- `docs/evidence/PROD_READONLY_SMOKE_REPORT.md` records that the production URL/browser session was not established; application open, sign-in, Pumps, Wells, and Camera remain Unverified.
+- `docs/MAINT-E02-DURABLE-EVIDENCE-PLAN.md` records that staged evidence cleanup has no schedule/trigger, `expires_at` remains NULL, Storage versioning is Unverified, and database/Storage/concurrency/field tests remain outstanding. No cleanup activation is implied by WP-09.
+- `docs/MIZAN-PRODUCTION-DELIVERY-CONTRACT.md` defines release verification expectations, including migration reconciliation, operational roles, production measurement flow, reporting boundaries, password recovery, security/performance review, authenticated E2E, and independent release blockers.
+- Authority follows `docs/mizanbaseline/MIZAN_REFERENCE_AUTHORITY_INDEX_v1.0.md`; code and tests are implementation evidence, not a substitute for owner-approved product requirements or deployed-state evidence.
+
+### 9.2 Read-only operational inventory
+
+| Area | Repository evidence inspected | Finding / classification | Evidence still required |
+|---|---|---|---|
+| Monitoring and alerting | Recursive repository tree; four `.github/workflows/*.yml`; Edge Function sources | **Requires Further Evidence.** CI workflows exist; no dedicated application/infra monitoring, alert rules, on-call routing, or alert runbook was found in the inspected tree. | Owner/provider inventory, monitored service/SLI definitions, alert thresholds, routing/ownership, alert delivery test, retention and escalation records. |
+| Operational runbooks / incident response | `docs/KNOWN_ISSUES.md`, `docs/MAINT-E02-DURABLE-EVIDENCE-PLAN.md`, delivery contract | **Partially Documented / Requires Further Evidence.** Known issues and feature-specific plans exist; no complete incident classification, response, escalation, communications, recovery, and post-incident runbook was identified. | Approved operator runbooks, responsibility/coverage matrix, incident log template, severity and escalation policy, tabletop evidence. |
+| Backup and retention | Repository tree, UAT section 6, known issues | **Unverified.** UAT specifies what a restore drill must prove; no repository evidence establishes backup schedule, successful backup jobs, retention, immutable/offsite copies, or restore capability. | Provider backup configuration/export, backup job history, artifact IDs/checksums, retention policy, access controls, restore logs and measured RPO/RTO. |
+| Restore and rollback | UAT section 6; delivery contract release checks; migration/workflow structure | **Unverified / Not Executed.** No restore/rollback execution evidence was found in this inspection. A documented test checklist is not a successful restore. | Approved isolated restore rehearsal and non-production rollback rehearsal with before/after reconciliation and measured recovery objectives. |
+| Access and recovery | Auth pages/context in repository; UAT role/session checks; `docs/KNOWN_ISSUES.md` CRITICAL-KI-01 | **Partially Implemented / Blocked.** Application authentication paths exist; end-to-end account recovery, operator break-glass, credential rotation, and MCP recovery are not evidenced as operationally tested. CRITICAL-KI-01 remains Critical / Blocked / Requires Further Evidence. | Approved access inventory, least-privilege review, tested account recovery and credential rotation, owner-controlled MCP reauthorization, and read-only post-recovery evidence. |
+| Integration health | Supabase Auth/DB/Storage usage, Edge Functions, Gemini-backed Copilot, GitHub Actions | **Partially Implemented / Requires Further Evidence.** Integration code and CI checks exist; no live health dashboard, alert delivery, provider dependency SLO, synthetic transaction, or operational integration incident history was identified. | Non-production authenticated synthetic checks, provider status/health evidence, error/latency telemetry, retry/dead-letter review, dependency ownership and outage procedure. |
+| Release and deployment monitoring | `.github/workflows/database-contract.yml`, `.github/workflows/mizan-ci.yml`, production delivery contract, reference authority index historical deployment note | **Partially Implemented / Requires Further Evidence.** Branch push/PR CI automation exists. No current verified production release/deployment identity, post-deploy smoke record, rollback trigger, or deployment alert evidence is present in this package. Historical Vercel status observations in the authority index are dated and access-limited; they are not current deployment proof. | Exact release SHA/environment mapping, approval record, deployment result, post-deploy synthetic smoke, error/latency comparison, rollback decision log and monitoring window. |
+| Evidence lifecycle / cleanup | `supabase/functions/mizan-interruption-evidence-cleanup/index.ts`, MAINT-E02 plan | **Implemented in repository / operational activation Blocked.** A user-authenticated cleanup flow and fail-closed checks are present in source; no schedule/trigger invokes it and retention is unset. | Isolated DB/Storage integration and concurrency tests, approved retention, owner approval for activation, alerting/audit and controlled field UAT. |
+
+### 9.3 CRITICAL-KI-01 — Production Supabase MCP access recovery
+
+**Classification: Critical / Blocked / Requires Further Evidence.**
+
+- The known-issues register records PostgreSQL `28P01` authentication failures for both `postgres` and `supabase_read_only_user` through the available Supabase MCP database paths. Project metadata `ACTIVE_HEALTHY` did not establish database credential-path health.
+- No successful Production SQL connection, policy/constraint snapshot, migration-state reconciliation, or authenticated behavioral test is evidenced. The current Production state of `public.field_tasks` policies and the related finite/nonnegative constraint remains **Unverified**; the risk described in the known-issues register must not be represented as a confirmed exposed Production state or exploited incident.
+- Corrective migration and isolated CI evidence recorded in the known-issues register are repository/local CI evidence only. They do not establish Production application.
+- This WP-09 round made **no Production connection or access attempt**, in accordance with the owner's explicit prohibition.
+- Proposed recovery sequence, only after a separate explicit owner authorization: (1) owner reauthorizes/refreshes the existing Supabase MCP connection without placing credentials in repository content; (2) validate the read-only connection using approved catalog-only queries; (3) capture and review policy/constraint/migration-history evidence with timestamps and environment; (4) compare observed state to the approved migration and reference; (5) report discrepancies and request a separate narrowly scoped remediation approval if required. A read-only reauthorization does not authorize DDL/DML, migration application, policy changes, or Production behavioral writes.
+- Never use `service_role` to establish ordinary-user authorization. Any later authenticated authorization proof must use actual least-privilege identities and separately approved test conditions.
+
+### 9.4 Proposed isolated restore and rollback rehearsal — not authorized or executed
+
+**Purpose:** demonstrate recoverability before any future release decision without touching Production.
+
+**Preconditions:**
+1. Owner approves a dedicated isolated non-production target, exact backup artifact, test window, operators, and data-handling controls.
+2. Record source environment identity, backup timestamp, artifact identifier/checksum, encryption/access controls, retention class, schema/migration reference, and approved RPO/RTO targets. Do not invent numeric RPO/RTO targets; obtain them from the owner/business continuity requirement.
+3. Confirm the target is isolated from Production integrations, outbound notifications, scheduled jobs, Storage deletion, and external side effects.
+4. Review migration and restore procedures; prepare an evidence/rollback plan and abort criteria. No destructive test against a shared or Production environment.
+
+**Restore acceptance criteria:**
+- Backup artifact integrity is verified before restore.
+- Restore completes into the isolated target without modifying the source or Production.
+- Restored schema, extensions, migration history, roles/grants, RLS policies, functions/triggers, and required configuration are reconciled against the expected snapshot.
+- Representative tenant/project relationships and operational records reconcile using deterministic counts/checksums and approved domain invariants; sensitive data remains protected.
+- Required Storage references and a controlled sample of objects are verified using approved read-only or isolated test access; no production object is altered.
+- Authenticated least-privilege smoke tests cover sign-in/session, project isolation, critical read workflows, reports, and integration connectivity. Do not use `service_role` as a substitute for user authorization.
+- Measure actual restore duration and recoverable data point; compare them with owner-approved RTO/RPO. Record every discrepancy and the test environment.
+- Restore is accepted only when all mandatory checks pass or each exception is explicitly approved by the owner.
+
+**Rollback rehearsal acceptance criteria:**
+- Rehearse only in the isolated environment using the release-specific documented rollback/forward-recovery procedure.
+- Demonstrate application/schema compatibility at the defined rollback point, including migration dependencies and persisted data written by the candidate release.
+- Verify critical read workflows, authorization boundaries, integration isolation, report reconciliation, and audit continuity after rollback.
+- Confirm no unintended data loss, duplicate processing, orphaned Storage references, or incompatible client/API/RPC behavior; record reconciliation evidence.
+- Measure rollback duration and compare against owner-approved recovery objectives.
+- Abort on uncertain migration reversibility, unbounded data transformation, missing backup, failed integrity check, or unexpected external side effect. Escalate rather than improvising a Production rollback.
+- A successful rehearsal is evidence only for the rehearsed version, dataset, environment, and procedure; it does not authorize Production deployment or rollback.
+
+**Required deliverables:** approved rehearsal plan, backup manifest/checksum, sanitized execution logs, migration/schema comparison, reconciliation report, RPO/RTO measurements, exception register, operator review, and owner acceptance. No rehearsal was run in this WP-09 round.
+
+### 9.5 UAT scenarios and traceability
+
+The existing `docs/UAT_CHECKLIST.md` remains the baseline checklist and is not replaced. The following scenario set maps its sections to requirement families already referenced by the completion workplan and production delivery contract:
+
+| Scenario ID | Workflow and expected evidence | Requirement mapping | Automated evidence first; human decision boundary |
+|---|---|---|---|
+| UAT-01 | Authentication, session expiry/revocation, role navigation, denied cross-project reads/writes and exports | P0-01–P0-02, P0-14–P0-16, P0-19 | Automated role matrix, negative API/DB tests, browser assertions and sanitized audit IDs; owner/customer reviews exceptions and role intent. |
+| UAT-02 | Daily operations: project scope, pumps, wells, assets, customers/meters, loading/error/empty states | P0-03–P0-04, P0-18, P0-22 | Seeded fixture IDs, Playwright navigation and project-scope assertions; human confirms operational terminology and workflow fit. |
+| UAT-03 | Production capture, physical meter identity, evidence provenance, cycle start/stop, duplicate retry, report reconciliation | P0-03–P0-10, P0-18, P0-20, P0-22 | Contract/E2E fixtures, deterministic calculation oracle and audit correlation IDs; human validates domain interpretation and exceptions. |
+| UAT-04 | MRX/OCR, offline queue, reconnect, retry/idempotency, conflict, revoked access and visible sync result | P0-04–P0-06, P0-11–P0-12, P0-18; P1-07, P1-09–P1-10 | Automated browser/offline tests and sanitized sync telemetry; field representative confirms device/camera/network usability. |
+| UAT-05 | Tariff, invoice, payment recording/approval, duplicate submission and outstanding balance | P0-13, P0-18, P0-22; P1-03, P1-05 | Deterministic billing fixtures, role-negative tests and independent expected-value reconciliation; authorized finance/customer representative approves business outcomes. |
+| UAT-06 | Fault/interruption, work order, evidence upload/finalization, restoration and maintenance report | P0-03–P0-04, P0-14, P0-18, P0-22; P1-02, P1-05 | Lifecycle/Storage integration tests, audit trail and fixture reconciliation; human validates evidence sufficiency and operational closure. |
+| UAT-07 | Report filters, date/time boundaries, Arabic/RTL, CSV integrity, authorization and accessible interaction | P1-03–P1-10, P1-14–P1-15 | Snapshot/contract tests, timezone and CSV fixtures, keyboard/axe automation where adopted; human reviews screen-reader and visual usability on agreed devices. |
+| UAT-08 | Restore/recovery evidence and continuity of critical workflows | P0-15–P0-17, P1-10, P1-13–P1-15 | Automated reconciliation and smoke suite against isolated restored target; owner/operator accepts measured recovery objectives. Not run or authorized in this round. |
+| UAT-09 | Release identity, post-release health, integration availability, incident/rollback readiness | P0-15–P0-17, P1-10, P1-13–P1-15; G7 | Automated CI/release manifest and post-deploy synthetic checks after separate authorization; release owner makes go/no-go decision. No deployment is authorized here. |
+
+**Automation and minimum manual burden:**
+- Prefer deterministic seeded fixtures, stable scenario IDs, repeatable Playwright/API/database contract checks, and machine-generated sanitized evidence manifests over asking end users to re-enter test data or manually calculate expected results.
+- Reuse existing test fixtures and CI workflows; add new automated checks only when a mapped requirement lacks evidence. Never weaken assertions or use Production records as test fixtures.
+- Capture environment, build SHA, scenario ID, timestamps/timezone, test account role (not identity secrets), expected/actual result, artifact links, and correlation IDs automatically where tooling supports it.
+- Keep human input to tasks automation cannot validly decide: domain acceptance, physical field usability, review of exceptions, customer sign-off, and owner release authorization.
+- Do not collect passwords, tokens, personal data, or unnecessary screenshots. Sanitize logs and exports before attaching evidence.
+- Every scenario outcome must be Pass / Fail / Blocked / Not Applicable with evidence and defect/exception reference. A route or source file existing is not a pass.
+
+### 9.6 Customer acceptance and knowledge transfer
+
+**Acceptance record required (currently Pending / Not evidenced):**
+- Approved UAT scope, environment/build SHA, date/timezone, participating customer role(s), executed scenario IDs, evidence references, defects and severity, retest results, accepted exceptions, and explicit accept/reject decision.
+- Customer acceptance must identify the authorized accepting party through the owner's governance process; do not invent a name or infer authority from a GitHub account.
+- Acceptance of UAT is not deployment approval. Production deployment, migration, and rollback each retain their separate approval gates.
+- No customer acceptance or owner release decision was recorded by this WP-09 documentation task.
+
+**Knowledge-transfer package proposed:**
+1. System context and approved reference/decision hierarchy; architecture and trust boundaries.
+2. Role-to-permission and tenant/project scope matrix; account recovery and escalation contacts maintained outside source control.
+3. Operator runbooks for daily operations, failed integrations, offline sync recovery, evidence upload lifecycle, incident triage, backup verification, restore, rollback, and release monitoring.
+4. Dashboard/alert catalogue with service ownership, thresholds, escalation, and evidence retention.
+5. Release manifest, CI interpretation, environment configuration inventory, deployment/rollback checklist, and known-issues register.
+6. UAT outcomes, unresolved risks, approved exceptions, support handover, and training attendance/competency record.
+7. Explicit confirmation of materials handed over and receiving-party acknowledgement; secrets and credentials must be transferred only through approved secret-management channels, never in repository documentation.
+
+### 9.7 Consolidated WP-09 gap and action register
+
+| ID | Component / requirement | Evidence and date | Classification / status | Impact and dependency | Recommended next action / acceptance |
+|---|---|---|---|---|---|
+| WP09-OPS-01 | Monitoring, alerts, runbooks — P0-15–P0-17; G7 | Recursive tree at baseline HEAD; workflows and docs inspected 2026-12-05 | Requires Further Evidence | No evidence of operational detection/escalation; external provider configuration may exist | Owner supplies authoritative monitoring/runbook inventory; test alert delivery and incident escalation in non-production. |
+| WP09-BCP-01 | Backup/restore — P0-15–P0-17; P1-13–P1-15; G7 | UAT checklist sections 6–7; no backup/restore artifact or runbook in inspected tree | Unverified / Not Executed | Recoverability and RPO/RTO cannot be asserted | Approve isolated restore rehearsal and meet §9.4 criteria before any release-readiness claim. |
+| WP09-SEC-01 | CRITICAL-KI-01 / Production field_tasks RLS | `docs/KNOWN_ISSUES.md`; recorded MCP 28P01 attempts; last register update 2026-12-04 | Critical / Blocked / Requires Further Evidence | Production policy and constraint state unknown; depends on owner-controlled MCP reauthorization | No access in this round. After separate authorization, collect read-only catalog/migration evidence, reconcile, then seek a distinct remediation decision if needed. |
+| WP09-ACCESS-01 | Account and operational access recovery — P0-01–P0-02, P0-19 | Auth source paths and UAT checklist; no complete recovery drill evidence | Partially Implemented / Requires Further Evidence | Expired/revoked session, recovery and operator continuity not accepted end-to-end | Define recovery owner/process; automate expiry/revocation and least-privilege negative tests; document human escalation. |
+| WP09-INT-01 | Supabase Auth/DB/Storage and Gemini integration health | Source paths, CI contracts, MAINT-E02 plan | Requires Further Evidence | CI/static evidence does not establish live provider health or alerting | Add isolated synthetic checks, bounded retry/error telemetry, provider dependency and outage runbook; no Production probe without approval. |
+| WP09-REL-01 | Release observability and rollback — G7 | Workflow definitions and delivery contract | Partially Implemented / Requires Further Evidence | CI does not prove deployment identity or post-deploy health | Produce SHA-to-environment release manifest, approved go/no-go, synthetic smoke and rollback evidence in an authorized release window. |
+| WP09-UAT-01 | Customer acceptance and knowledge transfer — G8 | `docs/UAT_CHECKLIST.md` draft; production smoke report | Blocked / Pending | No executed customer acceptance evidence | Execute mapped UAT in approved environment, close/block defects, record authorized sign-off and knowledge-transfer receipt. |
+| WP09-EVID-01 | Maintenance evidence cleanup activation | MAINT-E02 plan and cleanup Edge Function | Blocked / Deferred | No schedule, no retention value, runtime Storage behavior unverified | Keep dormant until owner-approved retention, isolated integration/concurrency evidence, and separate activation approval. |
+
+### 9.8 Gate and protected-boundary disposition
+
+- WP-09 documentation: **Completed for this read-only repository scope**; operational readiness itself remains **Unverified / Blocked** pending the evidence and approvals above.
+- G7 (release/operational readiness): **Not passed**; requires verified backup/restore, monitoring, incident response, release/rollback evidence, and separate release authorization.
+- G8 (customer acceptance and handover): **Not passed**; UAT checklist is still draft/not run and customer acceptance is pending.
+- `§6` remains **OPEN**. Gate `G` remains **Blocked / Out of Scope**.
+- WP-06 remains closed within its previously recorded repository/local CI scope; it is not reopened.
+- WP-07 remains as previously recorded; no RAG/vector architecture is introduced or inferred.
+- `main`, PR #128, deferred A3 migration, and contract 067 remain untouched. No `service_role` authorization proof, Production connection/query, DDL/DML, restore/rollback test, merge, or deployment was performed.
+
+### 9.9 Next action and required authorization
+
+Recommended next step is to request a narrowly scoped owner decision for **read-only Supabase MCP reauthorization solely to collect Production catalog/migration evidence for CRITICAL-KI-01**, if the owner wishes to resolve the blocker. That permission must not include migration application or policy modification. In parallel, the owner can appoint the acceptance authority and approve a non-production restore/UAT rehearsal plan. Production changes, restore execution, rollback execution, merge, and deployment require separate explicit approvals.
