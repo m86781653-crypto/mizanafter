@@ -146,8 +146,8 @@ SELECT ok(
   'project_manager is not granted field-task deletion by the current permission matrix'
 );
 SELECT lives_ok(
-  $DELETE FROM public.field_tasks
-    WHERE id='00000000-0000-4000-8000-000000000733'$,
+  $$DELETE FROM public.field_tasks
+    WHERE id='00000000-0000-4000-8000-000000000733'$$,
   'project_manager DELETE statement is safely filtered by RLS without an error'
 );
 SELECT is(
