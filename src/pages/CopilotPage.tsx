@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { getCopilotSourceLabels, parseCopilotSourceAttribution, type CopilotSourceAttribution } from '@/lib/copilot-source-attribution';
@@ -25,14 +25,10 @@ export function CopilotPage() {
   const projectScopeVersion = useRef(0);
   const activeProjectId = useRef(currentProject?.id ?? null);
 
-  // Invalidate outstanding responses synchronously when the rendered project changes.
-  const renderedProjectId = currentProject?.id ?? null;
-  if (activeProjectId.current !== renderedProjectId) {
-    activeProjectId.current = renderedProjectId;
+  // Invalidate outstanding responses and clear conversation state before paint on project changes.
+  useLayoutEffect(() => {
+    activeProjectId.current = currentProject?.id ?? null;
     projectScopeVersion.current += 1;
-  }
-
-  useEffect(() => {
     setMessages([{
       role: 'assistant',
       content: 'مرحباً! أنا مساعد ميزان. يمكنني الإجابة على أسئلتك حول بيانات المشروع الحالي - الإنتاج، الاستهلاك، الفواتير، الأعطال، والمزيد. كيف أساعدك اليوم؟',
@@ -87,7 +83,7 @@ export function CopilotPage() {
     setLoading(true);
     try {
       const response = await processQuery(query, requestProjectId);
-      if (requestScopeVersion !== projectScopeVersion.current) return;
+      if (requestScopeVersion !== projectScopeVersion.current || requestProjectId !== activeProjectId.current) return;
       setMessages((prev) => [...prev, response]);
     } catch (error) {
       console.error('MIZAN Copilot request threw unexpectedly:', error);
@@ -97,7 +93,7 @@ export function CopilotPage() {
         content: 'تعذر إكمال التحليل بسبب خطأ في الاتصال. لم يتم استخدام بيانات بديلة أو احتساب مؤشرات محلياً.',
       }]);
     } finally {
-      if (requestScopeVersion === projectScopeVersion.current) {
+      if (requestScopeVersion === projectScopeVersion.current && requestProjectId === activeProjectId.current) {
         setLoading(false);
       }
     }
