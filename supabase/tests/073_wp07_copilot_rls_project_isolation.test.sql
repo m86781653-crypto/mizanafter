@@ -20,6 +20,20 @@ SELECT is(
   'all twelve Copilot actor, project, and data source tables have RLS enabled'
 );
 
+SELECT 'COPILOT_RLS_MISSING_AUTH_SELECT' AS diagnostic, source.table_name
+FROM (VALUES
+  ('profiles'),('projects'),('tenants'),('customers'),('meters'),('faults'),
+  ('service_interruptions'),('meter_readings'),('wells'),('invoices'),
+  ('payments'),('pump_operation_cycles')
+) AS source(table_name)
+WHERE NOT EXISTS (
+  SELECT 1 FROM pg_policies p
+  WHERE p.schemaname='public'
+    AND p.tablename=source.table_name
+    AND p.roles @> ARRAY['authenticated']::name[]
+    AND p.cmd IN ('SELECT','ALL')
+);
+
 SELECT is(
   (SELECT count(DISTINCT tablename)::integer
    FROM pg_policies
@@ -80,7 +94,7 @@ SELECT is(
 SELECT ok(
   NOT EXISTS (
     SELECT 1
-    FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
+    FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
     JOIN pg_roles r ON r.oid=acl.grantee
     WHERE p.oid='public.mizan_operational_report(uuid,date,date)'::regprocedure
       AND r.rolname='service_role'
@@ -111,7 +125,7 @@ SELECT is(
 SELECT ok(
   NOT EXISTS (
     SELECT 1
-    FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
+    FROM pg_proc p CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) acl
     JOIN pg_roles r ON r.oid=acl.grantee
     WHERE p.oid='public.mizan_log_ai_interaction(uuid,text,text,text,boolean,text)'::regprocedure
       AND r.rolname='service_role'
