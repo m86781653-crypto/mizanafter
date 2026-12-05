@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(20);
+SELECT plan(23);
 
 -- Synthetic tenant/project/user fixtures; all changes are rolled back.
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
@@ -124,17 +124,35 @@ SELECT lives_ok(
     VALUES ('00000000-0000-4000-8000-000000000733','00000000-0000-4000-8000-000000000711','WP05-A-WRITE-001','reading','assigned','medium')$,
   'authorized project_manager can insert a field task in its assigned project'
 );
+SELECT is(
+  (SELECT count(*)::integer FROM public.field_tasks
+   WHERE id='00000000-0000-4000-8000-000000000733'),
+  1,
+  'authorized project_manager insert persists the expected task'
+);
 
 SELECT lives_ok(
   $UPDATE public.field_tasks SET priority='high'
     WHERE id='00000000-0000-4000-8000-000000000733'$,
   'authorized project_manager can update a field task in its assigned project'
 );
+SELECT is(
+  (SELECT priority FROM public.field_tasks
+   WHERE id='00000000-0000-4000-8000-000000000733'),
+  'high',
+  'authorized project_manager update persists the changed priority'
+);
 
 SELECT lives_ok(
   $DELETE FROM public.field_tasks
     WHERE id='00000000-0000-4000-8000-000000000733'$,
   'authorized project_manager can delete a field task in its assigned project'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.field_tasks
+   WHERE id='00000000-0000-4000-8000-000000000733'),
+  0,
+  'authorized project_manager delete removes the task'
 );
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000723',true);
