@@ -1,5 +1,5 @@
--- WP-04/WP-05 closure: remove legacy public field-task policies and reject non-finite tariff fees.
--- This migration is additive/idempotent and runs only through the repository's isolated CI migration chain.
+-- WP-04/WP-05 closure: canonicalize field_tasks RLS and reject non-finite tariff fees.
+-- All schema changes are transactional and are exercised only in isolated CI in this work package.
 BEGIN;
 
 DO $preflight$
@@ -30,10 +30,11 @@ BEGIN
 END
 $preflight$;
 
--- Remove every policy that grants field_tasks to anon or PUBLIC. The original
--- core-schema identities were anon_sel_ftasks/anon_ins_ftasks/anon_upd_ftasks/
--- anon_del_ftasks; the role scan also catches any additional public-facing policy.
-DO $drop_public_field_task_policies$
+-- Reconcile the table to one canonical policy set. Dropping every existing
+-- field_tasks policy is intentionally table-scoped: it removes legacy
+-- mizan_tenant_* policies, anon/PUBLIC policies, and any other permissive
+-- policy that could remain OR-combined with the canonical predicates.
+DO $drop_existing_field_task_policies$
 DECLARE
   v_policy record;
 BEGIN
@@ -42,20 +43,14 @@ BEGIN
     FROM pg_policies
     WHERE schemaname = 'public'
       AND tablename = 'field_tasks'
-      AND roles && ARRAY['anon', 'public']::name[]
   LOOP
     EXECUTE format('DROP POLICY %I ON public.field_tasks', v_policy.policyname);
   END LOOP;
 END
-$drop_public_field_task_policies$;
+$drop_existing_field_task_policies$;
 
--- Reassert the canonical authenticated policies. These definitions align with
--- the deferred A3 policy kernel without modifying its migration or contract.
-DROP POLICY IF EXISTS "sel_ftasks" ON public.field_tasks;
-DROP POLICY IF EXISTS "ins_ftasks" ON public.field_tasks;
-DROP POLICY IF EXISTS "upd_ftasks" ON public.field_tasks;
-DROP POLICY IF EXISTS "del_ftasks" ON public.field_tasks;
-
+-- Install exactly four authenticated policies. No legacy or public-facing
+-- field_tasks policy is retained alongside these definitions.
 CREATE POLICY "sel_ftasks" ON public.field_tasks AS PERMISSIVE FOR SELECT TO authenticated
 USING (
   private.mizan_can_access_project(project_id)
@@ -74,7 +69,7 @@ CREATE POLICY "del_ftasks" ON public.field_tasks AS PERMISSIVE FOR DELETE TO aut
 USING (private.mizan_can_write_project(project_id, 'field_tasks', 'delete'));
 
 -- Preserve NULL semantics and the existing constraint identity while extending
--- the domain to exclude all PostgreSQL numeric special values explicitly.
+-- the domain to exclude negative and all PostgreSQL numeric special values.
 ALTER TABLE public.tariffs
   DROP CONSTRAINT IF EXISTS tariffs_fixed_fee_nonnegative;
 
