@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(18);
+SELECT plan(25);
 
 -- Every table read by the Copilot Edge Function must enforce RLS and expose
 -- an authenticated SELECT policy. This is catalog-level coverage, not a
@@ -160,7 +160,9 @@ INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_
 VALUES
  ('00000000-0000-4000-8000-d07300000001','WP07 Parent','WP07 Parent','main_tenant','active',NULL),
  ('00000000-0000-4000-8000-d07300000002','WP07 Tenant A','WP07 Tenant A','sub_tenant','active','00000000-0000-4000-8000-d07300000001'),
- ('00000000-0000-4000-8000-d07300000003','WP07 Tenant B','WP07 Tenant B','sub_tenant','active','00000000-0000-4000-8000-d07300000001');
+ ('00000000-0000-4000-8000-d07300000003','WP07 Tenant B','WP07 Tenant B','sub_tenant','active','00000000-0000-4000-8000-d07300000001'),
+ ('00000000-0000-4000-8000-d07300000004','WP07 Other Parent','WP07 Other Parent','main_tenant','active',NULL),
+ ('00000000-0000-4000-8000-d07300000005','WP07 Other Child','WP07 Other Child','sub_tenant','active','00000000-0000-4000-8000-d07300000004');
 
 INSERT INTO public.projects (id,name_ar,tenant_id,status)
 VALUES
@@ -170,12 +172,14 @@ VALUES
 INSERT INTO auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
 VALUES
  ('00000000-0000-4000-8000-d07300000021','authenticated','authenticated','wp07-a@test.invalid',now(),now(),now(),'{}'::jsonb),
- ('00000000-0000-4000-8000-d07300000022','authenticated','authenticated','wp07-b@test.invalid',now(),now(),now(),'{}'::jsonb);
+ ('00000000-0000-4000-8000-d07300000022','authenticated','authenticated','wp07-b@test.invalid',now(),now(),now(),'{}'::jsonb),
+ ('00000000-0000-4000-8000-d07300000023','authenticated','authenticated','wp07-c@test.invalid',now(),now(),now(),'{}'::jsonb);
 
 INSERT INTO public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
 VALUES
  ('00000000-0000-4000-8000-d07300000021','wp07-a@test.invalid','WP07 Project A User','project_manager',false,'00000000-0000-4000-8000-d07300000002','00000000-0000-4000-8000-d07300000011'),
- ('00000000-0000-4000-8000-d07300000022','wp07-b@test.invalid','WP07 Project B User','project_manager',false,'00000000-0000-4000-8000-d07300000003','00000000-0000-4000-8000-d07300000012');
+ ('00000000-0000-4000-8000-d07300000022','wp07-b@test.invalid','WP07 Project B User','project_manager',false,'00000000-0000-4000-8000-d07300000003','00000000-0000-4000-8000-d07300000012'),
+ ('00000000-0000-4000-8000-d07300000023','wp07-c@test.invalid','WP07 Central User','central_governance',false,'00000000-0000-4000-8000-d07300000001',NULL);
 
 INSERT INTO public.customers (id,project_id,customer_number,name_ar)
 VALUES
@@ -192,6 +196,21 @@ SELECT ok(
 SELECT ok(
   NOT private.mizan_can_access_project('00000000-0000-4000-8000-d07300000012'::uuid),
   'Project A user is not authorized for Project B'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000002'),
+  1,
+  'Project A local user can read only its own tenant metadata'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000003'),
+  0,
+  'Project A local user cannot read Project B tenant metadata'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000001'),
+  0,
+  'Project A local user cannot read parent tenant metadata'
 );
 SELECT is(
   (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-d07300000031'),
@@ -214,6 +233,28 @@ SELECT is(
   (SELECT count(*)::integer FROM public.customers WHERE id='00000000-0000-4000-8000-d07300000031'),
   0,
   'Project B Copilot source query cannot see Project A customer context'
+);
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-d07300000023',true);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000001'),
+  1,
+  'central governance can read its own main tenant metadata'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000002'),
+  1,
+  'central governance can read a child tenant under its own parent'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000003'),
+  1,
+  'central governance can read another child tenant under its own parent'
+);
+SELECT is(
+  (SELECT count(*)::integer FROM public.tenants WHERE id='00000000-0000-4000-8000-d07300000005'),
+  0,
+  'central governance cannot read a child tenant under a different parent'
 );
 
 RESET ROLE;
