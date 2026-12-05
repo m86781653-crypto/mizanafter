@@ -128,3 +128,24 @@
 **Reason:** Requires owner decisions on source documents, ownership, retention, citations, quality metrics.  
 **Current State:** Copilot works with direct RLS-scoped data sources (WP-07 Verified).  
 **Target:** Post-delivery stabilization sprint.
+
+## 14. PENDING-PROD-MIGRATION — WP-07 tenant metadata SELECT RLS (2026-12-05)
+
+- **Classification:** PENDING-PROD-MIGRATION / Unverified — Production verification blocked by PostgreSQL 28P01.
+- **Migration artifact:** supabase/migrations/20261205183000_wp07_tenant_metadata_select_rls.sql exists on docs/delivery-closure-pack and creates policy sel_tenants_copilot_scope on public.tenants for authenticated tenant-scope reads.
+- **Production disposition:** Not proven applied. Under the required default rule, classify as PENDING-PROD-MIGRATION (verification blocked by 28P01), not Applied. No Production MCP execute_sql, list_tables, or alternate direct database access was attempted in this round. No CI result is used as evidence of Production application.
+- **Potential impact:** The presence and effective definition of sel_tenants_copilot_scope are not confirmed in Production. Copilot tenant metadata scoping may therefore be incomplete in Production until the migration is applied and verified; do not claim complete tenant isolation from the repository artifact or CI alone.
+- **Required follow-up (separate authorized Production window):** restore read-only MCP authentication; inspect migration history with the approved read-only query; if the WP-07 version is absent, obtain separate explicit migration-application authorization before any application; if present, verify the catalog policy definition read-only and update this status. This entry does not authorize migration application.
+- **Evidence boundary:** Repository Git establishes the migration artifact. Prior Migration Audit records and the 28P01 connection blocker establish why current Production verification is unavailable. Neither proves absence from the live catalog. Default status is pending unless proven otherwise.
+
+## 15. Production migration inventory — WP-05 / WP-06 / WP-07 / A3 (2026-12-05)
+
+| Migration / artifact | Production status | Evidence classification | Notes |
+|---|---|---|---|
+| 20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql | Applied | Verified — prior Production catalog verification; owner accepted version mismatch under RESOLVED-KI-01 | Recorded at version 20261205143507; no ledger repair. Catalog verification scope only, not ordinary-user runtime proof. |
+| 20261205120000_wp06_payment_role_permission_alignment.sql | Unverified / assumed not applied | Requires Further Evidence | Migration artifact exists in Git. No Production application proof in reviewed evidence. Keep distinct from test 072_wp06_four_role_tenant_authorization_behavior.test.sql, which is a CI contract/test, not a Production migration. |
+| 20261205183000_wp07_tenant_metadata_select_rls.sql | PENDING-PROD-MIGRATION | Unverified — verification blocked by 28P01 | See §14. The sel_tenants_copilot_scope Production policy is not confirmed. |
+| 20261201120000_a3_rls_migration_apply_and_verify.sql | Deferred | Explicit owner decision / Out of Scope | Not applied in this round. Contract 067 remains untouched and excluded. |
+
+- CI migration-chain execution is isolated local test evidence; it does not change or certify Production migration state.
+- No migration was applied, no DDL/DML was executed, and no supabase_migrations.schema_migrations read or write was attempted in this round.

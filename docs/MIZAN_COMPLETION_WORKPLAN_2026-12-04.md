@@ -433,3 +433,51 @@ Resolve the migration-history version discrepancy through the approved Supabase 
 ### 12.5 Gate recommendation
 
 Do **not** advance to G7 or G8. The next action is governance-level resolution of CRITICAL-KI-01's migration-history discrepancy, followed by any required safe authenticated assurance. G7 still requires independent operational, backup/restore, monitoring, release and rollback evidence; G8 requires executed UAT, authorized customer acceptance, and knowledge-transfer evidence.
+
+## 13. WP-09 — Production migration inventory and delivery closure boundary (2026-12-05)
+
+**Status: Repository audit and closure documentation prepared; Production verification of WP-07 is BLOCKED by MCP authentication error 28P01. No Production migration was applied.**
+
+### 13.1 Production migration disposition (Git + prior Migration Audit only)
+
+| Migration / artifact | Applied? | Verification | Impact |
+|---|---|---|---|
+| 20261204110000_wp05_field_tasks_rls_and_fixed_fee_finite.sql | YES | Prior Production catalog verified (2026-12-05); migration name recorded as version 20261205143507; owner accepted the version mismatch under RESOLVED-KI-01 | — |
+| 20261205183000_wp07_tenant_metadata_select_rls.sql | UNVERIFIED — PENDING-PROD-MIGRATION | Production verification blocked by 28P01; no direct database attempt in this round | Production policy sel_tenants_copilot_scope is unconfirmed; Copilot tenant metadata isolation may be incomplete until separately applied and verified |
+| 20261205120000_wp06_payment_role_permission_alignment.sql | UNVERIFIED (default: not applied unless proven) | No Production application evidence in reviewed records | Separate WP-06 migration artifact; do not confuse with CI contract/test 072_wp06_four_role_tenant_authorization_behavior.test.sql |
+| 20261201120000_a3_rls_migration_apply_and_verify.sql | DEFERRED | Explicit owner decision; no Production application evidence | Legacy RLS remains under existing mitigations; A3 and contract 067 remain out of scope |
+
+The WP-06 test 072 is an isolated CI contract/test, not a Production migration and not evidence of Production application. The repository also contains a separately named WP-06 migration artifact, whose Production state remains unverified.
+
+### 13.2 Verification constraint and evidence boundary
+
+- Production Supabase MCP connectivity is blocked by PostgreSQL 28P01. Per instruction, no execute_sql, list_tables, or alternate direct database access was attempted.
+- Classification relies only on repository Git, prior Migration Audit evidence, and the default rule Not Applied unless proven otherwise.
+- CI migration-chain success, where available, is isolated local evidence and is not used as proof of Production migration application.
+- WP-05 is classified Applied based on the prior Production application/catalog evidence and the owner-accepted RESOLVED-KI-01 disposition; this does not establish ordinary authenticated-user runtime behavior.
+- WP-07 is PENDING-PROD-MIGRATION (verification blocked by 28P01). The Production existence/effect of sel_tenants_copilot_scope is not confirmed. Copilot tenant isolation must not be represented as fully verified in Production.
+
+### 13.3 Pre-Go-Live Action Required — separate authorization boundary
+
+1. Restore read-only MCP authentication (28P01) through the owner-controlled credential/access process.
+2. After connectivity is restored and read-only access is explicitly authorized, run only:
+   SELECT version FROM supabase_migrations.schema_migrations ORDER BY version DESC LIMIT 10;
+3. If 20261205183000 is absent, record WP-07 as pending and request a separate explicit owner authorization before applying 20261205183000_wp07_tenant_metadata_select_rls.sql. This work package does not authorize application.
+4. If 20261205183000 is present, verify sel_tenants_copilot_scope from the catalog using a separately authorized read-only check, then update this table to YES only when the policy definition is confirmed.
+
+No Production query or migration application is included in this round.
+
+### 13.4 Deferred work and acceptance gates
+
+- DEFERRED-KI-02 RAG remains deferred to the post-delivery stabilization sprint; no RAG feature or pipeline work is included.
+- A3 migration 20261201120000_a3_rls_migration_apply_and_verify.sql remains deferred by owner decision; contract 067 remains untouched.
+- §6 remains OPEN. Gate G remains Blocked / Out of Scope.
+- G7 remains Not Passed: Production migration verification, live operational/monitoring evidence, backup/restore rehearsal, release identity, post-deploy health, and rollback readiness are not established by this repository audit or CI.
+- G8 remains Not Passed: executed UAT, authorized customer acceptance, and knowledge-transfer evidence are not established.
+- No merge, deployment, release approval, or customer acceptance is claimed.
+
+### 13.5 Protected boundaries and next step
+
+No Production DDL/DML, migration application, migration repair, or read/write to supabase_migrations.schema_migrations was performed. No user/tenant rows, secrets, or credentials were accessed or displayed. No changes to main, PR #128, contract 067, or deferred A3. The rollback reference docs/evidence/rollback_reference_field_tasks_20261205.md remains unchanged. No service_role authorization proof was used.
+
+**Next step:** obtain owner-controlled read-only MCP recovery, then complete the WP-07 migration-history/catalog verification. Any migration application requires a distinct approval. Continue G7/G8 evidence closure only after those dependencies are resolved.
