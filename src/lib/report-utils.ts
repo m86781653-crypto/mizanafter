@@ -23,7 +23,7 @@ export function isValidIsoDate(date: string): boolean {
 export function isValidDateRange(start: string, end: string): boolean {
   return isValidIsoDate(start) && isValidIsoDate(end) && end >= start;
 }
-export function assertReportRowsComplete<T>(rows: readonly T[] | null, exactCount: number | null, reportName: string): asserts rows is readonly T[] {
+export function assertReportRowsComplete<T>(rows: readonly T[] | null, exactCount: number | null, reportName: string): asserts rows is T[] {
   if (exactCount === null || rows === null || exactCount !== rows.length) {
     throw new Error(`تعذر ضمان اكتمال بيانات ${reportName}. ضيّق الفترة أو راجع حجم التقرير ثم أعد المحاولة.`);
   }
