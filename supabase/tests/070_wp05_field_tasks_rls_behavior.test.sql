@@ -19,8 +19,7 @@ VALUES
  ('00000000-0000-4000-8000-000000000723','authenticated','authenticated','wp05-reader@test.invalid',now(),now(),now(),'{}'::jsonb),
  ('00000000-0000-4000-8000-000000000724','authenticated','authenticated','wp05-collector@test.invalid',now(),now(),now(),'{}'::jsonb),
  ('00000000-0000-4000-8000-000000000725','authenticated','authenticated','wp05-maintenance@test.invalid',now(),now(),now(),'{}'::jsonb),
- ('00000000-0000-4000-8000-000000000726','authenticated','authenticated','wp05-central@test.invalid',now(),now(),now(),'{}'::jsonb),
- ('00000000-0000-4000-8000-000000000727','authenticated','authenticated','wp05-no-project-read@test.invalid',now(),now(),now(),'{}'::jsonb);
+ ('00000000-0000-4000-8000-000000000726','authenticated','authenticated','wp05-central@test.invalid',now(),now(),now(),'{}'::jsonb);
 
 INSERT INTO public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
 VALUES
@@ -29,8 +28,7 @@ VALUES
  ('00000000-0000-4000-8000-000000000723','wp05-reader@test.invalid','WP05 Meter Reader','meter_reader',false,'00000000-0000-4000-8000-000000000701','00000000-0000-4000-8000-000000000711'),
  ('00000000-0000-4000-8000-000000000724','wp05-collector@test.invalid','WP05 Collection Officer','collection_officer',false,'00000000-0000-4000-8000-000000000701','00000000-0000-4000-8000-000000000711'),
  ('00000000-0000-4000-8000-000000000725','wp05-maintenance@test.invalid','WP05 Operations Maintenance','operations_maintenance',false,'00000000-0000-4000-8000-000000000701','00000000-0000-4000-8000-000000000711'),
- ('00000000-0000-4000-8000-000000000726','wp05-central@test.invalid','WP05 Central Governance','central_governance',false,'00000000-0000-4000-8000-000000000701','00000000-0000-4000-8000-000000000711'),
- ('00000000-0000-4000-8000-000000000727','wp05-no-project-read@test.invalid','WP05 No Project Read','wp05_no_project_read',false,'00000000-0000-4000-8000-000000000701','00000000-0000-4000-8000-000000000711');
+ ('00000000-0000-4000-8000-000000000726','wp05-central@test.invalid','WP05 Central Governance','central_governance',false,'00000000-0000-4000-8000-000000000701','00000000-0000-4000-8000-000000000711');
 
 INSERT INTO public.field_tasks (id,project_id,task_number,task_type,status,priority)
 VALUES
@@ -120,8 +118,8 @@ SELECT is(
 );
 
 SELECT lives_ok(
-  $INSERT INTO public.field_tasks (id,project_id,task_number,task_type,status,priority)
-    VALUES ('00000000-0000-4000-8000-000000000733','00000000-0000-4000-8000-000000000711','WP05-A-WRITE-001','reading','assigned','medium')$,
+  $$INSERT INTO public.field_tasks (id,project_id,task_number,task_type,status,priority)
+    VALUES ('00000000-0000-4000-8000-000000000733','00000000-0000-4000-8000-000000000711','WP05-A-WRITE-001','reading','assigned','medium')$$,
   'authorized project_manager can insert a field task in its assigned project'
 );
 SELECT is(
@@ -132,8 +130,8 @@ SELECT is(
 );
 
 SELECT lives_ok(
-  $UPDATE public.field_tasks SET priority='high'
-    WHERE id='00000000-0000-4000-8000-000000000733'$,
+  $$UPDATE public.field_tasks SET priority='high'
+    WHERE id='00000000-0000-4000-8000-000000000733'$$,
   'authorized project_manager can update a field task in its assigned project'
 );
 SELECT is(
@@ -144,8 +142,8 @@ SELECT is(
 );
 
 SELECT lives_ok(
-  $DELETE FROM public.field_tasks
-    WHERE id='00000000-0000-4000-8000-000000000733'$,
+  $$DELETE FROM public.field_tasks
+    WHERE id='00000000-0000-4000-8000-000000000733'$$,
   'authorized project_manager can delete a field task in its assigned project'
 );
 SELECT is(
@@ -189,14 +187,22 @@ SELECT is(
   'central_governance cannot read field tasks even when project scope is assigned'
 );
 
-SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000727',true);
+RESET ROLE;
+-- Simulate a valid operational role that no longer has project.read. The role
+-- catalog change is fixture-only and is reverted by the enclosing ROLLBACK.
+DELETE FROM public.mizan_role_permissions
+WHERE role_code='operations_maintenance'
+  AND permission_code='project.read';
+
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000725',true);
 SELECT is(private.mizan_has_permission('project.read'),false,
-  'role without project.read is denied that permission');
+  'operations_maintenance without project.read is denied that permission');
 SELECT is(
   (SELECT count(*)::integer FROM public.field_tasks
    WHERE id='00000000-0000-4000-8000-000000000731'),
   0,
-  'authenticated role without project.read cannot read field tasks'
+  'authenticated operational role without project.read cannot read field tasks'
 );
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000722',true);
