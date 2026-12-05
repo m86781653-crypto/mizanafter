@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(26);
+SELECT plan(27);
 
 -- Synthetic tenant/project/user fixtures; all changes are rolled back.
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
@@ -145,11 +145,16 @@ SELECT ok(
   NOT private.mizan_can_write_project('00000000-0000-4000-8000-000000000711'::uuid,'field_tasks','delete'),
   'project_manager is not granted field-task deletion by the current permission matrix'
 );
+SELECT lives_ok(
+  $DELETE FROM public.field_tasks
+    WHERE id='00000000-0000-4000-8000-000000000733'$,
+  'project_manager DELETE statement is safely filtered by RLS without an error'
+);
 SELECT is(
   (SELECT count(*)::integer FROM public.field_tasks
    WHERE id='00000000-0000-4000-8000-000000000733'),
   1,
-  'project_manager cannot delete the task; the row remains'
+  'project_manager DELETE does not remove the task; the row remains'
 );
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000723',true);
