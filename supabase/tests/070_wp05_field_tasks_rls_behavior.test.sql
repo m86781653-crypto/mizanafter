@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(21);
+SELECT plan(20);
 
 -- Synthetic tenant/project/user fixtures; all changes are rolled back.
 INSERT INTO public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
@@ -48,7 +48,7 @@ SELECT is(
 SELECT is(
   (SELECT count(*)::integer FROM pg_policies
    WHERE schemaname='public' AND tablename='field_tasks'
-     AND policyname LIKE 'mizan_tenant_%'),
+     AND left(policyname, 13) = 'mizan_tenant_'),
   0,
   'no legacy mizan_tenant_* policy remains on field_tasks'
 );
