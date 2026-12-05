@@ -80,6 +80,18 @@ jobs:
           if (!page.includes('finally {') || !page.includes('setLoading(false);') || !page.includes("setMessages((prev) => [...prev, { role: 'user', content: query }])")) {
             throw new Error('Copilot UI must recover loading state and avoid stale message-state writes');
           }
+          if (!page.includes('projectScopeVersion') || !page.includes('activeProjectId.current') || !page.includes('}, [currentProject?.id]);')) {
+            throw new Error('Copilot chat state must reset and invalidate pending responses on project switches');
+          }
+          if (!page.includes('requestScopeVersion !== projectScopeVersion.current') || !page.includes('requestScopeVersion === projectScopeVersion.current')) {
+            throw new Error('Copilot must discard stale responses and avoid clearing the new project loading state');
+          }
+          if (!edge.includes("withSupabase({ auth: 'user'") || !edge.includes('ctx.supabase.from(') || !edge.includes('ctx.supabase.rpc(')) {
+            throw new Error('Copilot data and audit calls must execute through the authenticated user-scoped Supabase client');
+          }
+          if (/(service_role|SERVICE_ROLE|SUPABASE_SERVICE_ROLE_KEY|createClient\\s*\\()/i.test(edge)) {
+            throw new Error('Copilot Edge Function must not instantiate or depend on a service-role client');
+          }
           if (edge.includes('daily_output_m3')) {
             throw new Error('mizan-copilot must not expose wells.daily_output_m3 to the model context');
           }
