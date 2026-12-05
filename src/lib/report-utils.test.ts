@@ -1,7 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { getExclusiveDateEnd, getYemenBusinessDate, serializeCsv, toYemenBoundaryUtc } from './report-utils';
+import { assertReportRowsComplete, getExclusiveDateEnd, getYemenBusinessDate, isValidDateRange, isValidIsoDate, serializeCsv, toYemenBoundaryUtc } from './report-utils';
 
 describe('report date and export utilities', () => {
+  test('validates real calendar dates and ordered report periods', () => {
+    expect(isValidIsoDate('2024-02-29')).toBe(true);
+    expect(isValidIsoDate('2026-02-30')).toBe(false);
+    expect(isValidIsoDate('not-a-date')).toBe(false);
+    expect(isValidDateRange('2026-12-01', '2026-12-05')).toBe(true);
+    expect(isValidDateRange('2026-12-05', '2026-12-01')).toBe(false);
+  });
+  test('fails closed when an API row limit truncates a report dataset', () => {
+    expect(() => assertReportRowsComplete([{ id: 1 }], 1001, 'الفواتير')).toThrow(/اكتمال بيانات/);
+    expect(() => assertReportRowsComplete([{ id: 1 }], null, 'الأصول')).toThrow(/اكتمال بيانات/);
+    expect(() => assertReportRowsComplete([{ id: 1 }], 1, 'الفواتير')).not.toThrow();
+  });
   test('uses the Asia/Aden business date rather than the runtime UTC date', () => {
     expect(getYemenBusinessDate(new Date('2026-12-04T22:30:00.000Z'))).toBe('2026-12-05');
   });

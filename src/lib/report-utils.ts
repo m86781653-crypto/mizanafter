@@ -17,6 +17,17 @@ function parseIsoDate(date: string): [number, number, number] | null {
   return [year, month, day];
 }
 
+export function isValidIsoDate(date: string): boolean {
+  try { return parseIsoDate(date) !== null; } catch { return false; }
+}
+export function isValidDateRange(start: string, end: string): boolean {
+  return isValidIsoDate(start) && isValidIsoDate(end) && end >= start;
+}
+export function assertReportRowsComplete<T>(rows: readonly T[] | null, exactCount: number | null, reportName: string): asserts rows is readonly T[] {
+  if (exactCount === null || rows === null || exactCount !== rows.length) {
+    throw new Error(`تعذر ضمان اكتمال بيانات ${reportName}. ضيّق الفترة أو راجع حجم التقرير ثم أعد المحاولة.`);
+  }
+}
 export function getExclusiveDateEnd(date: string): string {
   const parts = parseIsoDate(date);
   if (!parts) return date;

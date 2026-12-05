@@ -159,6 +159,7 @@ jobs:
           import fs from 'node:fs';
           const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
           const utils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
+          const reportTests = fs.readFileSync('src/lib/report-utils.test.ts', 'utf8');
           const html = fs.readFileSync('index.html', 'utf8');
           if (!html.includes('<html lang="ar" dir="rtl">')) throw new Error('Document language and RTL direction must be explicit');
           if (reports.includes("from('payments').select('*')")) throw new Error('Reports must not load unused payment rows');
@@ -167,6 +168,12 @@ jobs:
           if (!reports.includes('role="progressbar"') || !reports.includes('aria-valuenow')) throw new Error('Water-balance indicators must expose progressbar semantics');
           if (!reports.includes('aria-label={')) throw new Error('Report export controls must expose accessible names');
           if (!utils.includes('Asia/Aden') || !utils.includes('serializeCsv') || !utils.includes('safeText.replace')) throw new Error('Report date and safe CSV serialization helpers are missing');
+          if (!utils.includes('isValidDateRange') || !utils.includes('assertReportRowsComplete') || !reports.includes('requestGeneration !== fetchGeneration.current')) throw new Error('Reports must validate date ranges, reject truncated datasets, and ignore stale fetches');
+          if (!reports.includes('aria-invalid={!validPeriod}') || !reports.includes('report-period-error')) throw new Error('Invalid report periods must be exposed accessibly');
+          if (!reportTests.includes('isValidDateRange') || !reportTests.includes('assertReportRowsComplete')) throw new Error('Report date and truncation regression tests are missing');
+          for (const table of ['invoices', 'faults', 'maintenance_work_orders', 'assets', 'service_interruptions']) {
+            if (!reports.includes("from('" + table + "').select(")) throw new Error('Missing report query: ' + table);
+          }
           console.log('Reports, RTL, accessibility and query-efficiency contracts: PASS');
           NODE
       - name: Verify UI source-of-truth contracts

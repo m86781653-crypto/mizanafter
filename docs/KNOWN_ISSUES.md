@@ -120,3 +120,11 @@
 **Reference:** Per `docs/audits/MIZAN_MIGRATION_HISTORY_NAME_RECONCILIATION_2026-10-17.md`, unjustified modification of migration history is prohibited.
 
 **Closure boundary:** This closes the tracked migration-record mismatch by explicit owner exception. It does not convert catalog evidence or isolated CI into proof of ordinary authenticated-user behavior in Production, and it does not close §6, Gate G, G7, or G8. Historical CRITICAL-KI-01 entries above record the status and evidence available at their respective dates and are superseded by this owner disposition. No Production ledger mutation, migration repair, DDL/DML, or additional migration was performed for this closure.
+
+
+## DEFERRED-KI-02: RAG Pipeline
+
+**Status:** Deferred to Post-Delivery Sprint  
+**Reason:** Requires owner decisions on source documents, ownership, retention, citations, quality metrics.  
+**Current State:** Copilot works with direct RLS-scoped data sources (WP-07 Verified).  
+**Target:** Post-delivery stabilization sprint.

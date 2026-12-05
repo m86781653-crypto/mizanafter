@@ -1,10 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { StatCard } from '@/components/ui/StatCard';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
 import { formatNumber, formatCurrency, formatDate } from '@/lib/utils';
-import { getYemenBusinessDate, getExclusiveDateEnd, toYemenBoundaryUtc, serializeCsv } from '@/lib/report-utils';
+import { assertReportRowsComplete, getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange, isValidIsoDate, toYemenBoundaryUtc, serializeCsv } from '@/lib/report-utils';
 import {
   BarChart3, Droplets, Users, Receipt, AlertTriangle,
   Wrench, TrendingDown, Activity, Download, FileText,
@@ -16,13 +16,13 @@ export function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
   const [periodStart, setPeriodStart] = useState(() => `${getYemenBusinessDate().slice(0, 4)}-01-01`);
   const [periodEnd, setPeriodEnd] = useState(() => getYemenBusinessDate());
+  const fetchGeneration = useRef(0);
   const [maintenanceReport, setMaintenanceReport] = useState<any | null>(null);
   const [operationalReport, setOperationalReport] = useState<any | null>(null);
-  const validPeriod = periodStart.length === 10 && periodEnd.length === 10 && periodEnd >= periodStart;
-
-  const periodEndExclusive = getExclusiveDateEnd(periodEnd);
-  const periodStartAt = periodStart.length === 10 ? toYemenBoundaryUtc(periodStart) : periodStart;
-  const periodEndExclusiveAt = periodEndExclusive.length === 10 ? toYemenBoundaryUtc(periodEndExclusive) : periodEndExclusive;
+  const validPeriod = isValidDateRange(periodStart, periodEnd);
+  const periodEndExclusive = isValidIsoDate(periodEnd) ? getExclusiveDateEnd(periodEnd) : periodEnd;
+  const periodStartAt = isValidIsoDate(periodStart) ? toYemenBoundaryUtc(periodStart) : periodStart;
+  const periodEndExclusiveAt = isValidIsoDate(periodEndExclusive) ? toYemenBoundaryUtc(periodEndExclusive) : periodEndExclusive;
   const [data, setData] = useState({
     customers: 0,
     meters: 0,
@@ -39,7 +39,14 @@ export function ReportsPage() {
   });
 
   const fetchData = useCallback(async (silent = false) => {
-    if (!currentProject) { setLoading(false); return; }
+    if (!currentProject) { fetchGeneration.current += 1; setLoading(false); return; }
+    if (!validPeriod) {
+      fetchGeneration.current += 1;
+      setLoading(false);
+      setError('أدخل فترة صحيحة؛ يجب أن يكون تاريخ النهاية مساوياً لتاريخ البداية أو لاحقاً له.');
+      return;
+    }
+    const requestGeneration = ++fetchGeneration.current;
     if (!silent) setLoading(true);
     setError(null);
     const pid = currentProject.id;
@@ -47,18 +54,24 @@ export function ReportsPage() {
       const [c, m, inv, r, f, wo, w, p, a, assetRows, si] = await Promise.all([
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('invoices').select('invoice_number,grand_total,amount_paid,balance,status,issue_date').eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
+        supabase.from('invoices').select('invoice_number,grand_total,amount_paid,balance,status,issue_date', { count: 'exact' }).eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
         supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).gte('reading_date', periodStartAt).lt('reading_date', periodEndExclusiveAt),
-        supabase.from('faults').select('fault_number,fault_type,severity,status,reported_at').eq('project_id', pid).gte('reported_at', periodStartAt).lt('reported_at', periodEndExclusiveAt),
-        supabase.from('maintenance_work_orders').select('work_order_number,type,priority,status,assigned_to,scheduled_date,completed_date,closed_at,created_at').eq('project_id', pid).or(`and(created_at.gte.${periodStartAt},created_at.lt.${periodEndExclusiveAt}),and(completed_date.gte.${periodStart},completed_date.lte.${periodEnd}),and(closed_at.gte.${periodStart},closed_at.lte.${periodEnd})`),
+        supabase.from('faults').select('fault_number,fault_type,severity,status,reported_at', { count: 'exact' }).eq('project_id', pid).gte('reported_at', periodStartAt).lt('reported_at', periodEndExclusiveAt),
+        supabase.from('maintenance_work_orders').select('work_order_number,type,priority,status,assigned_to,scheduled_date,completed_date,closed_at,created_at', { count: 'exact' }).eq('project_id', pid).or(`and(created_at.gte.${periodStartAt},created_at.lt.${periodEndExclusiveAt}),and(completed_date.gte.${periodStart},completed_date.lte.${periodEnd}),and(closed_at.gte.${periodStart},closed_at.lte.${periodEnd})`),
         supabase.from('wells').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('pumps').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('assets').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('assets').select('asset_code,name_ar,category,status,purchase_cost').eq('project_id', pid),
-        supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3').eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
+        supabase.from('assets').select('asset_code,name_ar,category,status,purchase_cost', { count: 'exact' }).eq('project_id', pid),
+        supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3', { count: 'exact' }).eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
       ]);
+      if (requestGeneration !== fetchGeneration.current) return;
       const firstError = c.error || m.error || inv.error || r.error || f.error || wo.error || w.error || p.error || a.error || assetRows.error || si.error;
       if (firstError) throw firstError;
+      assertReportRowsComplete(inv.data, inv.count, 'الفواتير');
+      assertReportRowsComplete(f.data, f.count, 'الأعطال');
+      assertReportRowsComplete(wo.data, wo.count, 'أوامر الصيانة');
+      assertReportRowsComplete(assetRows.data, assetRows.count, 'الأصول');
+      assertReportRowsComplete(si.data, si.count, 'التوقفات');
       setData({
         customers: c.count || 0,
         meters: m.count || 0,
@@ -74,11 +87,12 @@ export function ReportsPage() {
         interruptions: si.data || [],
       });
     } catch (err) {
+      if (requestGeneration !== fetchGeneration.current) return;
       setError(err instanceof Error ? err.message : 'فشل تحميل البيانات');
     } finally {
-      setLoading(false);
+      if (requestGeneration === fetchGeneration.current) setLoading(false);
     }
-  }, [currentProject, periodStartAt, periodEndExclusiveAt]);
+  }, [currentProject, periodStartAt, periodEndExclusiveAt, validPeriod]);
 
   useEffect(() => { fetchData(false); }, [fetchData]);
 
@@ -98,7 +112,7 @@ export function ReportsPage() {
   }, [currentProject, periodStart, periodEnd, periodEndExclusive, validPeriod]);
 
   useEffect(() => {
-    if (!currentProject || !periodStart || !periodEnd) return;
+    if (!currentProject || !validPeriod) return;
     let active = true;
     void supabase.rpc('mizan_operational_report', {
       p_project_id: currentProject.id,
@@ -296,8 +310,9 @@ export function ReportsPage() {
 
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         <button disabled={!validPeriod} onClick={() => void fetchData(true)} className="btn-primary flex items-center gap-2 disabled:opacity-50"><Activity size={16} /> تطبيق الفترة</button>
-        <input aria-label="بداية الفترة" type="date" className="input-field w-auto" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
-        <input aria-label="نهاية الفترة" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
+        <input aria-label="بداية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" type="date" className="input-field w-auto" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
+        <input aria-label="نهاية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
+        {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
         <button onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
       </div>
 
