@@ -22,6 +22,24 @@ export function CopilotPage() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const projectScopeVersion = useRef(0);
+  const activeProjectId = useRef(currentProject?.id ?? null);
+
+  // Invalidate outstanding responses synchronously when the rendered project changes.
+  const renderedProjectId = currentProject?.id ?? null;
+  if (activeProjectId.current !== renderedProjectId) {
+    activeProjectId.current = renderedProjectId;
+    projectScopeVersion.current += 1;
+  }
+
+  useEffect(() => {
+    setMessages([{
+      role: 'assistant',
+      content: 'مرحباً! أنا مساعد ميزان. يمكنني الإجابة على أسئلتك حول بيانات المشروع الحالي - الإنتاج، الاستهلاك، الفواتير، الأعطال، والمزيد. كيف أساعدك اليوم؟',
+    }]);
+    setInput('');
+    setLoading(false);
+  }, [currentProject?.id]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -35,13 +53,13 @@ export function CopilotPage() {
     'ما إنتاج المياه اليومي؟',
   ];
 
-  const processQuery = async (query: string): Promise<ChatMessage> => {
-    if (!currentProject) {
+  const processQuery = async (query: string, projectId: string | undefined): Promise<ChatMessage> => {
+    if (!projectId) {
       return { role: 'assistant', content: 'الرجاء اختيار مشروع أولاً.' };
     }
 
     const { data: aiResult, error: aiError } = await supabase.functions.invoke('mizan-copilot', {
-      body: { project_id: currentProject.id, question: query },
+      body: { project_id: projectId, question: query },
     });
 
     if (!aiError && aiResult?.answer) {
@@ -62,20 +80,26 @@ export function CopilotPage() {
   const handleSend = async (text?: string) => {
     const query = (text || input).trim();
     if (!query || loading) return;
+    const requestProjectId = currentProject?.id;
+    const requestScopeVersion = projectScopeVersion.current;
     setMessages((prev) => [...prev, { role: 'user', content: query }]);
     setInput('');
     setLoading(true);
     try {
-      const response = await processQuery(query);
+      const response = await processQuery(query, requestProjectId);
+      if (requestScopeVersion !== projectScopeVersion.current) return;
       setMessages((prev) => [...prev, response]);
     } catch (error) {
       console.error('MIZAN Copilot request threw unexpectedly:', error);
+      if (requestScopeVersion !== projectScopeVersion.current) return;
       setMessages((prev) => [...prev, {
         role: 'assistant',
         content: 'تعذر إكمال التحليل بسبب خطأ في الاتصال. لم يتم استخدام بيانات بديلة أو احتساب مؤشرات محلياً.',
       }]);
     } finally {
-      setLoading(false);
+      if (requestScopeVersion === projectScopeVersion.current) {
+        setLoading(false);
+      }
     }
   };
 
