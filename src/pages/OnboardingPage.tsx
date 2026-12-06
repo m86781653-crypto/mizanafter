@@ -41,6 +41,11 @@ export function OnboardingPage() {
       });
       if (signUpError) throw signUpError;
 
+      if (data.user?.identities?.length === 0) {
+        setError('هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول أو التواصل مع المسؤول.');
+        return;
+      }
+
       if (data.session) {
         setNotice('تم إنشاء الحساب وربطه بالمشروع. سيتم نقلك الآن.');
         window.setTimeout(() => { window.location.href = '/'; }, 500);

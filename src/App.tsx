@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ProjectProvider } from '@/context/ProjectContext';
 import { Layout } from '@/components/Layout';
@@ -43,7 +43,19 @@ const roleAccess: Record<UserRole, PageId[]> = {
 function AuthedApp(){
   const {profile,loading}=useAuth();
   const [pageSelection,setPageSelection]=useState<{userId:string;page:PageId}|null>(null);
-  if (typeof window !== 'undefined' && window.location.pathname === '/onboarding') return <OnboardingPage/>;
+  const isOnboardingRoute = typeof window !== 'undefined' && window.location.pathname === '/onboarding';
+
+  useEffect(() => {
+    if (isOnboardingRoute && !loading && profile) {
+      window.location.replace('/');
+    }
+  }, [isOnboardingRoute, loading, profile]);
+
+  if (isOnboardingRoute) {
+    if (loading) return <div className="min-h-screen flex items-center justify-center bg-neutral-50"><p>جاري التحميل...</p></div>;
+    if (profile) return null;
+    return <OnboardingPage />;
+  }
   const isRecoveryFlow=typeof window!=='undefined' && window.location.hash.includes('type=recovery');
 
   if(isRecoveryFlow)return <ResetPasswordPage/>;

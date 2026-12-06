@@ -32,6 +32,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Verify MRX persistence and ambiguous-outcome recovery in Chromium
         run: npx playwright test --config=playwright.mrx.config.ts
+      - name: Verify onboarding and authenticated-route behavior in Chromium
+        run: npx playwright test --config=playwright.onboarding.config.ts
       - name: Verify offline photo acknowledgement ordering
         run: |
           node --input-type=module <<'NODE'
