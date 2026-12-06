@@ -1,6 +1,13 @@
 [auth]
 signing_keys_path = "./signing_keys.json"
 
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/mizan_before_auth_user_created"
+
+[local_smtp]
+enabled = true
+
 [functions.create-project]
 verify_jwt = true
 entrypoint = "./functions/create-project/index.ts"

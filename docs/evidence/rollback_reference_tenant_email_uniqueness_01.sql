@@ -10,6 +10,8 @@ BEGIN
 END;
 $$;
 
+-- Disable the before-user-created hook in Auth configuration before full rollback.
+DROP FUNCTION IF EXISTS public.mizan_before_auth_user_created(jsonb);
 DROP TRIGGER mizan_auth_email_changed ON auth.users;
 DROP TRIGGER mizan_profile_email_changed ON public.profiles;
 DROP TRIGGER mizan_slot_email_changed ON private.subtenant_user_slots;

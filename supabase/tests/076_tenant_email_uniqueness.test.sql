@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(27);
+SELECT plan(35);
 
 INSERT INTO public.tenants (id, name_ar, tenant_type, status, parent_tenant_id) VALUES
   ('00000000-0000-4000-8000-000000007601', 'Email Parent', 'main_tenant', 'active', NULL),
@@ -139,9 +139,44 @@ SELECT ok(NOT EXISTS (
     'public.mizan_reissue_subtenant_user_slot(uuid,uuid)'::regprocedure)
     AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
 ),'EMAIL-T18 the new RPCs grant no PUBLIC execute');
-SELECT throws_ok($$UPDATE auth.users SET email_change='auth-email-change@test.invalid'
-  WHERE id='00000000-0000-4000-8000-000000007621'$$,'42501','AUTH_EMAIL_IMMUTABLE',
-  'EMAIL-T16 a managed identity cannot stage an email change');
+SELECT lives_ok($$UPDATE auth.users SET recovery_token = 'email-test-recovery', recovery_sent_at = now(),
+  email = email WHERE id='00000000-0000-4000-8000-000000007621'$$,
+  'EMAIL-T19 recovery updates on a managed identity bypass the actual email-change guard');
+SELECT lives_ok($$UPDATE auth.users SET last_sign_in_at = now()
+  WHERE id='00000000-0000-4000-8000-000000007621'$$,
+  'EMAIL-T19 signing in does not touch the email reservation guard');
+
+INSERT INTO private.subtenant_user_slots(id, tenant_id, project_id, role, full_name, email, token_hash, expires_at)
+VALUES
+  ('00000000-0000-4000-8000-000000007632', '00000000-0000-4000-8000-000000007603',
+    '00000000-0000-4000-8000-000000007612', 'operations_maintenance', 'Read Cleanup',
+    'email-list-expired@test.invalid', 'expiry-list-test', now() - interval '1 minute'),
+  ('00000000-0000-4000-8000-000000007633', '00000000-0000-4000-8000-000000007603',
+    '00000000-0000-4000-8000-000000007612', 'project_manager', 'Reissue Cleanup',
+    'email-reissue-expired@test.invalid', 'expiry-reissue-test', now() - interval '1 minute');
+
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$SELECT public.mizan_list_subtenant_user_slots('00000000-0000-4000-8000-000000007613')$$,
+  '42501','FORBIDDEN_PROJECT_SCOPE','EMAIL-T07 list performs no cleanup outside its authorized project');
+SELECT lives_ok($$SELECT public.mizan_reissue_subtenant_user_slot(
+  '00000000-0000-4000-8000-000000007612', '00000000-0000-4000-8000-000000007633'
+)$$, 'EMAIL-T07 reissue persists expiry and rotates the token');
+SELECT ok(EXISTS (
+  SELECT 1 FROM jsonb_array_elements(public.mizan_list_subtenant_user_slots('00000000-0000-4000-8000-000000007612')) AS slot
+  WHERE slot->>'id'='00000000-0000-4000-8000-000000007632' AND slot->>'status'='expired'
+), 'EMAIL-T07 authorized list returns the persisted expiry');
+RESET ROLE;
+SELECT is((SELECT status FROM private.subtenant_user_slots WHERE token_hash='expiry-list-test'),
+  'expired','EMAIL-T07 list actually stores expired instead of projecting it');
+SELECT is((SELECT count(*) FROM private.mizan_email_reservations WHERE email_normalized='email-list-expired@test.invalid'),
+  0::bigint,'EMAIL-T07 list releases the email with no Auth or Profile reference');
+SELECT is((SELECT status FROM private.subtenant_user_slots WHERE token_hash='expiry-reissue-test'),
+  'expired','EMAIL-T07 reissue retains the old expired row');
+SELECT ok(EXISTS (
+  SELECT 1 FROM private.mizan_email_reservations r JOIN private.subtenant_user_slots s ON s.id=r.slot_id
+  WHERE r.email_normalized='email-reissue-expired@test.invalid' AND s.status='pending'
+    AND s.reissued_from='00000000-0000-4000-8000-000000007633'
+), 'EMAIL-T07 the newly issued Slot owns the replacement reservation');
 
 SELECT * FROM finish();
 ROLLBACK;

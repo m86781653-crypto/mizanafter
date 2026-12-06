@@ -264,3 +264,31 @@ test('an authenticated account without a profile can redeem a reissued token', a
   await page.getByRole('button', { name: 'ربط الحساب' }).click();
   await expect(page.getByRole('heading', { name: 'تغيير كلمة المرور', exact: true })).toBeVisible();
 });
+
+test('EMAIL-T19 unconfirmed successful signup renders the same public notice', async ({ page }) => {
+  await page.route('https://test.supabase.co/auth/v1/signup', route => route.fulfill({
+    json: { id: testUserId, email: 'fresh@example.test', identities: [{ id: testUserId }] },
+  }));
+  await page.goto('/onboarding');
+  const fields = page.locator('form input');
+  await fields.nth(0).fill('fresh@example.test');
+  await fields.nth(1).fill('valid-test-token');
+  await fields.nth(2).fill('StrongPass#123');
+  await fields.nth(3).fill('StrongPass#123');
+  await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
+  await expect(page.getByText('إذا أمكن تفعيل الحساب، اتبع تعليمات البريد الإلكتروني أو سجّل الدخول.')).toBeVisible();
+  await expect(page).toHaveURL('/onboarding');
+});
+
+test('EMAIL-T19 login errors do not reveal Auth account errors', async ({ page }) => {
+  await page.route('https://test.supabase.co/auth/v1/token?**', route => route.fulfill({
+    status: 400,
+    json: { message: 'Email not confirmed' },
+  }));
+  await page.goto('/');
+  await page.locator('input[type=email]').fill('unconfirmed@example.test');
+  await page.locator('input[type=password]').fill('StrongPass#123');
+  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+  await expect(page.getByText('تعذر إكمال تسجيل الدخول. يرجى المحاولة مرة أخرى.')).toBeVisible();
+  await expect(page.getByText('Email not confirmed')).toHaveCount(0);
+});
