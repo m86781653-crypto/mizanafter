@@ -38,7 +38,7 @@ BEGIN
     now(),
     '','','','','','','','',
     '{"provider":"email","providers":["email"]}'::jsonb,
-    '{"full_name":"DBV Runtime User","role":"operations_maintenance","must_change_password":false}'::jsonb,
+    '{"full_name":"DBV Runtime User","must_change_password":false}'::jsonb,
     now(),now()
   );
 END
