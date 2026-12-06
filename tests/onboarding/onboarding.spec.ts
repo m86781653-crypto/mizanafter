@@ -51,7 +51,7 @@ test('login page exposes the onboarding activation route', async ({ page }) => {
   await expect(page.getByRole('link', { name: 'لديك رمز تهيئة؟ تفعيل الحساب' })).toHaveAttribute('href', '/onboarding');
 });
 
-test('duplicate signup identities array is rejected without success notice', async ({ page }) => {
+test('duplicate signup produces the same public notice as other unconfirmed outcomes', async ({ page }) => {
   await mockSupabase(page);
   await page.goto('/onboarding');
   const fields = page.locator('form input');
@@ -60,8 +60,36 @@ test('duplicate signup identities array is rejected without success notice', asy
   await fields.nth(2).fill('StrongPass#123');
   await fields.nth(3).fill('StrongPass#123');
   await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
-  await expect(page.getByText('هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول أو التواصل مع المسؤول.')).toBeVisible();
+  await expect(page.getByText('إذا أمكن تفعيل الحساب، اتبع تعليمات البريد الإلكتروني أو سجّل الدخول.')).toBeVisible();
   await expect(page.getByText('تم إنشاء الحساب.', { exact: false })).toHaveCount(0);
+});
+
+test('EMAIL-T19 a rejected signup shows the same response as a duplicate identity', async ({ page }) => {
+  await page.route('https://test.supabase.co/auth/v1/signup', route => route.fulfill({
+    status: 422,
+    json: { message: 'Internal Auth details' },
+  }));
+  await page.goto('/onboarding');
+  const fields = page.locator('form input');
+  await fields.nth(0).fill('unknown@example.test');
+  await fields.nth(1).fill('invalid-test-token');
+  await fields.nth(2).fill('StrongPass#123');
+  await fields.nth(3).fill('StrongPass#123');
+  await page.getByRole('button', { name: 'إنشاء الحساب' }).click();
+  await expect(page.getByText('إذا أمكن تفعيل الحساب، اتبع تعليمات البريد الإلكتروني أو سجّل الدخول.')).toBeVisible();
+  await expect(page.getByText('Internal Auth details')).toHaveCount(0);
+});
+
+test('EMAIL-T19 password recovery hides account-dependent backend responses', async ({ page }) => {
+  await page.route('https://test.supabase.co/auth/v1/recover?**', route => route.fulfill({
+    status: 422,
+    json: { message: 'Unknown account' },
+  }));
+  await page.goto('/');
+  await page.locator('input[type=email]').fill('unknown@example.test');
+  await page.getByRole('button', { name: /نسيت كلمة المرور/ }).click();
+  await expect(page.getByText('إذا كان الحساب مسجلاً، ستصلك تعليمات استعادة كلمة المرور.')).toBeVisible();
+  await expect(page.getByText('Unknown account')).toHaveCount(0);
 });
 
 test('authenticated user with an existing profile is redirected away from onboarding', async ({ page }) => {
@@ -145,4 +173,94 @@ test('login claims a pending onboarding token and loads the created profile', as
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'تغيير كلمة المرور', exact: true })).toBeVisible();
   expect(claimed).toBe(true);
+});
+
+test('governance issues, rotates and closes an invitation without re-reading its token', async ({ page }) => {
+  const parentId = '00000000-0000-4000-8000-000000000313';
+  const projectId = '00000000-0000-4000-8000-000000000314';
+  const profile = {
+    id: testUserId, email: 'authority@example.test', full_name: 'Test Authority',
+    role: 'central_governance', tenant_id: parentId, must_change_password: false,
+  };
+  await page.addInitScript(session => {
+    localStorage.setItem('sb-test-auth-token', JSON.stringify(session));
+  }, sessionPayload());
+  await mockSupabase(page, { profile });
+  let slot: { id: string; role: string; status: string } | undefined;
+  await page.route('https://test.supabase.co/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/rest/v1/tenants') {
+      await route.fulfill({ json: { id: parentId, tenant_type: 'main_tenant', status: 'active' } });
+    } else if (path === '/rest/v1/projects') {
+      await route.fulfill({ json: [{ id: projectId, name_ar: 'Test Project', status: 'active' }] });
+    } else if (path.endsWith('/mizan_list_project_users')) {
+      await route.fulfill({ json: { users: [] } });
+    } else if (path.endsWith('/mizan_list_subtenant_user_slots')) {
+      await route.fulfill({ json: slot ? [slot] : [] });
+    } else if (path.endsWith('/mizan_issue_subtenant_user_slot')) {
+      expect(request.postDataJSON()).toMatchObject({
+        p_project_id: projectId, p_role: 'project_manager', p_email: 'invite@example.test',
+      });
+      slot = { id: 'first-slot', role: 'project_manager', status: 'pending' };
+      await route.fulfill({ json: { ...slot, onboarding_token: 'test-token-first' } });
+    } else if (path.endsWith('/mizan_reissue_subtenant_user_slot')) {
+      expect(request.postDataJSON()).toEqual({ p_project_id: projectId, p_slot_id: 'first-slot' });
+      slot = { id: 'second-slot', role: 'project_manager', status: 'pending' };
+      await route.fulfill({ json: { ...slot, onboarding_token: 'test-token-second' } });
+    } else if (path.endsWith('/mizan_revoke_subtenant_user_slot')) {
+      expect(request.postDataJSON()).toEqual({ p_project_id: projectId, p_slot_id: 'second-slot' });
+      slot = { id: 'second-slot', role: 'project_manager', status: 'revoked' };
+      await route.fulfill({ json: slot });
+    } else if (path.startsWith('/rest/v1/') && !path.startsWith('/rest/v1/rpc/') && path !== '/rest/v1/profiles') {
+      await route.fulfill({ json: [] });
+    } else {
+      await route.fallback();
+    }
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'مستخدمو المشروع', exact: true }).click();
+  const manager = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'مدير المشروع' }) });
+  await manager.getByRole('button', { name: 'إصدار دعوة', exact: true }).click();
+  await page.getByLabel('الاسم الكامل').fill('Test Manager');
+  await page.getByLabel('البريد الإلكتروني').fill('invite@example.test');
+  await page.getByRole('button', { name: 'إصدار', exact: true }).click();
+  await expect(page.getByText('test-token-first')).toBeVisible();
+  await page.getByRole('button', { name: 'إغلاق' }).click();
+  await expect(page.getByText('test-token-first')).toHaveCount(0);
+  await manager.getByRole('button', { name: 'إعادة إصدار الدعوة' }).click();
+  await expect(page.getByText('test-token-second')).toBeVisible();
+  await page.getByRole('button', { name: 'إغلاق' }).click();
+  await manager.getByRole('button', { name: 'إلغاء الدعوة' }).click();
+  await expect(manager.getByText('دعوة ملغاة')).toBeVisible();
+});
+
+test('an authenticated account without a profile can redeem a reissued token', async ({ page }) => {
+  const profile = {
+    id: testUserId, full_name: 'Test Claimant', email: 'existing@example.test',
+    role: 'project_manager', must_change_password: true,
+  };
+  await page.addInitScript(session => {
+    localStorage.setItem('sb-test-auth-token', JSON.stringify(session));
+  }, sessionPayload());
+  let claimed = false;
+  await mockSupabase(page);
+  await page.route('https://test.supabase.co/rest/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/rest/v1/profiles') {
+      await route.fulfill({ json: claimed ? profile : null });
+    } else if (path.endsWith('/mizan_claim_subtenant_user_slot')) {
+      expect(route.request().postDataJSON()).toEqual({ p_onboarding_token: 'rotation-test-token' });
+      claimed = true;
+      await route.fulfill({ json: { must_change_password: true } });
+    } else {
+      await route.fallback();
+    }
+  });
+
+  await page.goto('/onboarding');
+  await page.locator('input[autocomplete=one-time-code]').fill('rotation-test-token');
+  await page.getByRole('button', { name: 'ربط الحساب' }).click();
+  await expect(page.getByRole('heading', { name: 'تغيير كلمة المرور', exact: true })).toBeVisible();
 });

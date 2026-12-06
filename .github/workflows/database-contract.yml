@@ -666,6 +666,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/075_login_claim_schema_resolution.test.sql
 
+      - name: Run tenant email uniqueness and invitation lifecycle contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/076_tenant_email_uniqueness.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash

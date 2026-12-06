@@ -12,23 +12,30 @@ VALUES
   ('00000000-0000-4000-8000-000000007511', 'Claim Test A', '00000000-0000-4000-8000-000000007501', 'active'),
   ('00000000-0000-4000-8000-000000007512', 'Claim Test B', '00000000-0000-4000-8000-000000007502', 'active');
 
-INSERT INTO auth.users (id, aud, role, email, email_confirmed_at)
-VALUES
-  ('00000000-0000-4000-8000-000000007521', 'authenticated', 'authenticated', 'claim-user@test.invalid', now()),
-  ('00000000-0000-4000-8000-000000007522', 'authenticated', 'authenticated', 'claim-other@test.invalid', now());
-
 INSERT INTO private.subtenant_user_slots
   (id, tenant_id, project_id, role, full_name, email, token_hash, expires_at)
 VALUES
   ('00000000-0000-4000-8000-000000007531', '00000000-0000-4000-8000-000000007501',
    '00000000-0000-4000-8000-000000007511', 'meter_reader', 'Claim User', 'claim-user@test.invalid',
-   encode(extensions.digest('claim-test-valid', 'sha256'), 'hex'), now() + interval '1 hour'),
+   encode(extensions.digest('claim-test-valid', 'sha256'), 'hex'), now() + interval '1 hour');
+
+INSERT INTO auth.users (id, aud, role, email, email_confirmed_at, raw_user_meta_data)
+VALUES
+  ('00000000-0000-4000-8000-000000007521', 'authenticated', 'authenticated', 'claim-user@test.invalid', now(),
+   '{"onboarding_token":"claim-test-valid"}'),
+  ('00000000-0000-4000-8000-000000007522', 'authenticated', 'authenticated', 'claim-other@test.invalid', now(), '{}');
+
+-- Recreate historical drift only in this transaction. The first invitation
+-- followed the real reservation path. All claim assertions use client roles.
+ALTER TABLE private.subtenant_user_slots DISABLE TRIGGER mizan_slot_email_changed;
+INSERT INTO private.subtenant_user_slots
+  (id, tenant_id, project_id, role, full_name, email, token_hash, expires_at)
+VALUES
   ('00000000-0000-4000-8000-000000007532', '00000000-0000-4000-8000-000000007501',
    '00000000-0000-4000-8000-000000007511', 'collection_officer', 'Other User', 'claim-other@test.invalid',
-   encode(extensions.digest('claim-test-expired', 'sha256'), 'hex'), now() - interval '1 hour'),
-  ('00000000-0000-4000-8000-000000007533', '00000000-0000-4000-8000-000000007502',
-   '00000000-0000-4000-8000-000000007512', 'project_manager', 'Rebind User', 'claim-user@test.invalid',
-   encode(extensions.digest('claim-test-rebind', 'sha256'), 'hex'), now() + interval '1 hour');
+   encode(extensions.digest('claim-test-expired', 'sha256'), 'hex'), now() - interval '1 hour');
+ALTER TABLE private.subtenant_user_slots ENABLE TRIGGER mizan_slot_email_changed;
+
 
 SET LOCAL ROLE anon;
 SELECT throws_ok(
@@ -74,6 +81,16 @@ SELECT is(
   '{"tenant_id":"00000000-0000-4000-8000-000000007501","project_id":"00000000-0000-4000-8000-000000007511","role":"meter_reader","must_change_password":true}'::jsonb,
   'valid token returns the assigned scope and password-change requirement'
 );
+RESET ROLE;
+ALTER TABLE private.subtenant_user_slots DISABLE TRIGGER mizan_slot_email_changed;
+INSERT INTO private.subtenant_user_slots
+  (id, tenant_id, project_id, role, full_name, email, token_hash, expires_at)
+VALUES
+  ('00000000-0000-4000-8000-000000007533', '00000000-0000-4000-8000-000000007502',
+   '00000000-0000-4000-8000-000000007512', 'project_manager', 'Rebind User', 'claim-user@test.invalid',
+   encode(extensions.digest('claim-test-rebind', 'sha256'), 'hex'), now() + interval '1 hour');
+ALTER TABLE private.subtenant_user_slots ENABLE TRIGGER mizan_slot_email_changed;
+SET LOCAL ROLE authenticated;
 SELECT throws_ok(
   $$SELECT public.mizan_claim_subtenant_user_slot('claim-test-rebind')$$,
   'P0001', 'USER_ALREADY_PROVISIONED', 'F-ONB-06 rejects a second claim for a different scope'
