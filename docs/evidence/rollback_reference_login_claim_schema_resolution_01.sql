@@ -1,0 +1,86 @@
+-- Local pg_get_functiondef snapshot before LOGIN-CLAIM-SCHEMA-RESOLUTION-01.
+-- Baseline: 873669d3cf3ccc316ffd01d79bf3a21c2cc77d2a.
+
+CREATE OR REPLACE FUNCTION public.mizan_claim_subtenant_user_slot(p_onboarding_token text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_slot record;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'AUTH_REQUIRED' USING errcode = '42501';
+  END IF;
+
+  IF nullif(trim(p_onboarding_token), '') IS NULL THEN
+    RAISE EXCEPTION 'ONBOARDING_TOKEN_REQUIRED' USING errcode = '22023';
+  END IF;
+
+  SELECT s.*
+  INTO v_slot
+  FROM private.subtenant_user_slots s
+  WHERE s.token_hash = encode(digest(trim(p_onboarding_token), 'sha256'), 'hex')
+    AND s.status = 'pending'
+    AND s.expires_at > now()
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ONBOARDING_TOKEN_INVALID' USING errcode = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM auth.users u
+    WHERE u.id = v_uid
+      AND lower(u.email) = lower(v_slot.email)
+  ) THEN
+    RAISE EXCEPTION 'ONBOARDING_EMAIL_MISMATCH' USING errcode = '42501';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.profiles p
+    WHERE p.id = v_uid
+  ) THEN
+    RAISE EXCEPTION 'USER_ALREADY_PROVISIONED' USING errcode = 'P0001';
+  END IF;
+
+  INSERT INTO public.profiles (
+    id, email, full_name, role, project_id, tenant_id, must_change_password
+  )
+  VALUES (
+    v_uid, v_slot.email, v_slot.full_name, v_slot.role,
+    v_slot.project_id, v_slot.tenant_id, true
+  );
+
+  UPDATE private.subtenant_user_slots
+  SET status = 'claimed',
+      claimed_user_id = v_uid,
+      claimed_at = now()
+  WHERE id = v_slot.id;
+
+  INSERT INTO public.audit_logs (
+    table_name, record_id, action, user_id, actor_user_id, entity_type,
+    entity_id, new_values, result, reason
+  )
+  VALUES (
+    'profiles', v_uid, 'CREATE', v_uid, v_uid, 'user', v_uid,
+    jsonb_build_object(
+      'tenant_id', v_slot.tenant_id,
+      'project_id', v_slot.project_id,
+      'role', v_slot.role
+    ),
+    'accepted', 'subtenant_onboarding_claimed'
+  );
+
+  RETURN jsonb_build_object(
+    'tenant_id', v_slot.tenant_id,
+    'project_id', v_slot.project_id,
+    'role', v_slot.role,
+    'must_change_password', true
+  );
+END
+$function$;
