@@ -80,3 +80,69 @@ test('authenticated user with an existing profile is redirected away from onboar
   await page.goto('/onboarding');
   await expect(page).toHaveURL('/');
 });
+
+test('LOGIN-F08 displays the generic error when password sign-in times out', async ({ page }) => {
+  await page.clock.install();
+  let finishRequest!: () => void;
+  const pending = new Promise<void>(resolve => { finishRequest = resolve; });
+  await page.route('https://test.supabase.co/auth/v1/token?**', async route => {
+    await pending;
+    await route.abort();
+  });
+
+  try {
+    await page.goto('/');
+    await page.locator('input[type=email]').fill('existing@example.test');
+    await page.locator('input[type=password]').fill('StrongPass#123');
+    await Promise.all([
+      page.waitForRequest(request => new URL(request.url()).pathname === '/auth/v1/token'),
+      page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click(),
+    ]);
+    await page.clock.fastForward(16_000);
+    await expect(page.getByText('تعذر إكمال تسجيل الدخول. يرجى المحاولة مرة أخرى.', { exact: true })).toBeVisible();
+  } finally {
+    finishRequest();
+  }
+});
+
+test('login claims a pending onboarding token and loads the created profile', async ({ page }) => {
+  const token = 'claim-test-token';
+  const session = sessionPayload();
+  const user = { ...session.user, user_metadata: { onboarding_token: token } };
+  const profile = {
+    id: testUserId,
+    email: user.email,
+    full_name: 'New Claim User',
+    role: 'project_manager',
+    project_id: '00000000-0000-4000-8000-000000000222',
+    tenant_id: '00000000-0000-4000-8000-000000000333',
+    must_change_password: true,
+  };
+  let claimed = false;
+  await mockSupabase(page, { profile });
+  await page.route('https://test.supabase.co/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/auth/v1/token') {
+      await route.fulfill({ json: { ...session, user } });
+    } else if (path === '/rest/v1/profiles' && !claimed) {
+      await route.fulfill({ body: 'null', contentType: 'application/json' });
+    } else if (path === '/rest/v1/rpc/mizan_claim_subtenant_user_slot') {
+      expect(request.postDataJSON()).toEqual({ p_onboarding_token: token });
+      claimed = true;
+      await route.fulfill({ json: { must_change_password: true } });
+    } else if (path === '/auth/v1/user' && request.method() === 'PUT') {
+      expect(request.postDataJSON()).toMatchObject({ data: { onboarding_token: null } });
+      await route.fulfill({ json: { ...user, user_metadata: {} } });
+    } else {
+      await route.fallback();
+    }
+  });
+
+  await page.goto('/');
+  await page.locator('input[type=email]').fill(user.email);
+  await page.locator('input[type=password]').fill('StrongPass#123');
+  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'تغيير كلمة المرور', exact: true })).toBeVisible();
+  expect(claimed).toBe(true);
+});
