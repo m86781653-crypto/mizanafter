@@ -75,7 +75,9 @@ export function ProjectsPage() {
       });
 
       if (setupError || !setup) {
-        const message = (setupError as any)?.context?.message || setupError?.message || 'فشل إنشاء المستأجر والمشروع والحسابات.';
+        const message = setupError?.message === 'EMAIL_NOT_AVAILABLE'
+          ? 'البريد الإلكتروني غير متاح'
+          : 'فشل إنشاء المستأجر والمشروع والحسابات.';
         throw new Error(message);
       }
 
@@ -185,7 +187,7 @@ export function ProjectsPage() {
       <Modal open={showForm} onClose={() => setShowForm(false)} title="إنشاء مستأجر فرعي ومشروع مع 4 حسابات مستخدمين" size="lg">
         <div className="mb-4 flex items-start gap-2 px-4 py-3 rounded-xl bg-primary-50 text-primary-700 text-sm">
           <UserCheck size={18} className="shrink-0 mt-0.5" />
-          <span>سيتم إنشاء المشروع وإنشاء 4 خانات تهيئة للحسابات. كل مستخدم ينشئ حسابه بنفسه عبر رمز التهيئة ويحدد كلمة المرور الخاصة به. لا يستخدم هذا المسار service_role.</span>
+          <span>سيتم إنشاء المشروع وإنشاء 4 خانات تهيئة للحسابات. كل مستخدم ينشئ حسابه بنفسه عبر رمز التهيئة ويحدد كلمة المرور الخاصة به.</span>
         </div>
 
         {error && (

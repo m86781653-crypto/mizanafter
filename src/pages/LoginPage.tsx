@@ -20,10 +20,9 @@ export function LoginPage() {
     try {
       const result = await signIn(email.trim(), password);
       if (result.error) {
-        setError(result.error === 'Invalid login credentials' ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة' : result.error);
+        setError('تعذر إكمال تسجيل الدخول. يرجى المحاولة مرة أخرى.');
       }
-    } catch (error) {
-      console.error('Login UI failed:', error);
+    } catch {
       setError('تعذر إكمال تسجيل الدخول. يرجى المحاولة مرة أخرى.');
     } finally {
       setLoading(false);
@@ -40,13 +39,11 @@ export function LoginPage() {
     }
     setResetLoading(true);
     try {
-      const result = await requestPasswordReset(normalizedEmail);
-      if (result.error) {
-        setError(result.error);
-      } else {
-        setResetMessage('تم إرسال رابط استعادة كلمة المرور إلى بريدك الإلكتروني إذا كان الحساب مسجلاً.');
-      }
+      await requestPasswordReset(normalizedEmail);
+    } catch {
+      // The same public response covers all recovery outcomes.
     } finally {
+      setResetMessage('إذا كان الحساب مسجلاً، ستصلك تعليمات استعادة كلمة المرور.');
       setResetLoading(false);
     }
   };

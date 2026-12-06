@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 import { AlertCircle, CheckCircle2, KeyRound, Scale } from 'lucide-react';
 
 export function OnboardingPage() {
+  const { user, refreshProfile } = useAuth();
   const [token, setToken] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -15,8 +17,29 @@ export function OnboardingPage() {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    const invitation = token.trim();
+    if (user) {
+      if (!invitation) {
+        setError('أدخل رمز التهيئة.');
+        return;
+      }
+      setLoading(true);
+      try {
+        const { error: claimError } = await supabase.rpc('mizan_claim_subtenant_user_slot', {
+          p_onboarding_token: invitation,
+        });
+        if (claimError) throw claimError;
+        setToken('');
+        await refreshProfile();
+      } catch {
+        setError('تعذر إتمام التهيئة. تحقق من الرمز أو تواصل مع المسؤول.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
     const normalizedEmail = email.trim().toLowerCase();
-    if (!token.trim() || !normalizedEmail || !password) {
+    if (!invitation || !normalizedEmail || !password) {
       setError('أدخل البريد الإلكتروني ورمز التهيئة وكلمة المرور.');
       return;
     }
@@ -31,30 +54,18 @@ export function OnboardingPage() {
 
     setLoading(true);
     try {
-      const { data, error: signUpError } = await supabase.auth.signUp({
+      await supabase.auth.signUp({
         email: normalizedEmail,
         password,
         options: {
-          data: { onboarding_token: token.trim() },
+          data: { onboarding_token: invitation },
           emailRedirectTo: window.location.origin + '/',
         },
       });
-      if (signUpError) throw signUpError;
-
-      if (data.user?.identities?.length === 0) {
-        setError('هذا البريد الإلكتروني مسجل مسبقاً. يرجى تسجيل الدخول أو التواصل مع المسؤول.');
-        return;
-      }
-
-      if (data.session) {
-        setNotice('تم إنشاء الحساب وربطه بالمشروع. سيتم نقلك الآن.');
-        window.setTimeout(() => { window.location.href = '/'; }, 500);
-      } else {
-        setNotice('تم إنشاء الحساب. افتح رسالة تأكيد البريد، ثم سجّل الدخول. سيُربط الحساب تلقائياً برمز التهيئة.');
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر إنشاء الحساب.');
+    } catch {
+      // Keep the public response independent of account and invitation state.
     } finally {
+      setNotice('إذا أمكن تفعيل الحساب، اتبع تعليمات البريد الإلكتروني أو سجّل الدخول.');
       setLoading(false);
     }
   };
@@ -65,16 +76,18 @@ export function OnboardingPage() {
         <div className="flex flex-col items-center mb-7">
           <div className="p-3 rounded-2xl bg-gradient-to-br from-primary-600 to-primary-800 text-white shadow-lg mb-4"><Scale size={34} /></div>
           <h1 className="text-2xl font-bold text-neutral-900">تهيئة حساب ميزان AI</h1>
-          <p className="text-sm text-neutral-500 mt-1 text-center">أنشئ حسابك بنفسك دون استخدام service_role</p>
+          <p className="text-sm text-neutral-500 mt-1 text-center">{user ? 'استخدم رمز الدعوة لربط حسابك بالمشروع.' : 'استخدم رمز الدعوة لتفعيل حسابك.'}</p>
         </div>
         <form onSubmit={submit} className="space-y-4">
-          <div><label className="label-field">البريد الإلكتروني</label><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" dir="ltr" /></div>
+          {!user && <div><label className="label-field">البريد الإلكتروني</label><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" dir="ltr" /></div>}
           <div><label className="label-field">رمز التهيئة</label><input required value={token} onChange={(e) => setToken(e.target.value)} className="input-field font-mono" dir="ltr" autoComplete="one-time-code" /></div>
+          {!user && <>
           <div><label className="label-field">كلمة المرور الجديدة</label><input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="input-field" dir="ltr" /></div>
           <div><label className="label-field">تأكيد كلمة المرور</label><input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} className="input-field" dir="ltr" /></div>
+          </>}
           {error && <div className="flex items-start gap-2 rounded-xl bg-error-50 text-error-700 px-4 py-3 text-sm"><AlertCircle size={18} className="mt-0.5 shrink-0" /><span>{error}</span></div>}
           {notice && <div className="flex items-start gap-2 rounded-xl bg-success-50 text-success-700 px-4 py-3 text-sm"><CheckCircle2 size={18} className="mt-0.5 shrink-0" /><span>{notice}</span></div>}
-          <button type="submit" disabled={loading} className="btn-primary w-full flex items-center justify-center gap-2"><KeyRound size={18} />{loading ? 'جاري إنشاء الحساب...' : 'إنشاء الحساب'}</button>
+          <button type="submit" disabled={loading} className="btn-primary w-full flex items-center justify-center gap-2"><KeyRound size={18} />{loading ? 'جارٍ التحقق...' : user ? 'ربط الحساب' : 'إنشاء الحساب'}</button>
         </form>
         <button onClick={() => { window.location.href = '/'; }} className="w-full mt-3 text-sm text-primary-700 hover:text-primary-900">العودة لتسجيل الدخول</button>
       </div>

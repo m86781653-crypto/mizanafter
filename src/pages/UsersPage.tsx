@@ -29,8 +29,33 @@ const roleOrder: ProjectUser['role'][] = [
   'operations_maintenance',
 ];
 
+type Slot = {
+  id: string;
+  role: ProjectUser['role'];
+  status: 'pending' | 'claimed' | 'revoked' | 'expired' | 'quarantined';
+  expires_at: string;
+};
+
+const slotLabels: Record<Slot['status'], string> = {
+  pending: 'دعوة معلقة',
+  claimed: 'مرتبطة بحساب',
+  revoked: 'دعوة ملغاة',
+  expired: 'دعوة منتهية',
+  quarantined: 'تحتاج مراجعة إدارية',
+};
+
 export function UsersPage() {
   const { currentProject, isCentralTenant } = useProject();
+  if (!isCentralTenant || !currentProject) return null;
+  return <ProjectUsers key={currentProject.id} projectId={currentProject.id} />;
+}
+
+function ProjectUsers({ projectId }: { projectId: string }) {
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const [issueRole, setIssueRole] = useState<ProjectUser['role'] | null>(null);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [issuedToken, setIssuedToken] = useState<string | null>(null);
   const [users, setUsers] = useState<ProjectUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
@@ -41,24 +66,22 @@ export function UsersPage() {
   const [editPhone, setEditPhone] = useState('');
 
   const loadUsers = useCallback(async () => {
-    if (!currentProject || !isCentralTenant) {
-      setUsers([]);
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
-      const { data, error: rpcError } = await supabase.rpc('mizan_list_project_users', {
-        p_project_id: currentProject.id,
-      });
-      if (rpcError) throw rpcError;
-      setUsers((data?.users || []) as ProjectUser[]);
+      const [userResult, slotResult] = await Promise.all([
+        supabase.rpc('mizan_list_project_users', { p_project_id: projectId }),
+        supabase.rpc('mizan_list_subtenant_user_slots', { p_project_id: projectId }),
+      ]);
+      if (userResult.error || slotResult.error) throw new Error('تعذر تحميل مستخدمي المشروع ودعواته.');
+      setUsers((userResult.data?.users || []) as ProjectUser[]);
+      setSlots((slotResult.data || []) as Slot[]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'تعذر تحميل مستخدمي المشروع.');
     } finally {
       setLoading(false);
     }
-  }, [currentProject, isCentralTenant]);
+  }, [projectId]);
 
   useEffect(() => { void loadUsers(); }, [loadUsers]);
 
@@ -103,14 +126,35 @@ export function UsersPage() {
     setEditing(null);
   };
 
-  if (!isCentralTenant) return null;
+  const changeInvitation = async (action: 'issue' | 'revoke' | 'reissue', slot?: Slot) => {
+    setWorking('invitation');
+    setError(null);
+    setNotice(null);
+    try {
+      const params = action === 'issue'
+        ? { p_project_id: projectId, p_role: issueRole, p_full_name: inviteName, p_email: inviteEmail }
+        : { p_project_id: projectId, p_slot_id: slot?.id };
+      const { data, error: rpcError } = await supabase.rpc(`mizan_${action}_subtenant_user_slot`, params);
+      if (rpcError) {
+        throw new Error(rpcError.message === 'EMAIL_NOT_AVAILABLE'
+          ? 'البريد الإلكتروني غير متاح'
+          : 'تعذر إتمام إجراء الدعوة.');
+      }
+      setIssueRole(null);
+      setIssuedToken(data?.onboarding_token ?? null);
+      await loadUsers();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'تعذر إتمام إجراء الدعوة.');
+    } finally {
+      setWorking(null);
+    }
+  };
 
   return (
     <div className="space-y-6 animate-fade-in" dir="rtl">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900">مستخدمو المشروع</h1>
-          <p className="text-sm text-neutral-500 mt-1">إدارة الهوية التشغيلية عبر RLS وRPCs المقيّدة، دون service_role.</p>
         </div>
         <button onClick={() => void loadUsers()} className="btn-secondary flex items-center gap-2" disabled={loading}>
           <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> تحديث
@@ -123,6 +167,7 @@ export function UsersPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {roleOrder.map((role) => {
           const user = users.find((u) => u.role === role);
+          const slot = slots.find((entry) => entry.role === role);
           return (
             <div key={role} className="card p-5">
               <div className="flex items-center justify-between gap-3 mb-4">
@@ -137,9 +182,21 @@ export function UsersPage() {
               </div>
 
               {!user ? (
-                <p className="text-sm text-warning-700 bg-warning-50 rounded-lg p-3">
-                  لا يوجد حساب مرتبط. استخدم رمز التهيئة الذي أنشأته الحوكمة، ثم افتح صفحة /onboarding.
-                </p>
+                <div className="space-y-2">
+                  <p className="text-sm">{slot ? slotLabels[slot.status] : 'الدور شاغر'}</p>
+                  {slot?.status === 'pending' && (
+                    <button className="btn-secondary" disabled={!!working || loading}
+                      onClick={() => void changeInvitation('revoke', slot)}>إلغاء الدعوة</button>
+                  )}
+                  {slot && slot.status !== 'claimed' && slot.status !== 'quarantined' && (
+                    <button className="btn-secondary" disabled={!!working || loading}
+                      onClick={() => void changeInvitation('reissue', slot)}>إعادة إصدار الدعوة</button>
+                  )}
+                  {(!slot || slot.status === 'revoked' || slot.status === 'expired') && (
+                    <button className="btn-primary" disabled={!!working || loading}
+                      onClick={() => { setInviteName(''); setInviteEmail(''); setIssueRole(role); }}>إصدار دعوة</button>
+                  )}
+                </div>
               ) : (
                 <>
                   <div className="space-y-2 text-sm mb-4">
@@ -169,6 +226,19 @@ export function UsersPage() {
       <div className="rounded-xl border border-primary-100 bg-primary-50 px-4 py-3 text-sm text-primary-800">
         لا يحتفظ النظام بكلمات المرور ولا ينشئها نيابةً عن المستخدمين. إنشاء الحساب يتم عبر Supabase Auth من جهاز المستخدم، ثم يثبت ارتباطه بالمشروع بواسطة رمز التهيئة.
       </div>
+
+      <Modal open={!!issueRole} onClose={() => setIssueRole(null)} title="إصدار دعوة">
+        <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void changeInvitation('issue'); }}>
+          {error && <p role="alert" className="text-error-700">{error}</p>}
+          <label className="block">الاسم الكامل<input required className="input-field" value={inviteName} onChange={(event) => setInviteName(event.target.value)} /></label>
+          <label className="block">البريد الإلكتروني<input required type="email" className="input-field" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} dir="ltr" /></label>
+          <button className="btn-primary" disabled={!!working}>إصدار</button>
+        </form>
+      </Modal>
+      <Modal open={!!issuedToken} onClose={() => setIssuedToken(null)} title="رمز التهيئة">
+        <p className="mb-2">انسخ الرمز الآن. يظهر مرة واحدة.</p>
+        <code className="block break-all" dir="ltr">{issuedToken}</code>
+      </Modal>
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title="تعديل بيانات المستخدم">
         {editing && (
