@@ -85,6 +85,11 @@ export function LoginPage() {
               <Mail size={17} />{resetLoading ? 'جاري إرسال الرابط...' : 'نسيت كلمة المرور؟'}
             </button>
           </form>
+          <div className="mt-5 text-center">
+            <a href="/onboarding" className="text-sm font-medium text-primary-700 hover:text-primary-900 underline-offset-4 hover:underline">
+              لديك رمز تهيئة؟ تفعيل الحساب
+            </a>
+          </div>
           <div className="mt-6 pt-6 border-t border-neutral-200 text-center"><p className="text-xs text-neutral-400">نظام إنتاجي - جميع العمليات مسجلة ومؤمنة</p></div>
         </div>
         <p className="text-center text-xs text-primary-300/70 mt-6">ميزان AI v1.0 - جميع الحقوق محفوظة</p>

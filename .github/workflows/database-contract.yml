@@ -658,6 +658,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/073_wp07_copilot_rls_project_isolation.test.sql
 
+      - name: Run onboarding claim no-rebinding contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/074_claim_prevent_rebinding_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash
