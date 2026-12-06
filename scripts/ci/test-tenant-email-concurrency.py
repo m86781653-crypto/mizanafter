@@ -54,6 +54,7 @@ def main():
     tenant_a, tenant_b, project_a, project_b, slot_a, slot_b, user, parent, actor, claimant = (
         str(uuid4()) for _ in range(10)
     )
+    rotated_slot, alternate_claimant = str(uuid4()), str(uuid4())
     suffix = uuid4().hex[:10]
     slot_email = f"slot-race-{suffix}@test.invalid"
     auth_email = f"auth-race-{suffix}@test.invalid"
@@ -85,31 +86,35 @@ def main():
                 slot(tenant_b, project_b, slot_b, auth_email), "EMAIL_NOT_AVAILABLE", suffix)
         assert sql(f"SELECT slot_id IS NULL AND auth_user_id='{user}' FROM private.mizan_email_reservations WHERE email_normalized='{auth_email}';") == "t"
         print("EMAIL-T05: the Auth/Slot race preserved the single Auth owner.")
-        claim_email = f"claim-race-{suffix}@test.invalid"
-        token = f"claim-race-{suffix}"
-        sql(f"""BEGIN;
-            INSERT INTO private.subtenant_user_slots(id,tenant_id,project_id,role,full_name,email,token_hash)
-            VALUES ('{slot_b}','{tenant_b}','{project_b}','meter_reader','Race Claimant','{claim_email}',
-                encode(extensions.digest('{token}', 'sha256'), 'hex'));
-            INSERT INTO auth.users(id,aud,role,email,raw_user_meta_data)
-            VALUES ('{claimant}','authenticated','authenticated','{claim_email}',
-                jsonb_build_object('onboarding_token','{token}'));
-            COMMIT;""")
         def authenticated(actor_id, statement):
             return f"""SET ROLE authenticated; SET request.jwt.claims =
                 '{{"sub":"{actor_id}","role":"authenticated"}}'; {statement}"""
 
-        compete(authenticated(claimant, f"DO $$ BEGIN PERFORM public.mizan_claim_subtenant_user_slot('{token}'); END $$"),
-                authenticated(actor, f"SELECT public.mizan_revoke_subtenant_user_slot('{project_b}','{slot_b}')"),
-                "SLOT_NOT_REVOCABLE", suffix)
-        assert sql(f"SELECT status FROM private.subtenant_user_slots WHERE id='{slot_b}';") == "claimed"
-        print("EMAIL-T11: a concurrent revoke waited for Claim and preserved the claimed slot.")
+        for action, slot_role, claim_slot, claim_user, expected in (
+            ("revoke", "meter_reader", slot_b, claimant, "SLOT_NOT_REVOCABLE"),
+            ("reissue", "collection_officer", rotated_slot, alternate_claimant, "SLOT_NOT_REISSUABLE"),
+        ):
+            claim_email = f"claim-{action}-{suffix}@test.invalid"
+            token = f"claim-{action}-{suffix}"
+            sql(f"""BEGIN;
+                INSERT INTO private.subtenant_user_slots(id,tenant_id,project_id,role,full_name,email,token_hash)
+                VALUES ('{claim_slot}','{tenant_b}','{project_b}','{slot_role}','Race Claimant','{claim_email}',
+                    encode(extensions.digest('{token}', 'sha256'), 'hex'));
+                INSERT INTO auth.users(id,aud,role,email,raw_user_meta_data)
+                VALUES ('{claim_user}','authenticated','authenticated','{claim_email}',
+                    jsonb_build_object('onboarding_token','{token}'));
+                COMMIT;""")
+            claim = f"DO $$ BEGIN PERFORM public.mizan_claim_subtenant_user_slot('{token}'); END $$"
+            manage = f"SELECT public.mizan_{action}_subtenant_user_slot('{project_b}','{claim_slot}')"
+            compete(authenticated(claim_user, claim), authenticated(actor, manage), expected, suffix)
+            assert sql(f"SELECT status FROM private.subtenant_user_slots WHERE id='{claim_slot}';") == "claimed"
+            print(f"EMAIL-T11: concurrent {action} waited for Claim and preserved the claimed slot.")
     finally:
         sql(f"""BEGIN;
-            DELETE FROM private.subtenant_user_slots WHERE id IN ('{slot_a}','{slot_b}');
-            DELETE FROM public.audit_logs WHERE record_id IN ('{claimant}','{slot_a}','{slot_b}');
-            DELETE FROM public.profiles WHERE id IN ('{actor}','{claimant}');
-            DELETE FROM auth.users WHERE id IN ('{user}','{actor}','{claimant}');
+            DELETE FROM private.subtenant_user_slots WHERE id IN ('{slot_a}','{slot_b}','{rotated_slot}');
+            DELETE FROM public.audit_logs WHERE record_id IN ('{claimant}','{alternate_claimant}','{slot_a}','{slot_b}','{rotated_slot}');
+            DELETE FROM public.profiles WHERE id IN ('{actor}','{claimant}','{alternate_claimant}');
+            DELETE FROM auth.users WHERE id IN ('{user}','{actor}','{claimant}','{alternate_claimant}');
             DELETE FROM public.projects WHERE id IN ('{project_a}','{project_b}');
             DELETE FROM public.tenants WHERE id IN ('{tenant_a}','{tenant_b}');
             DELETE FROM public.tenants WHERE id='{parent}';

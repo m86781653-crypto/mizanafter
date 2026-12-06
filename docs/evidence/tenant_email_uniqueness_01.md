@@ -21,7 +21,7 @@ The existing Claim function body and ACL remain intact. Contract 075 uses mainte
 | T06 | `scripts/ci/test-tenant-email-rollback.sh` replays the migration with a historical collision and verifies successful application, quarantine and refusal of a new owner. |
 | T07 | Contract 076 verifies persisted expiry during issue or revoke and reuse of a role and free email. Persistence on a rejected direct Claim remains open. |
 | T08–T10 | Contract 076 verifies that an Auth identity retains the reservation, idempotent closing, rotation, rejection of the old token and same-scope reissue. |
-| T11 | The concurrency script verifies Claim versus concurrent revoke. Concurrent reissue follows the same Slot lock, but that interleaving was not independently exercised. |
+| T11 | The concurrency script verifies Claim versus concurrent revoke and Claim versus concurrent reissue. |
 | T12–T14 | Contracts 074–076 verify Profile, Slot and audit writes, rejection cases and F-ONB-06. |
 | T15–T18 | Contracts 039, 043 and 076 verify password-state compatibility, email immutability, scope denial, restricted roles and reads without tokens. |
 | T19 | Chromium verifies uniform rendered onboarding and recovery messages and LOGIN-F08. Direct Auth HTTP parity remains open. |
