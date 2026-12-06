@@ -66,6 +66,10 @@ try {
   const invalidInvite = await auth('signup', { email: invited, password, data: { onboarding_token: 'invalid' } }, [422]);
   const absentInvite = await auth('signup', { email: invited, password }, [422]);
   assert.equal(sql(`SELECT count(*) FROM auth.users WHERE email IN ('${invited}','${unknown}');`), '0');
+  const roleRejected = await auth('signup', {
+    email: invited, password, data: { onboarding_token: invitation, role: ' Operations_Maintenance ' },
+  }, [422]);
+  assert.equal(sql(`SELECT count(*) FROM auth.users WHERE email='${invited}';`), '0');
   const accepted = await auth('signup', { email: invited, password, data: { onboarding_token: invitation } }, [200]);
   assert.equal(sql(`SELECT count(*) FROM auth.users WHERE email='${invited}';`), '1');
 
@@ -79,6 +83,7 @@ try {
 
   console.log('EMAIL-T19 signup (duplicate, unknown invalid, invited invalid, invited missing, invited valid, unreserved):',
     duplicate, invalidUnknown, invalidInvite, absentInvite, accepted, ordinarySignup);
+  console.log('EMAIL-WP05-F01 signup with a valid token and restricted role:', roleRejected);
   console.log('EMAIL-T19 recover (existing, unknown):', recoverExisting, recoverUnknown);
   console.log('EMAIL-T19 login (existing wrong, unknown wrong, existing valid):', existingLogin, unknownLogin, validLogin);
 } finally {

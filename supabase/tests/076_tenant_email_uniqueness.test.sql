@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(35);
+SELECT plan(39);
 
 INSERT INTO public.tenants (id, name_ar, tenant_type, status, parent_tenant_id) VALUES
   ('00000000-0000-4000-8000-000000007601', 'Email Parent', 'main_tenant', 'active', NULL),
@@ -177,6 +177,25 @@ SELECT ok(EXISTS (
   WHERE r.email_normalized='email-reissue-expired@test.invalid' AND s.status='pending'
     AND s.reissued_from='00000000-0000-4000-8000-000000007633'
 ), 'EMAIL-T07 the newly issued Slot owns the replacement reservation');
+
+-- The trigger is the write-time guard even when Auth preflight is absent.
+SELECT throws_ok($$INSERT INTO auth.users (id,aud,role,email,raw_user_meta_data,raw_app_meta_data)
+  VALUES ('00000000-0000-4000-8000-000000007641','authenticated','authenticated','role-user@test.invalid',
+    '{"role":" Operations_Maintenance "}','{"role":"viewer"}')$$,
+  '42501','CONTROLLED_ROLE_PROVISIONING_REQUIRED','EMAIL-WP05-F01 rejects a restricted user metadata role');
+SELECT throws_ok($$INSERT INTO auth.users (id,aud,role,email,raw_user_meta_data,raw_app_meta_data)
+  VALUES ('00000000-0000-4000-8000-000000007642','authenticated','authenticated','role-app@test.invalid',
+    '{"role":"viewer"}','{"role":"central_governance"}')$$,
+  '42501','CONTROLLED_ROLE_PROVISIONING_REQUIRED','EMAIL-WP05-F01 rejects a restricted app metadata role');
+SELECT throws_ok($$INSERT INTO auth.users (id,aud,role,email,raw_user_meta_data,raw_app_meta_data)
+  VALUES ('00000000-0000-4000-8000-000000007643','authenticated','authenticated','role-both@test.invalid',
+    '{"role":"project_manager"}','{"role":"platform_admin"}')$$,
+  '42501','CONTROLLED_ROLE_PROVISIONING_REQUIRED','EMAIL-WP05-F01 rejects restricted roles in both metadata sources');
+SELECT ok(NOT EXISTS (SELECT 1 FROM auth.users WHERE email IN (
+  'role-user@test.invalid','role-app@test.invalid','role-both@test.invalid'
+)) AND NOT EXISTS (SELECT 1 FROM private.mizan_email_reservations WHERE email_normalized IN (
+  'role-user@test.invalid','role-app@test.invalid','role-both@test.invalid'
+)), 'EMAIL-WP05-F01 rejected identities leave no Auth row or reservation');
 
 SELECT * FROM finish();
 ROLLBACK;
