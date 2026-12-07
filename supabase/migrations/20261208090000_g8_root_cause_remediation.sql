@@ -312,7 +312,7 @@ as $$
         order by i.issue_date nulls last, i.created_at nulls last, i.id
       ) as opening_balance
     from public.invoices i
-    where i.project_id = p_project_id
+    where i.project_id = p_project_id and i.status is distinct from 'void'
   )
   select charges.customer_id, greatest(sum(movement) + max(opening_balance), 0)
   from charges

@@ -107,10 +107,18 @@ export const faultStatusLabels: Record<string, string> = {
   closed: 'مغلقة',
 };
 
+export const workOrderTypeLabels: Record<string, string> = {
+  corrective: 'تصحيحي', preventive: 'وقائي', emergency: 'طارئ', inspection: 'فحص',
+};
+export const workOrderPriorityLabels: Record<string, string> = {
+  low: 'منخفضة', medium: 'متوسطة', high: 'مرتفعة', critical: 'حرجة', urgent: 'عاجلة',
+};
 export const workOrderStatusLabels: Record<string, string> = {
   open: 'مفتوح',
   in_progress: 'قيد التنفيذ',
   completed: 'مكتمل',
+  closed: 'مغلق',
+  review_required: 'يتطلب مراجعة',
   cancelled: 'ملغي',
   on_hold: 'موقف',
 };

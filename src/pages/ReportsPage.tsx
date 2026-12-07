@@ -6,7 +6,7 @@ import { PeriodClosure } from '@/components/PeriodClosure';
 import { useProject } from '@/context/ProjectContext';
 import { StatCard } from '@/components/ui/StatCard';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
-import { formatNumber, formatCurrency, formatDate } from '@/lib/utils';
+import { formatNumber, formatCurrency, formatDate, workOrderTypeLabels, workOrderPriorityLabels, workOrderStatusLabels } from '@/lib/utils';
 import { assertReportRowsComplete, getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange, isValidIsoDate, toYemenBoundaryUtc, serializeCsv } from '@/lib/report-utils';
 import {
   BarChart3, Droplets, Users, Receipt, AlertTriangle,
@@ -179,7 +179,7 @@ export function ReportsPage() {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
     if (type === 'maintenance') {
       const reportLabel = `${periodStart} → ${periodEnd}`;
-      const rows = data.workOrders.map((w: any) => `<tr><td>${escapeHtml(w.work_order_number)}</td><td>${escapeHtml(w.type)}</td><td>${escapeHtml(w.priority)}</td><td>${escapeHtml(w.status)}</td><td>${escapeHtml(w.assigned_to || '—')}</td><td>${escapeHtml(formatDate(w.scheduled_date))}</td><td>${escapeHtml(formatDate(w.completed_date))}</td><td>${escapeHtml(formatDate(w.closed_at))}</td></tr>`).join('');
+      const rows = data.workOrders.map((w: any) => `<tr><td>${escapeHtml(w.work_order_number)}</td><td>${escapeHtml(workOrderTypeLabels[w.type] || 'غير محدد')}</td><td>${escapeHtml(workOrderPriorityLabels[w.priority] || 'غير محدد')}</td><td>${escapeHtml(workOrderStatusLabels[w.status] || 'غير محدد')}</td><td>${escapeHtml(w.assigned_to || '—')}</td><td>${escapeHtml(formatDate(w.scheduled_date))}</td><td>${escapeHtml(formatDate(w.completed_date))}</td><td>${escapeHtml(formatDate(w.closed_at))}</td></tr>`).join('');
       const m = maintenanceReport || {};
       printReport(`تقرير الصيانة - ${reportLabel}`, `<div class="grid">
         <div class="card"><div class="label">أوامر الصيانة المنشأة</div><div class="value">${m.work_orders_created ?? 0}</div></div>
