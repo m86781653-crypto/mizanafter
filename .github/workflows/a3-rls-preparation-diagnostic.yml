@@ -50,6 +50,11 @@ jobs:
           supabase gen signing-key --algorithm ES256 --append >/dev/null
           diagnostics_dir="$RUNNER_TEMP/a3-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
+          # Superseded A3 is preserved in Git and excluded only from this replay.
+          legacy="supabase/migrations/20261201120000_a3_rls_migration_apply_and_verify.sql"
+          archived="$(mktemp "$RUNNER_TEMP/a3-legacy.XXXXXX")"
+          mv "$legacy" "$archived"
+          trap 'mv "$archived" "$legacy"' EXIT
           if ! supabase start > "$RUNNER_TEMP/a3-supabase-start.log" 2>&1; then
             python3 scripts/ci/diagnose-supabase-startup.py "$RUNNER_TEMP/a3-supabase-start.log" "$diagnostics_dir/attempt-1.json" --attempt 1 \
               || echo "::warning::Sanitized startup diagnostics could not be completed."

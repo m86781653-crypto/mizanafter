@@ -1,9 +1,80 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const apiUrl = process.env.API_URL;
 const publicKey = process.env.LOCAL_PUBLIC_API_KEY;
 const password = 'A3IsolatedOnly#Run463165#2026';
 if (!apiUrl || !publicKey) throw new Error('A3 Auth test requires the local API URL and public API key');
+
+const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
+assert(loopback.has(new URL(apiUrl).hostname), 'A3 Auth tests require loopback');
+const dbUrl = process.env.DB_URL;
+if (dbUrl) assert(loopback.has(new URL(dbUrl).hostname), 'A3 seed requires loopback Postgres');
+
+const ids = new Map();
+const run = randomUUID().slice(0, 8);
+function fixtureId(template) {
+  if (!ids.has(template)) ids.set(template, randomUUID());
+  return ids.get(template);
+}
+function fixtureEmail(template) {
+  return template.replace('@test.invalid', `-${run}@test.invalid`);
+}
+function sql(input) {
+  const args = ['-XqAt', '-v', 'ON_ERROR_STOP=1'];
+  const command = dbUrl ? 'psql' : 'docker';
+  const params = dbUrl ? [...args, dbUrl] : [
+    'exec', '-i', 'supabase_db_mizanafter-supabase', 'psql', ...args, '-U', 'postgres', '-d', 'postgres',
+  ];
+  execFileSync(command, params, { input, stdio: ['pipe', 'ignore', 'inherit'] });
+}
+
+const seed = ['runtime_operational_cycle_e2e_fixture.sql', 'a3_rls_authorization_fixture.sql']
+  .map(name => readFileSync(new URL(name, import.meta.url), 'utf8')
+    .replace(/00000000-0000-4000-8000-0000000009\d{2}/g, fixtureId)
+    .replace(/[a-z0-9-]+@test\.invalid/g, fixtureEmail)).join('\n');
+const readerId = randomUUID();
+const adminId = randomUUID();
+const readerEmail = fixtureEmail('a3-reader@test.invalid');
+const adminEmail = fixtureEmail('a3-platform@test.invalid');
+const disposableProject = randomUUID();
+const tariffId = randomUUID();
+const tierId = randomUUID();
+const logId = randomUUID();
+const faultId = randomUUID();
+const outsideWell = randomUUID();
+sql(`BEGIN;
+${seed}
+INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,
+  confirmation_token,recovery_token,email_change,email_change_token_new,email_change_token_current,
+  phone_change,phone_change_token,reauthentication_token,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+SELECT id,'00000000-0000-0000-0000-000000000000','authenticated','authenticated',email,
+  extensions.crypt('${password}',extensions.gen_salt('bf',10)),now(),
+  '','','','','','','','','{"provider":"email","providers":["email"]}','{}',now(),now()
+FROM (VALUES ('${readerId}'::uuid,'${readerEmail}'),('${adminId}'::uuid,'${adminEmail}')) AS actor(id,email);
+INSERT INTO auth.identities(user_id,provider_id,identity_data,provider,created_at,updated_at)
+SELECT id,id::text,jsonb_build_object('sub',id,'email',email,'email_verified',true),'email',now(),now()
+FROM auth.users WHERE id IN ('${readerId}','${adminId}');
+INSERT INTO public.profiles(id,email,full_name,role,tenant_id,project_id,must_change_password) VALUES
+ ('${readerId}','${readerEmail}','A3 Meter Reader','meter_reader',
+    '${fixtureId('00000000-0000-4000-8000-000000000922')}','${fixtureId('00000000-0000-4000-8000-000000000924')}',false),
+ ('${adminId}','${adminEmail}','A3 Platform Admin','platform_admin',NULL,NULL,false);
+INSERT INTO public.projects(id,name_ar,tenant_id,status) VALUES
+ ('${disposableProject}','A3 Disposable Project','${fixtureId('00000000-0000-4000-8000-000000000922')}','active');
+INSERT INTO public.tariffs(id,project_id,name_ar,customer_type)
+VALUES ('${tariffId}','${fixtureId('00000000-0000-4000-8000-000000000924')}','A3 Test Tariff','residential');
+INSERT INTO public.tariff_tiers(id,tariff_id,from_m3,to_m3,price_per_m3)
+VALUES ('${tierId}','${tariffId}',0,10,1);
+INSERT INTO public.ai_logs(id,project_id,operation)
+VALUES ('${logId}','${fixtureId('00000000-0000-4000-8000-000000000924')}','a3-compatibility-test');
+INSERT INTO public.wells(id,project_id,code,name_ar,status)
+VALUES ('${outsideWell}','${fixtureId('00000000-0000-4000-8000-000000000938')}',
+  'A3-OUTSIDE-WELL','A3 Outside Well','operational');
+INSERT INTO public.faults(id,project_id,fault_number)
+VALUES ('${faultId}','${fixtureId('00000000-0000-4000-8000-000000000924')}','A3-COMPAT-FAULT');
+COMMIT;`);
 
 const users = {
   alpha: 'a3-alpha@test.invalid',
@@ -77,13 +148,12 @@ async function rpc(session, name, args) {
   return api(session, `rpc/${name}`, 'POST', args);
 }
 
-const [alpha, beta, central, projectManager, collector] = await Promise.all([
-  signIn(users.alpha), signIn(users.beta), signIn(users.central),
-  signIn(users.projectManager), signIn(users.collector),
+const [alpha, beta, central, projectManager, collector, reader, admin] = await Promise.all([
+  ...Object.values(users).map(email => signIn(fixtureEmail(email))), signIn(readerEmail), signIn(adminEmail),
 ]);
 
-const alphaProject = '00000000-0000-4000-8000-000000000924';
-const betaProject = '00000000-0000-4000-8000-000000000925';
+const alphaProject = fixtureId('00000000-0000-4000-8000-000000000924');
+const betaProject = fixtureId('00000000-0000-4000-8000-000000000925');
 
 // Cross-tenant isolation: real Auth-issued sessions, independent Alpha and Beta users.
 const alphaWells = rows(await api(alpha, 'wells?select=id,project_id'), 'Alpha wells');
@@ -98,8 +168,8 @@ const centralProfiles = rows(
   await api(central, `profiles?select=id,role,project_id&project_id=eq.${alphaProject}`),
   'Central child-project user profiles'
 );
-assert.equal(centralProfiles.length, 3,
-  'Central with governance.users.manage must see the three eligible Alpha child-project users');
+assert.equal(centralProfiles.length, 4,
+  'Central with governance.users.manage must see the four eligible Alpha child-project users');
 assert.ok(centralProfiles.every(profile => profile.project_id === alphaProject),
   'Central profile visibility escaped the selected child project');
 
@@ -121,6 +191,10 @@ for (const table of ['customers', 'meters', 'meter_readings', 'invoices', 'payme
 }
 assertEmpty(await api(central, 'water_production_meters?select=id,project_id'),
   'Central raw water-production meter boundary');
+for (const [role, session] of Object.entries({ operations: alpha, reader })) {
+  const meters = rows(await api(session, 'water_production_meters?select=project_id'), `${role} production meters`);
+  assert.deepEqual(meters.map(row => row.project_id), [alphaProject], `${role} sees only its own production meters`);
+}
 
 // Explicitly approved B-policy preservation. This positive result is tracked separately as A3-RLS-REV-02.
 const centralInterruptions = rows(
@@ -130,9 +204,9 @@ const centralInterruptions = rows(
 assert.equal(centralInterruptions.length, 1,
   'the explicitly preserved B service-interruption SELECT policy must remain effective');
 
-// Project-manager authorization: both delete policies and insert/update policies must work through Auth.
+// Project-manager authorization through Auth, including preserved table-grant denials.
 const updatedCustomer = oneRow(
-  await api(projectManager, 'customers?id=eq.00000000-0000-4000-8000-000000000942&select=id,notes', 'PATCH', {
+  await api(projectManager, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000942')}&select=id,notes`, 'PATCH', {
     notes: 'Project-manager update through preserved update-policy composition',
   }),
   'project_manager customer update'
@@ -140,21 +214,20 @@ const updatedCustomer = oneRow(
 assert.ok(updatedCustomer.id, 'project_manager customer update did not return the affected row');
 
 assertEmpty(
-  await api(alpha, 'customers?id=eq.00000000-0000-4000-8000-000000000948&select=id,notes', 'PATCH', {
+  await api(alpha, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000948')}&select=id,notes`, 'PATCH', {
     notes: 'cross-tenant write must not pass',
   }),
   'Alpha cross-tenant customer update through preserved B policy'
 );
 
-const deletedMeter = oneRow(
-  await api(projectManager, 'meters?id=eq.00000000-0000-4000-8000-000000000941&select=id', 'DELETE'),
-  'project_manager meter delete'
-);
-assert.ok(deletedMeter.id, 'project_manager meter delete did not return the affected row');
+const meterPath = `meters?id=eq.${fixtureId('00000000-0000-4000-8000-000000000941')}&select=id`;
+const deniedMeterDelete = await api(projectManager, meterPath, 'DELETE');
+assert.equal(deniedMeterDelete.status, 403, 'project-manager direct meter DELETE remains blocked by table grants');
+oneRow(await api(projectManager, meterPath), 'meter remains after direct delete denial');
 
 const deniedCustomerDelete = await api(
   projectManager,
-  'customers?id=eq.00000000-0000-4000-8000-000000000940&select=id',
+  `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000940')}&select=id`,
   'DELETE'
 );
 assert.ok([200, 204, 401, 403].includes(deniedCustomerDelete.status),
@@ -164,7 +237,7 @@ if (Array.isArray(deniedCustomerDelete.data)) {
     'customer DELETE unexpectedly returned an affected row; del_customers is out of scope');
 }
 const customerAfterDeniedDelete = rows(
-  await api(projectManager, 'customers?id=eq.00000000-0000-4000-8000-000000000940&select=id', 'GET'),
+  await api(projectManager, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000940')}&select=id`, 'GET'),
   'project_manager customer remains after denied DELETE'
 );
 assert.equal(customerAfterDeniedDelete.length, 1,
@@ -207,8 +280,9 @@ assert.equal(Number(updatedKpi.data_completeness), 100, 'project_manager KPI upd
 
 // Maker-checker: the collector records through the RPC; the separate project-manager Auth session approves.
 const recorded = await rpc(collector, 'mizan_record_payment', {
-  p_invoice_id: '00000000-0000-4000-8000-000000000944',
+  p_invoice_id: fixtureId('00000000-0000-4000-8000-000000000944'),
   p_amount: 10,
+  p_client_payment_id: randomUUID(),
   p_payment_method: 'cash',
   p_reference_number: 'A3-AUTH-COLLECTOR-01',
   p_notes: 'Synthetic isolated CI maker-checker test',
@@ -230,12 +304,35 @@ assert.ok(approvalActorMatches, 'payment approval was not attributed to the auth
 
 // Self-approval must fail with the explicit invariant, not a generic permission failure.
 const selfApproval = await rpc(projectManager, 'mizan_review_payment', {
-  p_payment_id: '00000000-0000-4000-8000-000000000946',
+  p_payment_id: fixtureId('00000000-0000-4000-8000-000000000946'),
   p_decision: 'approved',
   p_reason: 'Self-approval negative test',
 });
 assert.equal(selfApproval.status, 400, `self-approval should be rejected (HTTP ${selfApproval.status})`);
 assert.equal(selfApproval.error?.message, 'PAYMENT_SELF_APPROVAL_FORBIDDEN',
   'self-approval did not return PAYMENT_SELF_APPROVAL_FORBIDDEN');
+
+assert.equal(oneRow(await api(central, `faults?id=eq.${faultId}&select=id`), 'central control read').id, faultId);
+assertEmpty(await api(central, `tariff_tiers?id=eq.${tierId}&select=id`), 'central tariff tier read');
+assert.equal(oneRow(await api(reader, `tariff_tiers?id=eq.${tierId}&select=id`), 'reader tariff tier read').id, tierId);
+const deniedTierWrite = await api(reader, `tariff_tiers?id=eq.${tierId}&select=id,price_per_m3`, 'PATCH', { price_per_m3: 9 });
+assert([200, 403].includes(deniedTierWrite.status), `denied tier write HTTP ${deniedTierWrite.status}`);
+if (deniedTierWrite.status === 200) assertEmpty(deniedTierWrite, 'reader tariff tier update');
+assert.equal(Number(oneRow(await api(projectManager, `tariff_tiers?id=eq.${tierId}&select=price_per_m3`),
+  'tariff tier remains intact').price_per_m3), 1);
+assertEmpty(await api(central, `wells?id=eq.${outsideWell}&select=id`), 'central unrelated portfolio read');
+assert.equal(oneRow(await api(admin, `wells?id=eq.${outsideWell}&select=id`), 'platform admin unrelated well').id, outsideWell);
+assertEmpty(await api(central, `ai_logs?id=eq.${logId}&select=id`), 'central AI log read');
+assertEmpty(await api(projectManager, `ai_logs?id=eq.${logId}&select=id`), 'manager AI log read');
+assert.equal(oneRow(await api(admin, `ai_logs?id=eq.${logId}&select=id`), 'platform admin AI log read').id, logId);
+
+for (const [role, session] of Object.entries({ projectManager, reader, collector, operations: alpha })) {
+  assert.equal(rows(await api(session, `wells?project_id=eq.${alphaProject}&select=id`), `${role} own well`).length, 1);
+  assertEmpty(await api(session, `wells?project_id=eq.${betaProject}&select=id`), `${role} foreign well`);
+  assertEmpty(await api(session, `projects?id=eq.${disposableProject}&select=id`, 'DELETE'), `${role} direct project delete`);
+}
+assertEmpty(await api(central, `projects?id=eq.${disposableProject}&select=id`, 'DELETE'), 'central direct project delete');
+assert.equal(oneRow(await api(admin, `projects?id=eq.${disposableProject}&select=id`, 'DELETE'),
+  'platform admin project delete').id, disposableProject);
 
 console.log('A3 Auth behavior: PASS — cross-tenant isolation, Central boundaries, preserved B interaction, project_manager operations, Maker-Checker with separate Auth sessions.');

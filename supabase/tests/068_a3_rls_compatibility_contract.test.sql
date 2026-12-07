@@ -1,0 +1,79 @@
+BEGIN;
+SELECT plan(14);
+
+CREATE TEMP TABLE expected_project_reads(table_name text, permission text) ON COMMIT DROP;
+INSERT INTO expected_project_reads VALUES
+ ('assets','governance.portfolio.read'),('kpi_snapshots','governance.portfolio.read'),
+ ('pumps','governance.portfolio.read'),('tanks','governance.portfolio.read'),('wells','governance.portfolio.read'),
+ ('faults','governance.control.read'),('maintenance_work_orders','governance.control.read'),
+ ('customers',NULL),('invoices',NULL),('meter_readings',NULL),('meters',NULL),
+ ('notifications',NULL),('payments',NULL),('tariffs',NULL);
+
+SELECT is((SELECT count(*) FROM expected_project_reads e JOIN pg_policies p ON p.tablename=e.table_name
+  WHERE schemaname='public' AND cmd='SELECT' AND permissive='PERMISSIVE'
+    AND roles=ARRAY['authenticated']::name[]
+    AND qual ~ 'mizan_can_access_project\(project_id\)'
+    AND qual ~ 'SELECT private.mizan_user_role\('
+    AND qual ~ 'SELECT private.mizan_has_permission\(''project.read'''
+    AND qual ~ '<> ''central_governance'''
+    AND (e.permission IS NULL OR position(quote_literal(e.permission) IN qual) > 0)
+),14::bigint,'all fourteen SELECT policies enforce project scope and cached role/permission gates');
+
+SELECT ok(NOT EXISTS (
+  SELECT 1 FROM pg_policies WHERE schemaname='public' AND permissive='PERMISSIVE'
+  AND tablename IN (SELECT table_name FROM expected_project_reads UNION ALL
+                    VALUES ('tariff_tiers'),('audit_logs'),('ai_logs'),('projects'),('water_production_meters'))
+  GROUP BY tablename,cmd HAVING count(*) > 1 OR cmd='ALL'
+),'no targeted permissive policy overlaps an operation');
+
+SELECT ok(EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+  AND tablename='water_production_meters' AND cmd='SELECT' AND roles=ARRAY['authenticated']::name[]
+  AND qual ~ 'mizan_can_access_project\(project_id\)' AND qual ~ '<> ''central_governance'''
+  AND qual ~ 'SELECT private.mizan_has_permission\(''project.read'''
+  AND qual ~ 'SELECT private.mizan_has_permission\(''water.production.read'''
+  AND qual ~ ' OR '
+), 'production meter SELECT excludes governance and requires one operational permission and project scope');
+
+SELECT ok(EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='tariff_tiers'
+  AND cmd='SELECT' AND qual ~ 'mizan_can_access_project' AND qual ~ 'project.read'
+  AND qual ~ '<> ''central_governance'''), 'tariff tier SELECT is project scoped and excludes central governance');
+SELECT ok(EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='tariff_tiers'
+  AND cmd='UPDATE' AND qual ~ 'mizan_can_write_project' AND with_check ~ 'mizan_can_write_project'
+  AND qual !~ 'mizan_can_access_project'), 'tariff tier UPDATE guards both sides with write authorization');
+
+SELECT is((SELECT count(*) FROM pg_policies WHERE schemaname='public'
+  AND (tablename,cmd) IN (('projects','DELETE'),('ai_logs','SELECT'))
+  AND regexp_replace(qual,'[[:space:]]+',' ','g') ~ '^\( SELECT private.mizan_is_platform_admin\(\)( AS mizan_is_platform_admin)?\)$'
+),2::bigint,'projects DELETE and AI logs SELECT use only the cached platform-admin predicate');
+SELECT ok(NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='customers'
+  AND cmd='DELETE' AND qual IS DISTINCT FROM 'false'), 'customer DELETE remains denied');
+
+SELECT is((SELECT array_agg(policyname::text ORDER BY policyname) FROM pg_policies
+  WHERE schemaname='public' AND tablename='field_tasks'),
+  ARRAY['del_ftasks','ins_ftasks','sel_ftasks','upd_ftasks'],'WP-05 field task policies remain canonical');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.tariffs'::regclass
+  AND conname='tariffs_fixed_fee_nonnegative' AND convalidated),'WP-05 tariff fixed-fee constraint remains validated');
+SELECT is((SELECT count(*) FROM public.mizan_role_permissions WHERE
+  (role_code, permission_code) IN (('collection_officer','collection.record'),('project_manager','collection.approve'))),
+  2::bigint,'WP-06 preserves the two required maker-checker permissions');
+SELECT is((SELECT count(*) FROM public.mizan_role_permissions WHERE
+  (role_code, permission_code) IN (('collection_officer','collection.approve'),('project_manager','collection.record'))),
+  0::bigint,'WP-06 never grants reversed maker-checker permissions');
+SELECT ok(EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='tenants'
+  AND policyname='sel_tenants_copilot_scope'),'WP-07 Copilot tenant visibility is preserved');
+SELECT ok(to_regclass('private.mizan_email_reservations') IS NOT NULL
+  AND to_regprocedure('public.mizan_before_auth_user_created(jsonb)') IS NOT NULL
+  AND pg_get_functiondef('public.mizan_claim_subtenant_user_slot(text)'::regprocedure) ~ 'extensions.digest'
+  AND pg_get_functiondef('public.mizan_claim_subtenant_user_slot(text)'::regprocedure) ~ 'USER_ALREADY_PROVISIONED',
+  'email reservations, Auth preflight and existing claim protections remain');
+SELECT ok((SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablename IN ('audit_logs','ai_logs')
+  AND cmd='INSERT' AND with_check='false')=2 AND NOT EXISTS (
+    SELECT 1 FROM unnest(ARRAY['public.audit_logs','public.ai_logs']) AS tab(name)
+    CROSS JOIN unnest(ARRAY['anon','authenticated']) AS client(name)
+    CROSS JOIN unnest(ARRAY['INSERT','UPDATE','DELETE']) AS op(name)
+    WHERE has_table_privilege(client.name,tab.name,op.name)
+      OR CASE WHEN op.name <> 'DELETE' THEN has_any_column_privilege(client.name,tab.name,op.name) ELSE false END
+  ),'audit and AI writes remain fail-closed with no client table or column grants');
+
+SELECT * FROM finish();
+ROLLBACK;

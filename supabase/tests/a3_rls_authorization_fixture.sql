@@ -29,7 +29,7 @@ BEGIN
       'authenticated','authenticated',v_user.email,v_hash,now(),
       '','','','','','','','',
       '{"provider":"email","providers":["email"]}'::jsonb,
-      jsonb_build_object('full_name',v_user.full_name,'role',v_user.role,'must_change_password',false),
+      jsonb_build_object('full_name',v_user.full_name,'must_change_password',false),
       now(),now()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -73,13 +73,24 @@ VALUES
 ON CONFLICT (id) DO UPDATE SET
  project_id=excluded.project_id,customer_id=excluded.customer_id,meter_number=excluded.meter_number,serial_number=excluded.serial_number,status=excluded.status;
 
+INSERT INTO public.meters(id,project_id,customer_id,meter_number,serial_number,status)
+VALUES ('00000000-0000-4000-8000-000000000949','00000000-0000-4000-8000-000000000924',
+  '00000000-0000-4000-8000-000000000942','A3-PAYMENT-METER','A3-PAYMENT-SERIAL','active');
+
+INSERT INTO public.meter_readings(id,project_id,meter_id,customer_id,reading_value,previous_reading,reading_date,reading_method,status)
+VALUES
+ ('00000000-0000-4000-8000-000000000950','00000000-0000-4000-8000-000000000924',
+  '00000000-0000-4000-8000-000000000949','00000000-0000-4000-8000-000000000942',10,0,'2026-10-30','manual','recorded'),
+ ('00000000-0000-4000-8000-000000000951','00000000-0000-4000-8000-000000000924',
+  '00000000-0000-4000-8000-000000000949','00000000-0000-4000-8000-000000000942',20,10,'2026-11-29','manual','recorded');
+
 INSERT INTO public.invoices(
  id,project_id,customer_id,invoice_number,billing_period_start,billing_period_end,
- grand_total,amount_paid,balance,status
+ grand_total,amount_paid,balance,status,meter_id,current_reading
 )
 VALUES
- ('00000000-0000-4000-8000-000000000944','00000000-0000-4000-8000-000000000924','00000000-0000-4000-8000-000000000942','A3-AUTH-PAYMENT','2026-11-01','2026-11-30',100,0,100,'unpaid'),
- ('00000000-0000-4000-8000-000000000945','00000000-0000-4000-8000-000000000924','00000000-0000-4000-8000-000000000942','A3-AUTH-SELF-APPROVAL','2026-10-01','2026-10-31',100,0,100,'unpaid')
+ ('00000000-0000-4000-8000-000000000944','00000000-0000-4000-8000-000000000924','00000000-0000-4000-8000-000000000942','A3-AUTH-PAYMENT','2026-11-01','2026-11-30',100,0,100,'unpaid','00000000-0000-4000-8000-000000000949',20),
+ ('00000000-0000-4000-8000-000000000945','00000000-0000-4000-8000-000000000924','00000000-0000-4000-8000-000000000942','A3-AUTH-SELF-APPROVAL','2026-10-01','2026-10-31',100,0,100,'unpaid','00000000-0000-4000-8000-000000000949',10)
 ON CONFLICT (id) DO UPDATE SET
  project_id=excluded.project_id,customer_id=excluded.customer_id,invoice_number=excluded.invoice_number,
  billing_period_start=excluded.billing_period_start,billing_period_end=excluded.billing_period_end,
@@ -103,12 +114,12 @@ ON CONFLICT (id) DO UPDATE SET
  approval_status='pending',recorded_by=excluded.recorded_by,approved_by=NULL,approved_at=NULL;
 
 INSERT INTO public.service_interruptions(
- id,project_id,interruption_number,interruption_type,severity,status,description
+ id,project_id,interruption_number,interruption_type,severity,status,description,interruption_class
 )
 VALUES (
  '00000000-0000-4000-8000-000000000947',
  '00000000-0000-4000-8000-000000000924',
- 'A3-REV02-001','service_stop','medium','open','Synthetic preserved-B-policy authorization fixture'
+ 'A3-REV02-001','service_stop','medium','open','Synthetic preserved-B-policy authorization fixture','unplanned'
 )
 ON CONFLICT (id) DO UPDATE SET
  project_id=excluded.project_id,interruption_number=excluded.interruption_number,

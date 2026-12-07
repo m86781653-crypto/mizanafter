@@ -311,6 +311,15 @@ async function recordPreTimeoutCheckpoint(
 }
 
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
+  await page.context().route('**/mizan-ocr/*', async route => {
+    const asset = new URL(route.request().url()).pathname.split('/').at(-1) ?? '';
+    const filename = asset.replace(/^mizan-ocr-core-/, 'tesseract-core-');
+    if (!/^(worker\.min\.js|eng\.traineddata|tesseract-core-(lstm|simd-lstm|relaxedsimd-lstm)\.wasm(\.js)?)$/.test(filename)) {
+      await route.abort();
+      return;
+    }
+    await route.fulfill({ path: `node_modules/.mizan-a3-ocr/${filename}` });
+  });
   requireRuntimeConfig();
 
   // Record lifecycle signals only; never capture URLs, page content, headers, or request data.
@@ -351,20 +360,29 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const betaToken = await signIn(request, users.beta);
   const centralToken = await signIn(request, users.central);
 
-  // Profile SELECT must remain self-scoped for subtenants and central governance.
+  // Operational users see their own profile, while authorized governance can also see its child-project users.
   // These are real Auth user sessions; service_role is never used for authorization proof.
   const alphaOwnProfile = await restGet(request, alphaToken, 'profiles?select=id');
   const alphaOtherProfile = await restGet(request, alphaToken, 'profiles?id=eq.00000000-0000-4000-8000-000000000927&select=id');
   const betaOwnProfile = await restGet(request, betaToken, 'profiles?select=id');
   const betaOtherProfile = await restGet(request, betaToken, 'profiles?id=eq.00000000-0000-4000-8000-000000000926&select=id');
-  const centralOwnProfile = await restGet(request, centralToken, 'profiles?select=id');
+  const centralProfiles = await restGet(request, centralToken, 'profiles?select=id');
   const centralSubtenantProfiles = await restGet(request, centralToken, 'profiles?id=in.(00000000-0000-4000-8000-000000000926,00000000-0000-4000-8000-000000000927)&select=id');
   expect(alphaOwnProfile.map((row) => row.id)).toEqual(['00000000-0000-4000-8000-000000000926']);
   expect(alphaOtherProfile).toHaveLength(0);
   expect(betaOwnProfile.map((row) => row.id)).toEqual(['00000000-0000-4000-8000-000000000927']);
   expect(betaOtherProfile).toHaveLength(0);
-  expect(centralOwnProfile.map((row) => row.id)).toEqual(['00000000-0000-4000-8000-000000000928']);
-  expect(centralSubtenantProfiles).toHaveLength(0);
+  expect(centralProfiles.map((row) => row.id).sort()).toEqual([
+    '00000000-0000-4000-8000-000000000926',
+    '00000000-0000-4000-8000-000000000927',
+    '00000000-0000-4000-8000-000000000928',
+    '00000000-0000-4000-8000-000000000929',
+    '00000000-0000-4000-8000-000000000930',
+  ]);
+  expect(centralSubtenantProfiles.map((row) => row.id).sort()).toEqual([
+    '00000000-0000-4000-8000-000000000926',
+    '00000000-0000-4000-8000-000000000927',
+  ]);
 
   // E — actual independent Auth sessions; never use service_role for an authorization assertion.
   const alphaOwnProject = await restGet(request, alphaToken, `projects?id=eq.${ids.alphaProject}&select=id,name_ar`);
@@ -391,7 +409,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   expect(centralProjectIds).not.toContain(ids.outsideProject);
 
   const centralMeters = await restGet(request, centralToken, `water_production_meters?select=id,project_id&id=in.(${ids.alphaMeter},${ids.betaMeter})`);
-  expect(centralMeters.map((row) => row.id)).toEqual(expect.arrayContaining([ids.alphaMeter, ids.betaMeter]));
+  expect(centralMeters).toHaveLength(0);
 
   const crossTenantReport = await report(request, alphaToken, ids.betaProject, '2026-01-01', '2027-01-01');
   if (crossTenantReport.ok()) {

@@ -7,8 +7,8 @@ on:
       - main
     paths:
       - "supabase/migrations/**"
-      - "supabase/tests/067_a3_rls_policy_catalog.test.sql"
-      - "supabase/tests/067_a3_rls_policy_catalog_contract.test.sql"
+      - "supabase/tests/068_a3_rls_compatibility_contract.test.sql"
+      - "supabase/rollbacks/20261207180000_a3_rls_compatibility_rollback.sql"
       - "supabase/tests/a3_rls_authorization*"
       - ".github/workflows/a3-rls-independent-contract.yml"
   push:
@@ -17,8 +17,8 @@ on:
       - docs/delivery-closure-pack
     paths:
       - "supabase/migrations/**"
-      - "supabase/tests/067_a3_rls_policy_catalog.test.sql"
-      - "supabase/tests/067_a3_rls_policy_catalog_contract.test.sql"
+      - "supabase/tests/068_a3_rls_compatibility_contract.test.sql"
+      - "supabase/rollbacks/20261207180000_a3_rls_compatibility_rollback.sql"
       - "supabase/tests/a3_rls_authorization*"
       - ".github/workflows/a3-rls-independent-contract.yml"
 
@@ -61,7 +61,7 @@ jobs:
         with:
           version: 3.5.0
 
-      - name: Start local Supabase with the complete migration chain
+      - name: Start local Supabase with the supported compatibility replay
         id: local_supabase
         shell: bash
         run: |
@@ -76,13 +76,18 @@ jobs:
           diagnostics_dir="$RUNNER_TEMP/mizan-a3-supabase-start-diagnostics"
           mkdir -p "$diagnostics_dir"
           startup_log="$RUNNER_TEMP/mizan-a3-supabase-start.log"
+          # Superseded A3 is preserved in Git and excluded only from this replay.
+          legacy="supabase/migrations/20261201120000_a3_rls_migration_apply_and_verify.sql"
+          archived="$(mktemp "$RUNNER_TEMP/a3-legacy.XXXXXX")"
+          mv "$legacy" "$archived"
+          trap 'mv "$archived" "$legacy"' EXIT
           if supabase start > "$startup_log" 2>&1; then
-            echo "Complete migration chain applied by Supabase CLI."
+            echo "A3 compatibility replay applied by Supabase CLI."
           else
             if ! python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/startup.json" --attempt 1; then
               echo "::warning::A3 startup diagnostic could not be generated."
             fi
-            echo "::error::Supabase startup failed while applying the complete migration chain."
+            echo "::error::Supabase startup failed while applying the compatibility replay."
             exit 1
           fi
 
@@ -103,7 +108,15 @@ jobs:
 
       - name: Run A3 RLS policy catalog and Table Grants contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/067_a3_rls_policy_catalog_contract.test.sql
+        run: supabase test db supabase/tests/068_a3_rls_compatibility_contract.test.sql
+
+      - name: Rehearse A3 policy rollback across catalog shapes
+        if: steps.local_supabase.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          DB_URL="$DB_URL" bash scripts/ci/test-a3-compatibility-rollback.sh
 
       - name: Prepare isolated A3 runtime authorization fixtures
         id: a3_runtime_fixtures
@@ -137,6 +150,7 @@ jobs:
           export VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
           npm install --no-save --no-package-lock @playwright/test@1.55.0
           npx playwright install --with-deps chromium
+          bash scripts/ci/prepare-a3-ocr-fixture.sh
           npx playwright test --config=playwright.operational-cycle.config.ts
 
       - name: Run A3 real Auth authorization behavior tests
@@ -149,7 +163,7 @@ jobs:
           : "${API_URL:?Missing local API_URL}"
           LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
           : "${LOCAL_PUBLIC_API_KEY:?Missing local public API key}"
-          export API_URL LOCAL_PUBLIC_API_KEY
+          export DB_URL API_URL LOCAL_PUBLIC_API_KEY
           node supabase/tests/a3_rls_authorization.integration.mjs
 
       - name: A3 authorization catalog evidence (isolated local Supabase)
