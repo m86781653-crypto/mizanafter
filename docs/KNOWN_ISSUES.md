@@ -1,8 +1,8 @@
 # MIZAN AI — Known Issues and Deferred Verification
 
 **Status:** Working register for delivery planning. Items below are not all confirmed product defects.  
-**Branch:** `docs/delivery-closure-pack`  
-**Last updated:** 2026-12-05
+**Branch:** `main`
+**Last updated:** 2026-12-07 (Asia/Riyadh)
 
 ## 1. CI startup / AWS ECR issue
 
@@ -39,14 +39,14 @@
 - **Next evidence:** Run only in a disposable, isolated local test database with deterministic fixtures, full rollback/cleanup controls, and review of each test's called routines and side effects.
 - **Restriction:** None of these Class B contracts were executed against Production.
 
-## 4. Deferred A3 migration and contract 067
+## 4. A3 Migration and §6 Production closure
 
-- **Classification:** Explicitly deferred / Out of Scope for this round.
-- **Migration:** The A3 RLS migration remains deferred and was not applied or modified.
-- **Contract:** `067_a3_rls_policy_catalog_contract.test.sql` was explicitly excluded from the requested test execution.
-- **Impact:** The A3 policy catalog and its behavioral/security expectations are not validated by this work.
-- **Next evidence:** A separately approved A3 execution and verification plan, including migration-state preconditions, isolated database validation, authorization tests, rollback strategy, and owner approval.
-- **Restriction:** No A3 migration, policy, grant, or related production configuration was changed.
+| Item | Current status | Production recorded version | Acceptance and source |
+|---|---|---|---|
+| A3 Migration | **CLOSED / PASS** | `20261207165728` | **28/28** criteria reported by the owner; commit `0ffd9f854b199111e5a08cfa50c27e831701072d`; 19 policy tables, WP-05/06/07 protections and 8/8 user links |
+| §6 — Operational Cycle & Period Closure | **CLOSED / PASS** | `20261207174402` | **29/29** criteria reported by the owner; commit `54c3ecec4e574869bd0c523b71b58d7ce0fc2316` |
+
+These results refer to Supabase Production project `dofteozulbjwnzofcfmo`. The recorded versions are ledger identifiers, distinct from repository filenames. The legacy A3 migration `20261201120000` and contract `067` remain historical artifacts. See the [delivery pack](../DELIVERY_PACK.md#production-migrations-audit) and the [release readiness runbook](G7_RELEASE_READINESS_AND_RUNBOOK.md).
 
 ## 5. Production UI smoke test (Round 3b)
 
@@ -62,9 +62,9 @@
 - Backup existence is not proof of successful restore; restore testing remains pending unless separately evidenced.
 - CI success, code presence, and static SQL inspection do not establish production behavior.
 - No certification or compliance claim is made for OWASP ASVS, OWASP Top 10, NIST SSDF/CSF, or WCAG 2.2.
-- Project requirement §6 remains **OPEN**.
+- §6 is **CLOSED / PASS** as recorded in section 4. G7 and G8 are **Not Passed**. The [current gate matrix](G7_RELEASE_READINESS_AND_RUNBOOK.md#g7-acceptance-matrix) tracks the outstanding operational evidence and approvals.
 - Gate G remains **Blocked / Out of Scope**.
-- No merge, deployment, production mutation, or PR #128 action was performed in this round.
+- The current documentation update performs no deployment or Production database access. Subsequent sections retain the findings and scope of their original dated checks.
 
 
 ## 7. CRITICAL-KI-01 — Production field_tasks RLS and fixed_fee remediation
