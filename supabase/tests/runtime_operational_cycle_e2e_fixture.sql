@@ -45,7 +45,7 @@ BEGIN
       'authenticated','authenticated',v_user.email,v_password_hash,now(),
       '','','','','','','','',
       '{"provider":"email","providers":["email"]}'::jsonb,
-      jsonb_build_object('full_name',v_user.full_name,'role',v_user.role,'must_change_password',false),
+      jsonb_build_object('full_name',v_user.full_name,'must_change_password',false),
       now(),now()
     );
 
