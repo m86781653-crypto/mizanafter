@@ -1,0 +1,50 @@
+name: Backup and restore drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Source for backup and isolated restore
+        type: choice
+        options:
+          - fixture
+          - backup
+        default: fixture
+  schedule:
+    - cron: '17 1 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-dr-${{ github.repository }}-${{ inputs.source || 'backup' }}
+  cancel-in-progress: false
+
+jobs:
+  backup-dr:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Create encrypted archive and verify isolated restore
+        id: dr
+        env:
+          DR_MODE: ${{ inputs.source || 'backup' }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_BACKUP_PASSPHRASE: ${{ secrets.SUPABASE_BACKUP_PASSPHRASE }}
+          DR_ARTIFACT_DIR: ${{ runner.temp }}/mizan-dr-artifact
+        run: bash scripts/ci/backup-dr.sh
+
+      - name: Retain encrypted database backup
+        if: ${{ !cancelled() && steps.dr.outputs.archive_ready == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-db-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-dr-artifact/database.tar.gpg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

@@ -1,7 +1,7 @@
 # G7 Release Readiness and Runbook
 
 **Assessment date:** 2026-12-07 (Asia/Riyadh)
-**Release candidate:** `54c3ecec4e574869bd0c523b71b58d7ce0fc2316`
+**Release candidate:** `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`
 **G7:** Not Passed · **G8:** Not Passed · **Gate G:** Blocked / Out of Scope
 
 This assessment records owner-supplied Production closure results, GitHub evidence and repository procedures. It authorizes no deployment, Production database access, restore, or rollback. The release candidate identifies the application build under review. The documentation update has its own Git SHA.
@@ -12,23 +12,26 @@ The product reference calls for a release that can be monitored and rolled back,
 
 | Criterion | Status | Evidence or outstanding acceptance |
 | --- | --- | --- |
-| Candidate build, tests and security regression checks | **Met for the candidate** | [MIZAN CI](https://github.com/m86781653-crypto/mizanafter/actions/runs/47878857054), [database-contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47878865289) and [A3 independent contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47878857126) passed on the candidate SHA. |
-| A3 and §6 Production migration reconciliation | **Met for the reported scope** | Owner records A3 **28/28** and §6 **29/29**. Retain the source SHA and recorded version for each in the release manifest. |
+| Candidate build, tests and security regression checks | **Met for the candidate** | [MIZAN CI](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893390004), [database-contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893390116/attempts/2) and [A3 independent contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893389992) passed on the candidate SHA. |
+| A3, §6 and G7 ACL migration reconciliation | **Met for the reported scope** | Owner records A3 **28/28**, §6 **29/29**, G7 ACL closure version `20261207185627`, 8/8 user links and 98 A3 public policies. PostGIS remains an owner-accepted platform-managed constraint. |
 | Evidence pack, risk ownership and independent review | **Partial** | [Delivery Pack](../DELIVERY_PACK.md), [Known Issues](KNOWN_ISSUES.md) and this matrix identify the evidence and gaps. Release owner must assign named owners for open items and an independent reviewer must sign the release evidence and exceptions. |
 | Frontend deployment identity and database/application compatibility | **Open** | GitHub reports blocked Vercel deployments for the candidate. Hosting operator must identify the authoritative Production project/domain and deployed SHA; release reviewer must verify frontend/backend pairing. |
 | Post-deploy health, integration telemetry and monitoring | **Open** | Operations owner must record authenticated smoke results and baseline/post-deploy health, then demonstrate alert delivery, routing and acknowledgement. |
 | Incident response and access recovery | **Partial** | Decision flow below is documented. Operations owner must demonstrate escalation, account recovery and authorized recovery access in a rehearsal. |
-| Backup retention, restore and continuity | **Open** | Backup operator must supply artifact/retention evidence and a successful isolated restore within approved RPO/RTO. A backup listing alone supplies no restore result. |
+| Backup retention, restore and continuity | **Partial** | Scheduled encrypted backup and synthetic drill are implemented. The owner approved RPO 24h / RTO 2h. First real-source encrypted archive, restoration evidence and broader service continuity remain pending. |
 | Rollback and release decision | **Partial** | A3 SQL artifact and its isolated rehearsal are traceable. Full release rollback, including the frontend and §6 data preservation, needs a timed rehearsal with operators and an explicit release decision. |
 
 ## Release parity
 
 | Surface | Reference | Observed state |
 | --- | --- | --- |
-| GitHub application | [`54c3ecec4e574869bd0c523b71b58d7ce0fc2316`](https://github.com/m86781653-crypto/mizanafter/commit/54c3ecec4e574869bd0c523b71b58d7ce0fc2316) | Source and candidate CI identified. |
+| GitHub application | [`7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`](https://github.com/m86781653-crypto/mizanafter/commit/7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c) | G7 frontend compatibility fixes and candidate CI identified. |
 | Supabase Production `dofteozulbjwnzofcfmo`, A3 | Source `0ffd9f854b199111e5a08cfa50c27e831701072d`; recorded version `20261207165728` | Owner-reported **CLOSED / PASS**, 28/28. Source is the A3 compatibility migration, not the deferred historical migration. |
-| Supabase Production `dofteozulbjwnzofcfmo`, §6 | Candidate source SHA above; recorded version `20261207174402` | Owner-reported **CLOSED / PASS**, 29/29. Closure points to the period-closure migration. |
-| Vercel frontend | [GitHub combined status for the candidate](https://api.github.com/repos/m86781653-crypto/mizanafter/commits/54c3ecec4e574869bd0c523b71b58d7ce0fc2316/status) | All three contexts (`mizanafter`, `mizanafter-gojh`, `mizanafterv1`) recorded **Deployment was blocked** on 2026-12-07. Live deployment ID, active domain, deployed SHA and backend pairing remain unverified. |
+| Supabase Production `dofteozulbjwnzofcfmo`, §6 | Source `54c3ecec4e574869bd0c523b71b58d7ce0fc2316`; recorded version `20261207174402` | Owner-reported **CLOSED / PASS**, 29/29. Closure points to the period-closure migration. |
+| Supabase Production `dofteozulbjwnzofcfmo`, G7 | [Hardening source](../supabase/migrations/20261207223000_g7_security_hardening.sql); recorded version `20261207185627` | Owner-reported **CLOSED** for Auth Hook and Provisioning RPC exposure, with 8/8 links and 98 policies preserved. |
+| Vercel frontend | [GitHub combined status for the G7 candidate](https://api.github.com/repos/m86781653-crypto/mizanafter/commits/7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c/status) | All three contexts (`mizanafter`, `mizanafter-gojh`, `mizanafterv1`) recorded **Deployment was blocked** on 2026-12-07. Live deployment ID, active domain, deployed SHA and backend pairing remain unverified. |
+
+**PostGIS disposition:** The owner accepted Supabase Free's `supabase_admin` ownership of `public.spatial_ref_sys` and `st_estimatedextent` as a **Platform-Managed Extension Constraint**. Track residual extension privileges in the platform evidence; the application ACL closure applies to Auth Hook and Provisioning.
 
 Recorded migration versions identify Production ledger entries; repository filenames identify source SQL. Database closure evidence does not establish the Vercel deployment or field acceptance.
 
@@ -54,14 +57,17 @@ Before release, approve thresholds, sampling cadence, retention/access and on-ca
 
 ## Backup, restore and RPO/RTO
 
-- **Inventory:** Obtain the provider backup schedule, latest successful recovery point, PITR availability if configured, retention, encryption/access records and the database/Storage coverage manifest. Include referenced evidence objects and the approved method for recreating Auth/Edge/configuration dependencies. Record artifact identifiers/checksums and access without copying secrets into Git.
-- **Targets:** The owner must approve an RPO (maximum tolerable data loss) and RTO (maximum tolerable recovery time) before signing G7. Both targets and achieved measures are **pending**.
-- **Isolated rehearsal:** Restore to a segregated target with live integrations and outbound effects disabled. Verify the migration ledger, project/user links, RLS and grants, invoice/payment reconciliation, period closures and predecessor/carry-forward links, and associated Storage objects. Run authenticated operating and negative-isolation smoke with approved test identities.
-- **Evidence:** Measure RPO as the gap from simulated interruption to the last recoverable committed point. Measure RTO from the declared incident to restored service passing verification. Record start/end timestamps, reconciled counts, failed checks, exceptions and independent sign-off. Compare with targets before approving continuity. See the [WP-09 rehearsal plan](MIZAN_COMPLETION_WORKPLAN_2026-12-04.md#94-proposed-isolated-restore-and-rollback-rehearsal--not-authorized-or-executed).
+**Approved objectives:** RPO **24 hours**, RTO **2 hours**. These are targets. No real-source achieved metric has been recorded by this package.
+
+1. **Configure.** On the repository default branch, set repository secrets `SUPABASE_DB_URL` and `SUPABASE_BACKUP_PASSPHRASE`. Use the approved dump connection with TLS and a role that can read the required database objects. Use a direct connection or Supabase **session** pooler; select the reachable endpoint for the runner. Use a dedicated random passphrase of at least 32 characters, stored separately from archive access. Restrict repository and artifact access; retain older decryption keys for their retained copies.
+2. **Run.** [Backup and restore drill](../.github/workflows/backup-dr.yml) is scheduled daily at 01:17 UTC (04:17 Riyadh). Manual dispatch defaults to `fixture`, which ignores repository backup secrets and uses only isolated synthetic data. Manual `backup` uses the configured source. Missing DB URL skips source backup; missing passphrase fails before connecting. Check that a successful run actually produced an archive.
+3. **Retain and verify.** The workflow takes a compressed custom-format `pg_dump` of the database schema and data, then wraps it in an authenticated AES-256 GPG archive. Only the encrypted archive is uploaded, for seven days. The drill decrypts the archive, verifies its internal SHA-256 manifest, restores into a socket-only PostgreSQL container with no network, and verifies the migration, project, profile, invoice, payment and closure relations. It uses NOLOGIN role placeholders to replay database grants without copying cluster credentials or role memberships. Source superuser ownership requirements, such as event-trigger ownership, are reproduced only inside the network-isolated disposable cluster. The synthetic case also verifies amounts, predecessor linkage and a restored RLS policy. The archive is retained if encryption succeeded and restore verification later failed.
+4. **Measure and respond.** The run summary records a conservative recovery point (dump start), its age at drill completion and elapsed time from decrypt to verified restore. A daily schedule alone cannot prove RPO. Monitor the latest successful archive age against 24h and act on missed/skipped runs, restore failures or retention gaps. Measure service RTO separately from incident declaration through verified application recovery; the database drill is one component. Keep archive and drill references with reviewed timestamps and results.
+5. **Complete continuity coverage.** This logical archive does not include Storage object bytes, platform settings, external secrets, cluster role memberships, custom roles' passwords or provider PITR. Have the operator inventory and recover those separately, identify offsite/long-term retention if needed, and rehearse browser sign-in, Storage evidence, role isolation and operational reconciliation before claiming full recovery readiness. The pinned PostgreSQL 17 Supabase restore image requires source major and extension compatibility; an incompatible source or missing permissions must be resolved before operational acceptance.
 
 ## G8 — UAT and handover checklist
 
-G8 requires executed field UAT against an identified release, disposition of defects and exceptions, acceptance by authorized customer representatives and acknowledged knowledge transfer. The following checks are pending independently for each project. Record approved environment/build, operator role, date, expected/observed result, sanitized evidence and defect ID. Use the [UAT acceptance record](UAT_CHECKLIST.md#execution-record) and [WP-09 scenario mapping](MIZAN_COMPLETION_WORKPLAN_2026-12-04.md#95-uat-scenarios-and-traceability).
+G8 requires executed field UAT against an identified release, disposition of defects and exceptions, acceptance by authorized customer representatives and acknowledged knowledge transfer. The checklist is ready for use after the Vercel redeployment and backend pairing are confirmed. The checks remain pending independently for each project. Record approved environment/build, operator role, date, expected/observed result, sanitized evidence and defect ID. Use the [UAT acceptance record](UAT_CHECKLIST.md#execution-record) and [WP-09 scenario mapping](MIZAN_COMPLETION_WORKPLAN_2026-12-04.md#95-uat-scenarios-and-traceability).
 
 | Field acceptance check | المسراخ | النشمة |
 | --- | --- | --- |
