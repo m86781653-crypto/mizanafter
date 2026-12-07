@@ -1,6 +1,6 @@
 # MIZAN AI — Delivery Pack
 **Branch:** main
-**Release candidate:** `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`
+**Approved Production release:** `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`
 **Updated:** 2026-12-07 (Asia/Riyadh)
 
 ## Production Migrations Audit
@@ -22,7 +22,7 @@
 - WP-07 was applied through `mcp__Supabase__apply_migration`. The ledger records it as version `20261205212104` with name `20261205183000_wp07_tenant_metadata_select_rls`. The `sel_tenants_copilot_scope` policy is present on `public.tenants`. An `anon` SELECT attempt was rejected with PostgreSQL `42501 permission denied for table tenants`, confirming the role has no SELECT access through the tested path.
 - The WP-07 policy definition scopes authenticated reads using the caller's tenant ID, with a central-governance branch for directly related sub-tenants. Presence of the policy does not replace authenticated-user behavioral tests using representative non-privileged identities; those remain a bounded evidence gap.
 - WP-06 test 072 remains a CI contract/test artifact, separate from the Production migration.
-- A3, §6 and G7 ACL closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. No fresh Production inspection was performed for this documentation update. Candidate CI and Vercel deployment evidence are tracked separately.
+- A3, §6 and G7 ACL closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. No fresh Production inspection was performed for this documentation update. The approved Production frontend and its source SHA are recorded below.
 
 ## Migration ledger note
 
@@ -31,12 +31,12 @@ In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inser
 ## Delivery Readiness and Gate Status
 
 - A3 Migration and §6 — **CLOSED / PASS** within the Production acceptance scope above.
-- Gate G — **Blocked / Out of Scope**.
-- Frontend fixes for the five-column PostgREST projection, Realtime subscriptions and isolated Storage cleanup are merged in the candidate. Production smoke is pending the Vercel redeployment and SHA confirmation.
+- Gate G — Portfolio / IWA: **Blocked / Out of Scope**.
+- The approved release includes the five-column PostgREST projection, Realtime subscription fixes and isolated Storage cleanup handling.
 - PostGIS ownership by `supabase_admin` on Supabase Free is an **Owner-Accepted Platform-Managed Constraint** for `public.spatial_ref_sys` and `st_estimatedextent`. This disposition records the platform limit; it does not assert that extension ACLs were revoked.
 - Backup policy — **RPO 24h / RTO 2h**. The [encrypted backup and isolated restore workflow](.github/workflows/backup-dr.yml) is configured in Git. A successful real-source run and observed recovery measures remain operational evidence to collect.
-- G7 — **Not Passed**. Frontend parity, live monitoring and recovery evidence, full release rollback rehearsal and independent approval remain open.
-- G8 — **Not Passed**. The field UAT and handover pack is prepared for المسراخ and النشمة. Start the field acceptance round after confirming the Vercel redeployment and approved target; record execution and customer sign-off separately.
+- G7 — Release Readiness: **CLOSED / PASS (Owner Approved)**. The owner confirmed parity between GitHub `main` at `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`, Supabase Production `dofteozulbjwnzofcfmo`, and Vercel [`mizanafterv1.vercel.app`](https://mizanafterv1.vercel.app) in state `READY`.
+- G8 — UAT & Handover: **OPEN / Ready for Field Execution**. **هيئة مياه الريف — تعز** is the central governance tenant. **مشروع مياه المسراخ** and **مشروع مياه النشمة** are separate sub-tenants with independent operational and financial scopes. Field execution and formal acceptance signatures are pending.
 - RAG — **DEFERRED-KI-02**, post-delivery stabilization sprint.
 
 The [G7 readiness and runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md) records the release matrix, approved A3 rollback artifact and G8 field checklist.
@@ -44,5 +44,3 @@ The [G7 readiness and runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md) records
 ## Safety and Scope Record
 
 This update documents reported Production results and inspected repository/GitHub evidence. The documentation work did not access or modify the Production database, deploy a frontend, change application code or policies, or execute a restore or rollback.
-
-G7 Production Release Approved by Owner
