@@ -452,6 +452,26 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     throw new Error('SECURITY STOP: subtenant Alpha uploaded evidence into subtenant Beta storage path');
   }
 
+  const capturePath = `${apiUrl}/rest/v1/rpc/mizan_capture_water_production_reading`;
+  const captureHeaders = authHeaders(alphaToken);
+  for (const probe of [
+    { value: 1000, serial: 'WRONG-SERIAL', error: 'PRODUCTION_METER_IDENTITY_MISMATCH' },
+    { value: -1, serial: 'MIZANPRODXX', error: 'READING_VALUE_INVALID' },
+  ]) {
+    const rejected = await request.post(capturePath, {
+      headers: captureHeaders,
+      data: {
+        p_production_meter_id: ids.alphaMeter, p_reading_value: probe.value, p_capture_phase: 'start',
+        p_detected_serial_number: probe.serial, p_ai_confidence: 95, p_ai_model: 'isolated-fixture',
+        p_image_url: `${ids.alphaProject}/production/${ids.alphaMeter}/invalid.png`,
+      },
+    });
+    expect(rejected.ok()).toBe(false);
+    expect((await rejected.json()).message).toBe(probe.error);
+  }
+  expect(await restGet(request, alphaToken, `pump_operation_cycles?project_id=eq.${ids.alphaProject}&select=id`)).toEqual([]);
+  expect(await restGet(request, alphaToken, `water_production_readings?project_id=eq.${ids.alphaProject}&select=id`)).toEqual([]);
+
   // B — full application cycle through the real UI, OCR, Storage and authenticated RPCs.
   await loginUi(page, users.alpha);
   await recordPreTimeoutCheckpoint('AFTER_LOGIN', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
@@ -555,7 +575,8 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   expect(capturedReadings.every((row) => typeof row.image_url === 'string' && row.image_url.length > 0)).toBe(true);
 
   // C — governed operational report must aggregate the completed cycle for the cycle's UTC date.
-  const cycleDate = String(cycles[0].stopped_at).slice(0, 10);
+  const cycleDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(String(cycles[0].stopped_at)));
   const nextDate = new Date(Date.parse(`${cycleDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const reportResponse = await report(request, alphaToken, ids.alphaProject, cycleDate, nextDate);
   if (!reportResponse.ok()) throw new Error(`A3 operational report RPC failed (HTTP ${reportResponse.status()})`);
@@ -566,15 +587,47 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // D — On-Load dashboard check and Realtime observation; neither failure triggers app-code changes.
   await page.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(page.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
-  const dashboardOnLoad = (await page.locator('body').innerText()).includes(productionLabel);
-  if (!dashboardOnLoad) {
-    console.log('A3_OBSERVATION D-DASHBOARD-ONLOAD: dashboard did not show 125 m3 on initial load; no application code or assertion was relaxed.');
-  }
+  const dashboardProduction = page.getByText('إنتاج المياه اليومي', { exact: true }).locator('..');
+  await expect(dashboardProduction.getByText(productionLabel, { exact: true })).toBeVisible();
 
   await page.waitForTimeout(5_000);
   const realtimeUpdated = (await realtimePage.locator('body').innerText()).includes(productionLabel);
   if (!realtimeUpdated) {
     console.log('A3_OBSERVATION D-REALTIME: dashboard card did not update automatically during the observation window.');
+  }
+
+  // 21:00 UTC is midnight in Aden, while the UTC calendar date is still unchanged.
+  const betaHeaders = authHeaders(betaToken);
+  const betaPath = `${ids.betaProject}/production/${ids.betaMeter}/aden-boundary.png`;
+  const stored = await request.post(`${apiUrl}/storage/v1/object/meter-readings/${betaPath}`, {
+    headers: { ...betaHeaders, 'Content-Type': 'image/png' },
+    data: await readFile('tests/fixtures/production-meter-start.png'),
+  });
+  expect(stored.ok()).toBe(true);
+  async function betaRpc(name: string, data: Record<string, unknown>) {
+    const response = await request.post(`${apiUrl}/rest/v1/rpc/${name}`, { headers: betaHeaders, data });
+    expect(response.ok(), `Boundary RPC ${name}: ${response.status()}`).toBe(true);
+    return response.json();
+  }
+  async function recordBoundaryCycle(startedAt: string, stoppedAt: string, opening: number, closing: number) {
+    const capture = (phase: string, value: number, capturedAt: string) => betaRpc('mizan_capture_water_production_reading', {
+      p_production_meter_id: ids.betaMeter, p_reading_value: value, p_capture_phase: phase,
+      p_captured_at: capturedAt, p_image_url: betaPath, p_detected_serial_number: 'MIZANPRODXX',
+      p_ai_confidence: 95, p_ai_model: 'isolated-fixture',
+    });
+    const first = await capture('start', opening, startedAt);
+    const id = await betaRpc('mizan_start_pump_operation_cycle', {
+      p_production_meter_id: ids.betaMeter, p_reading_id: first, p_started_at: startedAt,
+    });
+    const last = await capture('stop', closing, stoppedAt);
+    await betaRpc('mizan_stop_pump_operation_cycle', { p_cycle_id: id, p_reading_id: last, p_stopped_at: stoppedAt });
+  }
+  await recordBoundaryCycle('2025-01-01T20:57:00Z', '2025-01-01T20:59:59Z', 1000, 1007);
+  await recordBoundaryCycle('2025-01-01T20:59:59Z', '2025-01-01T21:00:00Z', 1007, 1018);
+  for (const [start, end, expected] of [['2025-01-01', '2025-01-02', 7], ['2025-01-02', '2025-01-03', 11]] as const) {
+    const daily = await report(request, betaToken, ids.betaProject, start, end);
+    expect(daily.ok()).toBe(true);
+    expect(Number((await daily.json()).production_m3)).toBe(expected);
   }
 
   // F — central governance session can navigate between both child projects, but not the unrelated tenant.
@@ -604,7 +657,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     'A-AUTO-05': 'OBSERVATION: OCR reading field manual override ' + (manualOverrideAccepted ? 'accepted' : 'not accepted') + '; original OCR value restored before submission',
     B: 'PASS: start capture -> Storage -> capture RPC -> start RPC -> stop capture -> Storage -> capture RPC -> stop RPC',
     C: 'PASS: mizan_operational_report production_m3=125',
-    D: (dashboardOnLoad ? 'PASS' : 'OBSERVATION') + ': Dashboard On-Load; Realtime=' + (realtimeUpdated ? 'updated' : 'no automatic update observed'),
+    D: 'PASS: Dashboard On-Load; Realtime=' + (realtimeUpdated ? 'updated' : 'no automatic update observed'),
     E: 'PASS: independent subtenant sessions; cross-project reads empty; cross-tenant Storage upload denied',
     F: 'PASS: central governance navigated Alpha and Beta; unrelated tenant excluded',
     G: 'BLOCKED / OUT OF SCOPE: Portfolio Aggregation and IWA excluded by approved A.3 scope',

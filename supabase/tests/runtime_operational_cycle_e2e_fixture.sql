@@ -66,10 +66,10 @@ VALUES
  ('00000000-0000-4000-8000-000000000928','a3-central@test.invalid','A3 Central Governor','central_governance','00000000-0000-4000-8000-000000000921',null,false)
 ON CONFLICT (id) DO UPDATE SET email=excluded.email, full_name=excluded.full_name, role=excluded.role, tenant_id=excluded.tenant_id, project_id=excluded.project_id, must_change_password=excluded.must_change_password;
 
-INSERT INTO public.wells(id,project_id,code,name_ar,status)
+INSERT INTO public.wells(id,project_id,code,name_ar,status,daily_output_m3)
 VALUES
- ('00000000-0000-4000-8000-000000000932','00000000-0000-4000-8000-000000000924','A3-WELL-A','A3 Alpha Well','operational'),
- ('00000000-0000-4000-8000-000000000933','00000000-0000-4000-8000-000000000925','A3-WELL-B','A3 Beta Well','operational');
+ ('00000000-0000-4000-8000-000000000932','00000000-0000-4000-8000-000000000924','A3-WELL-A','A3 Alpha Well','operational',500),
+ ('00000000-0000-4000-8000-000000000933','00000000-0000-4000-8000-000000000925','A3-WELL-B','A3 Beta Well','operational',500);
 
 INSERT INTO public.pumps(id,project_id,well_id,code,status)
 VALUES
