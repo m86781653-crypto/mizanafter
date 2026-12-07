@@ -8,6 +8,15 @@ interface MeterCameraProps {
   disabled?: boolean;
 }
 
+const evidenceImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const evidenceImageSizeLimit = 10 * 1024 * 1024;
+
+function evidenceImageError(file: File) {
+  if (!evidenceImageTypes.includes(file.type)) return 'اختر صورة بتنسيق JPEG أو PNG أو WebP.';
+  if (file.size > evidenceImageSizeLimit) return 'حجم الصورة يتجاوز 10 ميغابايت. خفّض دقة التصوير ثم أعد المحاولة.';
+  return null;
+}
+
 async function captureOriginalFrame(video: HTMLVideoElement, stream: MediaStream): Promise<{ file: File; previewUrl: string }> {
   const track = stream.getVideoTracks()[0];
   if (typeof window !== "undefined" && "ImageCapture" in window && track && track.readyState === "live") {
@@ -301,6 +310,12 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
     try {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const { file, previewUrl: newPreview } = await captureOriginalFrame(video, stream);
+      const validationError = evidenceImageError(file);
+      if (validationError) {
+        URL.revokeObjectURL(newPreview);
+        setError(validationError);
+        return;
+      }
       const captureMs = performance.now() - captureStart;
       cleanupPreview();
       applyPreview(newPreview);
@@ -318,8 +333,9 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
     const selectedFile = event.target.files?.[0];
     event.target.value = "";
     if (!selectedFile || disabled || previewUrl) return;
-    if (!selectedFile.type.startsWith("image/")) {
-      setError("تعذر استقبال صورة من كاميرا النظام.");
+    const validationError = evidenceImageError(selectedFile);
+    if (validationError) {
+      setError(validationError);
       return;
     }
     const originalFile = new File([selectedFile], selectedFile.name || `meter_${Date.now()}`, {
@@ -374,7 +390,7 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
       <input
         ref={nativeInputRef}
         type="file"
-        accept="image/*"
+        accept={evidenceImageTypes.join(",")}
         capture="environment"
         className="hidden"
         onChange={handleSystemCameraCapture}

@@ -1,5 +1,5 @@
 begin;
-select plan(6);
+select plan(8);
 
 -- Deterministic fixtures, fully rolled back at the end of the test.
 insert into public.tenants (id,name_ar,name_en,tenant_type,status,parent_tenant_id)
@@ -25,7 +25,7 @@ values
 insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id)
 values
  ('00000000-0000-4000-8000-000000000321','lifecycle-sub-a@test.invalid','Lifecycle Sub A User','project_manager',false,'00000000-0000-4000-8000-000000000302'),
- ('00000000-0000-4000-8000-000000000322','lifecycle-main-a@test.invalid','Lifecycle Main A User','project_manager',false,'00000000-0000-4000-8000-000000000301'),
+ ('00000000-0000-4000-8000-000000000322','lifecycle-main-a@test.invalid','Lifecycle Main A User','central_governance',false,'00000000-0000-4000-8000-000000000301'),
  ('00000000-0000-4000-8000-000000000323','lifecycle-archived-sub-b@test.invalid','Lifecycle Archived Sub B User','project_manager',false,'00000000-0000-4000-8000-000000000304'),
  ('00000000-0000-4000-8000-000000000324','lifecycle-platform-admin@test.invalid','Lifecycle Platform Admin','super_admin',false,null);
 
@@ -48,8 +48,12 @@ select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000313
   'subtenant user cannot access another tenant project');
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000324',true);
-select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312'),true,
-  'platform admin retains explicit governance access to archived project');
+select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),true,
+  'platform admin retains explicit governance access to active projects');
+select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312'),false,
+  'platform admin operational access excludes archived projects');
+select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000313'),false,
+  'platform admin operational access excludes archived tenants');
 
 select * from finish();
 rollback;

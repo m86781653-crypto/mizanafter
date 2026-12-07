@@ -682,6 +682,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/078_g7_security_hardening_contract.test.sql
 
+      - name: Run G8 remediation contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/079_g8_root_cause_remediation_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash

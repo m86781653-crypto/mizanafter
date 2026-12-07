@@ -11,7 +11,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
 import { MeterCamera } from '@/components/MeterCamera';
-import { formatDate, formatRelativeTime, formatCurrency, severityLabels, faultStatusLabels, workOrderStatusLabels, statusColor } from '@/lib/utils';
+import { formatDate, formatRelativeTime, formatCurrency, severityLabels, faultStatusLabels, workOrderStatusLabels, workOrderTypeLabels, workOrderPriorityLabels, statusColor } from '@/lib/utils';
 import type { Asset, Fault, Pump, Well, WorkOrder } from '@/types';
 
 type Tab = 'overview' | 'faults' | 'outages' | 'workorders' | 'assets';
@@ -30,6 +30,31 @@ const interruptionLabels:Record<string,string> = {
 const interruptionStatuses:Record<string,string> = {
   open:'مفتوح', investigating:'قيد التحقيق', mitigating:'قيد المعالجة', restored:'تمت الاستعادة', closed:'مغلق'
 };
+
+const faultTypeLabels: Record<string, string> = {
+  pump_failure: 'عطل مضخة', pipe_leak: 'تسرّب', electrical: 'عطل كهربائي',
+  meter_issue: 'عطل عداد', water_quality: 'جودة المياه', other: 'أخرى',
+};
+const assetCategoryLabels: Record<string, string> = {
+  pump: 'مضخة', electrical: 'كهرباء', pipe: 'أنبوب', valve: 'صمام',
+  meter: 'عداد', generator: 'مولدة', other: 'أخرى',
+};
+const assetStatusLabels: Record<string, string> = {
+  operational: 'يعمل', needs_repair: 'يحتاج صيانة', out_of_service: 'خارج الخدمة', retired: 'خارج الاستخدام',
+};
+
+function maintenanceError(error: unknown, fallback: string): string {
+  const message = typeof error === 'object' && error !== null && 'message' in error
+    ? String(error.message) : '';
+  if (/FORBIDDEN|ACCESS_DENIED|permission denied/i.test(message)) return 'ليست لديك صلاحية تنفيذ هذا الإجراء.';
+  if (/AUTH_REQUIRED/i.test(message)) return 'انتهت جلسة الدخول. سجّل الدخول مجددًا.';
+  // Preserve already-localized validation errors only.
+  return /^[\u0600-\u06ff][\u0600-\u06ff\s،.؟!0-9]+$/u.test(message) ? message : fallback;
+}
+
+function escapeMemoText(value: string) {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 export function MaintenancePage() {
   const { currentProject } = useProject();
@@ -121,7 +146,7 @@ export function MaintenancePage() {
       ]);
       if(!isCurrent())return;
       const firstError=[f,i,w,a,wl,p,pm].find(x=>x.error);
-      if(firstError?.error){setError(firstError.error.message);}
+      if(firstError?.error){setError(maintenanceError(firstError.error, 'تعذر تحميل بيانات الصيانة.'));}
       else{
         setFaults((f.data||[]) as Fault[]);
         setInterruptions((i.data||[]) as Interruption[]);
@@ -131,7 +156,7 @@ export function MaintenancePage() {
         setPumps((p.data||[]) as Pump[]);
         setProductionMeters(pm.data||[]);
       }
-    } catch(e) { if(isCurrent())setError(e instanceof Error?e.message:'تعذر تحميل بيانات الصيانة'); }
+    } catch(e) { if(isCurrent())setError(maintenanceError(e, 'تعذر تحميل بيانات الصيانة')); }
     finally { if(isCurrent())setLoading(false); }
   },[currentProject?.id]);
 
@@ -210,7 +235,7 @@ export function MaintenancePage() {
       else if(tabSnapshot==='assets')await createAsset(projectId || '', formSnapshot);
       else throw new Error('اختر نوع العملية');
       if (isCurrent()) { setShow(false);setForm({});await load(); }
-    }catch(e){if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر حفظ العملية');}
+    }catch(e){if (isCurrent()) setFormError(maintenanceError(e, 'تعذر حفظ العملية'));}
     finally{if (isCurrent()) setSaving(false);}
   };
 
@@ -235,7 +260,7 @@ export function MaintenancePage() {
         setEvidenceOcrSerial(result.detectedMeterSerialNumber || meter?.serial_number || null);
         setEvidenceOcrConfidence(result.readingConfidence);
       }
-    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر تحليل صورة عداد الإنتاج.');}
+    }catch(e){if (isCurrent()) setError(maintenanceError(e, 'تعذر تحليل صورة عداد الإنتاج.'));}
     finally{if (isCurrent()) setEvidenceProcessing(false);}
   };
 
@@ -354,7 +379,7 @@ export function MaintenancePage() {
         }
       });
       if (isCurrent()) { evidencePendingIntentIdRef.current=null;evidencePendingFileRef.current=null;setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
-    }catch(e){if (isCurrent()) setError(e instanceof Error?e.message:'تعذر حفظ دليل التوقف.');}
+    }catch(e){if (isCurrent()) setError(maintenanceError(e, 'تعذر حفظ دليل التوقف.'));}
     finally{if (isCurrent()) setEvidenceSaving(false);}
   };
 
@@ -365,7 +390,7 @@ export function MaintenancePage() {
     const name=window.prompt('اسم الشخص الذي سيجري الصيانة',wo.assigned_to||'');
     if(!name?.trim())return;
     const {error:e}=await supabase.rpc('mizan_assign_work_order',{p_work_order_id:orderId,p_assigned_to:name.trim(),p_scheduled_date:wo.scheduled_date||null});
-    if(e){if(isCurrent())setError(e.message);}else if(isCurrent())await load();
+    if(e){if(isCurrent())setError(maintenanceError(e, 'تعذر إكمال إجراء الصيانة.'));}else if(isCurrent())await load();
   };
 
   const recordExecution=async()=>{
@@ -381,7 +406,7 @@ export function MaintenancePage() {
       p_cost:Number(executionSnapshot.cost||0),
       p_notes:executionSnapshot.notes||null,
     });
-    if(e){if(isCurrent())setError(e.message);return;}
+    if(e){if(isCurrent())setError(maintenanceError(e, 'تعذر إكمال إجراء الصيانة.'));return;}
     if (isCurrent()) { setExecutionOrder(null);setExecutionForm({});await load(); }
   };
 
@@ -392,7 +417,7 @@ export function MaintenancePage() {
     const notes=window.prompt('ملاحظات الإغلاق (اختياري)',wo.notes||'');
     if(notes===null)return;
     const {error:e}=await supabase.rpc('mizan_close_work_order',{p_work_order_id:orderId,p_notes:notes||null});
-    if(e){if(isCurrent())setError(e.message);}else if(isCurrent())await load();
+    if(e){if(isCurrent())setError(maintenanceError(e, 'تعذر إكمال إجراء الصيانة.'));}else if(isCurrent())await load();
   };
 
   const printMemo=async(wo:WorkOrder)=>{
@@ -403,13 +428,14 @@ export function MaintenancePage() {
     const isCurrent = beginWrite('printMemo', projectId);
     const linkedFault=faults.find(f=>f.id===wo.fault_id);
     const issuedAt=new Date().toLocaleString('ar-YE');
-    const w=window.open('','_blank','noopener,noreferrer');
+    const w=window.open('', '_blank');
     if(!w){if(isCurrent())setError('تعذر فتح نافذة المذكرة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.');return;}
-    w.document.write('<html dir="rtl"><head><title>مذكرة صيانة '+wo.work_order_number+'</title><style>body{font-family:Arial,sans-serif;padding:36px;color:#111}h1{text-align:center;font-size:22px;margin-bottom:4px}h2{font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px;margin-top:26px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f7f7f7;padding:14px;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #ddd;padding:8px;text-align:right}.sign{margin-top:60px;display:flex;justify-content:space-between}small{color:#666}</style></head><body>');
-    w.document.write('<h1>مذكرة صيانة</h1><div style="text-align:center">'+projectName+'</div>');
-    w.document.write('<h2>بيانات أمر الصيانة</h2><div class="meta"><div><b>رقم الأمر:</b> '+wo.work_order_number+'</div><div><b>النوع:</b> '+wo.type+'</div><div><b>الأولوية:</b> '+wo.priority+'</div><div><b>الحالة:</b> '+(workOrderStatusLabels[wo.status]||wo.status)+'</div><div><b>المنفذ:</b> '+(wo.assigned_to||'لم يخصص بعد')+'</div><div><b>التاريخ المجدول:</b> '+(wo.scheduled_date||'—')+'</div></div>');
-    w.document.write('<h2>وصف العمل</h2><p>'+((wo.description||'').replace(/</g,'&lt;'))+'</p>');
-    if(linkedFault)w.document.write('<h2>العطل المرتبط</h2><p><b>'+linkedFault.fault_number+'</b> — '+(linkedFault.description||linkedFault.fault_type||'عطل مسجل')+'</p>');
+    w.opener = null;
+    w.document.write('<html dir="rtl"><head><title>مذكرة صيانة '+escapeMemoText(wo.work_order_number)+'</title><style>body{font-family:Arial,sans-serif;padding:36px;color:#111}h1{text-align:center;font-size:22px;margin-bottom:4px}h2{font-size:16px;border-bottom:1px solid #ddd;padding-bottom:8px;margin-top:26px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;background:#f7f7f7;padding:14px;border-radius:8px}table{width:100%;border-collapse:collapse;margin-top:12px}td,th{border:1px solid #ddd;padding:8px;text-align:right}.sign{margin-top:60px;display:flex;justify-content:space-between}small{color:#666}</style></head><body>');
+    w.document.write('<h1>مذكرة صيانة</h1><div style="text-align:center">'+escapeMemoText(projectName)+'</div>');
+    w.document.write('<h2>بيانات أمر الصيانة</h2><div class="meta"><div><b>رقم الأمر:</b> '+escapeMemoText(wo.work_order_number)+'</div><div><b>النوع:</b> '+(workOrderTypeLabels[wo.type] || 'غير محدد')+'</div><div><b>الأولوية:</b> '+(workOrderPriorityLabels[wo.priority] || 'غير محددة')+'</div><div><b>الحالة:</b> '+(workOrderStatusLabels[wo.status]||'غير محددة')+'</div><div><b>المنفذ:</b> '+escapeMemoText(wo.assigned_to||'لم يخصص بعد')+'</div><div><b>التاريخ المجدول:</b> '+(wo.scheduled_date||'—')+'</div></div>');
+    w.document.write('<h2>وصف العمل</h2><p>'+escapeMemoText(wo.description || '')+'</p>');
+    if(linkedFault)w.document.write('<h2>العطل المرتبط</h2><p><b>'+escapeMemoText(linkedFault.fault_number)+'</b> — '+escapeMemoText(linkedFault.description || faultTypeLabels[linkedFault.fault_type || ''] || 'عطل مسجل')+'</p>');
     w.document.write('<h2>نتيجة التنفيذ</h2><p>يُستكمل هذا القسم عند انتهاء العمل، مع تسجيل الأجزاء المستخدمة والتكلفة ومدة التوقف والملاحظات في النظام.</p>');
     w.document.write('<div class="sign"><div>مدير المشروع: __________________</div><div>منفذ الصيانة: __________________</div></div><p><small>تاريخ إصدار المذكرة: '+issuedAt+' · MIZAN AI</small></p></body></html>');
     w.document.close();w.focus();w.print();
@@ -443,17 +469,17 @@ export function MaintenancePage() {
     </div>
 
     {tab==='overview'&&<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <div className="card p-5"><h2 className="font-bold mb-4">الأعمال التي تحتاج متابعة</h2>{openOrders.slice(0,6).map(wo=><div key={wo.id} className="border-b last:border-0 py-3"><div className="flex justify-between gap-3"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||wo.status}/></div><p className="text-sm mt-1">{wo.description||'—'}</p><p className="text-xs text-neutral-400 mt-1">{wo.assigned_to||'لم يخصص منفذ بعد'}</p></div>)}{openOrders.length===0&&<EmptyState icon={CheckCircle2} title="لا توجد أعمال مفتوحة" description="الحالة التشغيلية مستقرة حالياً."/>}</div>
-      <div className="card p-5"><h2 className="font-bold mb-4">آخر الأعطال والتوقفات</h2>{[...faults.slice(0,3).map(x=>({number:x.fault_number,desc:x.description||x.fault_type,status:x.status,date:x.reported_at})),...interruptions.slice(0,3).map(x=>({number:x.interruption_number,desc:x.description||interruptionLabels[x.interruption_type],status:x.status,date:x.started_at}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6).map(x=><div key={x.number} className="border-b last:border-0 py-3"><div className="flex justify-between"><b>{x.number}</b><span className="text-xs text-neutral-400">{formatRelativeTime(x.date)}</span></div><p className="text-sm mt-1">{x.desc}</p><p className="text-xs text-neutral-500 mt-1">{faultStatusLabels[x.status]||interruptionStatuses[x.status]||x.status}</p></div>)}</div>
+      <div className="card p-5"><h2 className="font-bold mb-4">الأعمال التي تحتاج متابعة</h2>{openOrders.slice(0,6).map(wo=><div key={wo.id} className="border-b last:border-0 py-3"><div className="flex justify-between gap-3"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||'غير محددة'}/></div><p className="text-sm mt-1">{wo.description||'—'}</p><p className="text-xs text-neutral-400 mt-1">{wo.assigned_to||'لم يخصص منفذ بعد'}</p></div>)}{openOrders.length===0&&<EmptyState icon={CheckCircle2} title="لا توجد أعمال مفتوحة" description="الحالة التشغيلية مستقرة حالياً."/>}</div>
+      <div className="card p-5"><h2 className="font-bold mb-4">آخر الأعطال والتوقفات</h2>{[...faults.slice(0,3).map(x=>({number:x.fault_number,desc:x.description||faultTypeLabels[x.fault_type || ''],status:x.status,date:x.reported_at})),...interruptions.slice(0,3).map(x=>({number:x.interruption_number,desc:x.description||interruptionLabels[x.interruption_type],status:x.status,date:x.started_at}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,6).map(x=><div key={x.number} className="border-b last:border-0 py-3"><div className="flex justify-between"><b>{x.number}</b><span className="text-xs text-neutral-400">{formatRelativeTime(x.date)}</span></div><p className="text-sm mt-1">{x.desc}</p><p className="text-xs text-neutral-500 mt-1">{faultStatusLabels[x.status]||interruptionStatuses[x.status]||'غير محددة'}</p></div>)}</div>
     </div>}
 
-    {tab==='faults'&&<div className="space-y-3">{faults.length===0?<div className="card"><EmptyState icon={AlertTriangle} title="لا توجد أعطال" description="سجل العطل من هنا، وسيُنشئ النظام أمر الصيانة تلقائياً." action={{label:'تسجيل عطل',onClick:()=>openForm('faults')}}/></div>:faults.map(f=><div className="card p-4" key={f.id}><div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex gap-2 items-center flex-wrap"><b>{f.fault_number}</b><Badge status={f.severity} label={severityLabels[f.severity]||f.severity}/><Badge status={f.status} label={faultStatusLabels[f.status]||f.status}/></div><p className="text-sm mt-2">{f.description||f.fault_type||'—'}</p><p className="text-xs text-neutral-400 mt-1">{f.reported_by||'—'} · {formatRelativeTime(f.reported_at)}</p></div><span className="text-xs text-neutral-500">حالة العطل تُدار تلقائياً عبر دورة أمر الصيانة ولا تُعدل مباشرة.</span></div></div>)}</div>}
+    {tab==='faults'&&<div className="space-y-3">{faults.length===0?<div className="card"><EmptyState icon={AlertTriangle} title="لا توجد أعطال" description="سجل العطل من هنا، وسيُنشئ النظام أمر الصيانة تلقائياً." action={{label:'تسجيل عطل',onClick:()=>openForm('faults')}}/></div>:faults.map(f=><div className="card p-4" key={f.id}><div className="flex flex-wrap items-start justify-between gap-4"><div><div className="flex gap-2 items-center flex-wrap"><b>{f.fault_number}</b><Badge status={f.severity} label={severityLabels[f.severity]||'غير محددة'}/><Badge status={f.status} label={faultStatusLabels[f.status]||'غير محددة'}/></div><p className="text-sm mt-2">{f.description||faultTypeLabels[f.fault_type || '']||'—'}</p><p className="text-xs text-neutral-400 mt-1">{f.reported_by||'—'} · {formatRelativeTime(f.reported_at)}</p></div><span className="text-xs text-neutral-500">حالة العطل تُدار تلقائياً عبر دورة أمر الصيانة ولا تُعدل مباشرة.</span></div></div>)}</div>}
 
-    {tab==='outages'&&<div className="space-y-3">{interruptions.length===0?<div className="card"><EmptyState icon={Clock3} title="لا توجد توقفات" description="التوقفات التي أنشأها النظام من بلاغات الأعطال، مع أدلة العداد والاستعادة." action={{label:'سجل عطل',onClick:()=>openForm('faults')}}/></div>:interruptions.map(x=><div className="card p-4" key={x.id}><div className="flex flex-wrap justify-between gap-4"><div><div className="flex gap-2 items-center"><b>{x.interruption_number}</b><Badge status={x.severity} label={severityLabels[x.severity]||x.severity}/><Badge status={x.status} label={interruptionStatuses[x.status]||x.status}/></div><p className="font-medium mt-2">{interruptionLabels[x.interruption_type]||x.interruption_type}</p><p className="text-sm text-neutral-600 mt-1">{x.description||'—'}</p><p className="text-xs text-neutral-400 mt-2">بدأ {formatDate(x.started_at)} · المتأثرون {x.affected_subscribers ?? 'غير محدد'} · الإنتاج المحتمل المتأثر {x.potentially_affected_production_m3 ?? 'يحسب عند الاستعادة'} م³</p></div><div className="flex flex-wrap gap-2">{!x.stop_reading_id&&(x.production_meter_id||x.pump_id)&&<button className="btn-secondary" onClick={()=>openEvidence(x,'stop')}><Camera size={15}/> توثيق قراءة التوقف</button>}{x.status==='open'&&x.stop_reading_id&&!x.restart_reading_id&&<button className="btn-primary" onClick={()=>openEvidence(x,'restart')}><Camera size={15}/> تصوير إعادة التشغيل</button>}</div></div></div>)}</div>}
+    {tab==='outages'&&<div className="space-y-3">{interruptions.length===0?<div className="card"><EmptyState icon={Clock3} title="لا توجد توقفات" description="التوقفات التي أنشأها النظام من بلاغات الأعطال، مع أدلة العداد والاستعادة." action={{label:'سجل عطل',onClick:()=>openForm('faults')}}/></div>:interruptions.map(x=><div className="card p-4" key={x.id}><div className="flex flex-wrap justify-between gap-4"><div><div className="flex gap-2 items-center"><b>{x.interruption_number}</b><Badge status={x.severity} label={severityLabels[x.severity]||'غير محددة'}/><Badge status={x.status} label={interruptionStatuses[x.status]||'غير محددة'}/></div><p className="font-medium mt-2">{interruptionLabels[x.interruption_type]||'توقف خدمة'}</p><p className="text-sm text-neutral-600 mt-1">{x.description||'—'}</p><p className="text-xs text-neutral-400 mt-2">بدأ {formatDate(x.started_at)} · المتأثرون {x.affected_subscribers ?? 'غير محدد'} · الإنتاج المحتمل المتأثر {x.potentially_affected_production_m3 ?? 'يحسب عند الاستعادة'} م³</p></div><div className="flex flex-wrap gap-2">{!x.stop_reading_id&&(x.production_meter_id||x.pump_id)&&<button className="btn-secondary" onClick={()=>openEvidence(x,'stop')}><Camera size={15}/> توثيق قراءة التوقف</button>}{x.status==='open'&&x.stop_reading_id&&!x.restart_reading_id&&<button className="btn-primary" onClick={()=>openEvidence(x,'restart')}><Camera size={15}/> تصوير إعادة التشغيل</button>}</div></div></div>)}</div>}
 
-    {tab==='workorders'&&<div className="space-y-3"><div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('workorders')}><Plus size={18}/> أمر صيانة جديد</button></div>{workOrders.length===0?<div className="card"><EmptyState icon={Wrench} title="لا توجد أوامر صيانة" description="العطل الجديد ينشئ أمراً تصحيحياً تلقائياً." /></div>:workOrders.map(wo=>{const canAssign=profile?.role==='project_manager'||profile?.role==='platform_admin';const canExecute=['operations_maintenance','maintenance_officer','platform_admin'].includes(profile?.role||'');const canClose=profile?.role==='project_manager'||profile?.role==='platform_admin';return <div className="card p-4" key={wo.id}><div className="flex flex-wrap justify-between gap-4"><div className="min-w-0"><div className="flex gap-2 items-center flex-wrap"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.priority)} label={'أولوية '+(wo.priority||'medium')}/><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||wo.status}/></div><p className="text-sm mt-2">{wo.description||'—'}</p><p className="text-xs text-neutral-500 mt-2 flex items-center gap-2"><UserRound size={13}/>{wo.assigned_to||'لم يخصص منفذ بعد'} {wo.scheduled_date?' · '+wo.scheduled_date:''}</p>{wo.memo_issued_at&&<p className="text-xs text-emerald-600 mt-1">مذكرة صيانة مولدة آلياً · الإصدار {wo.memo_version}</p>}{wo.status==='completed'&&<p className="text-xs text-success-600 mt-1">تم تسجيل التنفيذ والنتيجة — بانتظار إغلاق مدير المشروع.</p>}</div><div className="flex flex-wrap gap-2 h-fit">{canAssign&&wo.status!=='closed'&&wo.status!=='completed'&&wo.status!=='cancelled'&&<button className="btn-secondary" onClick={()=>assignOrder(wo)}>تخصيص المنفذ</button>}<button className="btn-secondary" onClick={()=>printMemo(wo)}><Printer size={16}/> مذكرة صيانة</button>{canExecute&&wo.status==='in_progress'&&<button className="btn-primary" onClick={()=>{setExecutionOrder(wo);setExecutionForm({downtime_hours:'',parts_used:'',cost:String(wo.cost||0),notes:''});}}>تسجيل التنفيذ</button>}{canClose&&wo.status==='completed'&&<button className="btn-primary" onClick={()=>closeOrder(wo)}><CheckCircle2 size={16}/> إغلاق</button>}{wo.status==='open'&&<span className="text-xs text-neutral-500">بانتظار تخصيص المنفذ</span>}</div></div></div>})}</div>}
+    {tab==='workorders'&&<div className="space-y-3"><div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('workorders')}><Plus size={18}/> أمر صيانة جديد</button></div>{workOrders.length===0?<div className="card"><EmptyState icon={Wrench} title="لا توجد أوامر صيانة" description="العطل الجديد ينشئ أمراً تصحيحياً تلقائياً." /></div>:workOrders.map(wo=>{const canAssign=profile?.role==='project_manager'||profile?.role==='platform_admin';const canExecute=['operations_maintenance','maintenance_officer','platform_admin'].includes(profile?.role||'');const canClose=profile?.role==='project_manager'||profile?.role==='platform_admin';return <div className="card p-4" key={wo.id}><div className="flex flex-wrap justify-between gap-4"><div className="min-w-0"><div className="flex gap-2 items-center flex-wrap"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.priority)} label={'أولوية '+(workOrderPriorityLabels[wo.priority] || 'غير محددة')}/><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||'غير محددة'}/></div><p className="text-sm mt-2">{wo.description||'—'}</p><p className="text-xs text-neutral-500 mt-2 flex items-center gap-2"><UserRound size={13}/>{wo.assigned_to||'لم يخصص منفذ بعد'} {wo.scheduled_date?' · '+wo.scheduled_date:''}</p>{wo.memo_issued_at&&<p className="text-xs text-emerald-600 mt-1">مذكرة صيانة مولدة آلياً · الإصدار {wo.memo_version}</p>}{wo.status==='completed'&&<p className="text-xs text-success-600 mt-1">تم تسجيل التنفيذ والنتيجة — بانتظار إغلاق مدير المشروع.</p>}</div><div className="flex flex-wrap gap-2 h-fit">{canAssign&&wo.status!=='closed'&&wo.status!=='completed'&&wo.status!=='cancelled'&&<button className="btn-secondary" onClick={()=>assignOrder(wo)}>تخصيص المنفذ</button>}<button className="btn-secondary" onClick={()=>printMemo(wo)}><Printer size={16}/> مذكرة صيانة</button>{canExecute&&wo.status==='in_progress'&&<button className="btn-primary" onClick={()=>{setExecutionOrder(wo);setExecutionForm({downtime_hours:'',parts_used:'',cost:String(wo.cost||0),notes:''});}}>تسجيل التنفيذ</button>}{canClose&&wo.status==='completed'&&<button className="btn-primary" onClick={()=>closeOrder(wo)}><CheckCircle2 size={16}/> إغلاق</button>}{wo.status==='open'&&<span className="text-xs text-neutral-500">بانتظار تخصيص المنفذ</span>}</div></div></div>})}</div>}
 
-    {tab==='assets'&&<div className="space-y-3"><div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('assets')}><Plus size={18}/> إضافة أصل</button></div><div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b"><th className="px-4 py-3">الرمز</th><th className="px-4 py-3">الأصل</th><th className="px-4 py-3">التصنيف</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">التكلفة</th></tr></thead><tbody className="divide-y">{assets.map(a=><tr key={a.id}><td className="px-4 py-3 font-semibold">{a.asset_code}</td><td className="px-4 py-3">{a.name_ar}</td><td className="px-4 py-3">{a.category||'—'}</td><td className="px-4 py-3"><Badge status={a.status} label={a.status}/></td><td className="px-4 py-3">{a.purchase_cost?formatCurrency(a.purchase_cost):'—'}</td></tr>)}</tbody></table></div></div>}
+    {tab==='assets'&&<div className="space-y-3"><div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('assets')}><Plus size={18}/> إضافة أصل</button></div><div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b"><th className="px-4 py-3">الرمز</th><th className="px-4 py-3">الأصل</th><th className="px-4 py-3">التصنيف</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">التكلفة</th></tr></thead><tbody className="divide-y">{assets.map(a=><tr key={a.id}><td className="px-4 py-3 font-semibold">{a.asset_code}</td><td className="px-4 py-3">{a.name_ar}</td><td className="px-4 py-3">{assetCategoryLabels[a.category || '']||'—'}</td><td className="px-4 py-3"><Badge status={a.status} label={assetStatusLabels[a.status]||'غير محددة'}/></td><td className="px-4 py-3">{a.purchase_cost?formatCurrency(a.purchase_cost):'—'}</td></tr>)}</tbody></table></div></div>}
 
 
     <Modal open={!!executionOrder} onClose={()=>setExecutionOrder(null)} title="تسجيل تنفيذ الصيانة" size="lg">
