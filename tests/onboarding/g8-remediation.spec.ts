@@ -62,42 +62,79 @@ async function openFieldHome(page: Page) {
   await expect(page.getByRole('button', { name: 'لوحة القيادة', exact: true })).toBeVisible();
 }
 
+type RealtimeFrame = { event: string; topic: string; payload?: { access_token?: string } };
+type RealtimeWindow = Window & { g8Connections: string[]; g8Frames: RealtimeFrame[] };
+
 test('G8 Realtime waits for authenticated bootstrap and unsubscribes on sign out', async ({ page }) => {
   let releaseProfile!: () => void;
   const profilePending = new Promise<void>(resolve => { releaseProfile = resolve; });
-  const joins: string[] = [];
-  const leaves: string[] = [];
-  await page.routeWebSocket('wss://test.supabase.co/**', socket => {
-    socket.onMessage(message => {
-      const { join_ref, ref, topic, event, payload } = JSON.parse(String(message));
-      const response = event === 'phx_join'
-        ? { postgres_changes: payload.config.postgres_changes.map((change: object, id: number) => ({ ...change, id })) }
-        : {};
-      if (event === 'phx_join') joins.push(payload.access_token);
-      if (event === 'phx_leave') leaves.push(topic);
-      socket.send(JSON.stringify({
-        join_ref, ref, topic, event: 'phx_reply', payload: { status: 'ok', response },
-      }));
-    });
-  });
   await page.addInitScript(value => {
+    const fixtureWindow = window as RealtimeWindow;
+    fixtureWindow.g8Connections = [];
+    fixtureWindow.g8Frames = [];
     localStorage.setItem('sb-test-auth-token', JSON.stringify(value));
+
+    // The browser runs the actual Supabase client and its channel serializer.
+    // Respond at the WebSocket API boundary without relying on a connection to the mock hostname.
+    const NativeSocket = window.WebSocket;
+    class RealtimeSocket {
+      readyState: number = NativeSocket.CONNECTING;
+      onopen: (() => void) | null = null;
+      onmessage: ((message: MessageEvent<string>) => void) | null = null;
+      onclose: ((event: CloseEvent) => void) | null = null;
+
+      constructor(url: string) {
+        fixtureWindow.g8Connections.push(url);
+        queueMicrotask(() => {
+          this.readyState = NativeSocket.OPEN;
+          this.onopen?.();
+        });
+      }
+
+      send(message: string) {
+        const { join_ref, ref, topic, event, payload } = JSON.parse(message);
+        fixtureWindow.g8Frames.push({ topic, event, payload });
+        const response = event === 'phx_join'
+          ? { postgres_changes: payload.config.postgres_changes.map((change: object, id: number) => ({ ...change, id })) }
+          : {};
+        queueMicrotask(() => this.onmessage?.(new MessageEvent('message', {
+          data: JSON.stringify({ join_ref, ref, topic, event: 'phx_reply', payload: { status: 'ok', response } }),
+        })));
+      }
+
+      close() {
+        this.readyState = NativeSocket.CLOSED;
+        this.onclose?.(new CloseEvent('close', { code: 1000 }));
+      }
+    }
+
+    window.WebSocket = new Proxy(NativeSocket, {
+      construct(target, args) {
+        return new URL(args[0]).hostname === 'test.supabase.co'
+          ? new RealtimeSocket(args[0])
+          : Reflect.construct(target, args);
+      },
+    });
   }, session);
   await routeFieldApi(page, profilePending);
   const profileRequested = page.waitForRequest(request => request.url().includes('/rest/v1/profiles'));
   try {
     await page.goto('/');
     await profileRequested;
-    expect(joins).toEqual([]);
+    expect(await page.evaluate(() => (window as RealtimeWindow).g8Connections)).toEqual([]);
   } finally {
     releaseProfile();
   }
   await expect(page.getByRole('heading', { name: `لوحة قيادة ${project.name_ar}` })).toBeVisible();
-  await expect.poll(() => joins[0]).toBe(session.access_token);
+  const socketFrames = () => page.evaluate(() => (window as RealtimeWindow).g8Frames);
+  await expect.poll(async () => (await socketFrames()).find(frame => frame.event === 'phx_join'))
+    .toMatchObject({ topic: `realtime:dashboard-${project.id}`, payload: { access_token: session.access_token } });
   await page.getByRole('button', { name: 'قائمة المستخدم' }).click();
   await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
   await expect(page.locator('input[type=email]')).toBeVisible();
-  await expect.poll(() => leaves.length).toBeGreaterThan(0);
+  await expect.poll(async () => (await socketFrames()).some(
+    frame => frame.event === 'phx_leave' && frame.topic === `realtime:dashboard-${project.id}`
+  )).toBe(true);
 });
 
 test('G8 loss analysis uses measurement flags even when both numbers are zero', async ({ page }) => {
