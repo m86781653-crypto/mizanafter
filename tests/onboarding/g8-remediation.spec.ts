@@ -70,9 +70,14 @@ test('G8 Realtime waits for authenticated bootstrap and unsubscribes on sign out
   await page.routeWebSocket('wss://test.supabase.co/**', socket => {
     socket.onMessage(message => {
       const { join_ref, ref, topic, event, payload } = JSON.parse(String(message));
+      const response = event === 'phx_join'
+        ? { postgres_changes: payload.config.postgres_changes.map((change: object, id: number) => ({ ...change, id })) }
+        : {};
       if (event === 'phx_join') joins.push(payload.access_token);
       if (event === 'phx_leave') leaves.push(topic);
-      socket.send(JSON.stringify({ join_ref, ref, topic, event: 'phx_reply', payload: { status: 'ok', response: { postgres_changes: payload.config?.postgres_changes?.map((change: object, id: number) => ({ ...change, id })) } } }));
+      socket.send(JSON.stringify({
+        join_ref, ref, topic, event: 'phx_reply', payload: { status: 'ok', response },
+      }));
     });
   });
   await routeFieldApi(page, profilePending);
