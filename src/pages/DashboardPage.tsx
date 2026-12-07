@@ -1,3 +1,4 @@
+import { subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -112,16 +113,16 @@ export function DashboardPage() {
 
     const channel = supabase
       .channel(`dashboard-${currentProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meters', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'faults', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_work_orders', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
+    const refresh = () => { void fetchData(true); };
+    const stop = subscribeWithRefresh(channel, 'dashboard', refresh);
 
+    window.addEventListener('focus', refresh);
     return () => {
+      stop();
+      window.removeEventListener('focus', refresh);
       void supabase.removeChannel(channel);
     };
   }, [currentProject]);
@@ -168,7 +169,10 @@ export function DashboardPage() {
             المستفيدون: {formatNumber(currentProject.beneficiary_count)} شخص
           </p>
         </div>
-        <Badge status={currentProject.status} label={currentProject.status === 'active' ? 'نشط' : 'غير نشط'} />
+        <div className="flex items-center gap-2">
+          <Badge status={currentProject.status} label={currentProject.status === 'active' ? 'نشط' : 'غير نشط'} />
+          <button className="btn-secondary" onClick={() => void fetchData(true)}>تحديث البيانات</button>
+        </div>
       </div>
 
       {/* KPI Cards Row 1 */}

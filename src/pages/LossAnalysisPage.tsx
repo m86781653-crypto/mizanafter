@@ -4,31 +4,33 @@ import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 
 type BalanceRow = {
+  project_id: string;
   period_date: string;
-  production_m3: number;
-  recorded_consumption_m3: number;
-  unaccounted_gap_m3: number;
-  has_production: boolean;
-  has_consumption: boolean;
+  production_m3: number | null;
+  recorded_consumption_m3: number | null;
+  unaccounted_gap_m3: number | null;
 };
 
 export function LossAnalysisPage() {
   const { currentProject } = useProject();
   const [rows, setRows] = useState<BalanceRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       if (!currentProject) { setRows([]); return; }
       setLoading(true);
+      setFailed(false);
       const { data, error } = await supabase
         .from('mizan_water_balance')
-        .select('period_date,production_m3,recorded_consumption_m3,unaccounted_gap_m3,has_production,has_consumption')
+        .select('project_id,period_date,production_m3,recorded_consumption_m3,unaccounted_gap_m3')
         .eq('project_id', currentProject.id)
         .order('period_date', { ascending: false })
         .limit(366);
       if (alive) {
+        setFailed(Boolean(error));
         setRows(error ? [] : ((data || []) as BalanceRow[]));
         setLoading(false);
       }
@@ -44,21 +46,24 @@ export function LossAnalysisPage() {
     }), { production: 0, consumption: 0, gap: 0 }),
     [rows],
   );
-  const productionComplete = rows.length > 0 && rows.every((row) => row.has_production);
-  const consumptionComplete = rows.length > 0 && rows.every((row) => row.has_consumption);
+  const productionComplete = rows.length > 0 && rows.every((row) => row.production_m3 !== null);
+  const consumptionComplete = rows.length > 0 && rows.every((row) => row.recorded_consumption_m3 !== null);
   const comparable = productionComplete && consumptionComplete;
   const gapPct = summary.production ? Math.abs(summary.gap) / summary.production * 100 : 0;
 
   const monthlyRows = useMemo(() => {
-    const grouped = new Map<string, BalanceRow>();
+    const grouped = new Map<string, {
+      period_date: string; production_m3: number; recorded_consumption_m3: number;
+      unaccounted_gap_m3: number; has_production: boolean; has_consumption: boolean;
+    }>();
     for (const row of rows) {
       const month = String(row.period_date).slice(0, 7);
       const current = grouped.get(month) || { period_date: month, production_m3: 0, recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: true, has_consumption: true };
       current.production_m3 += Number(row.production_m3 || 0);
       current.recorded_consumption_m3 += Number(row.recorded_consumption_m3 || 0);
       current.unaccounted_gap_m3 += Number(row.unaccounted_gap_m3 || 0);
-      current.has_production = current.has_production && row.has_production;
-      current.has_consumption = current.has_consumption && row.has_consumption;
+      current.has_production = current.has_production && row.production_m3 !== null;
+      current.has_consumption = current.has_consumption && row.recorded_consumption_m3 !== null;
       grouped.set(month, current);
     }
     return Array.from(grouped.values()).sort((a, b) => b.period_date.localeCompare(a.period_date)).slice(0, 12);
@@ -71,7 +76,8 @@ export function LossAnalysisPage() {
       <h1 className="text-2xl md:text-3xl font-bold flex items-center gap-2"><BarChart3 className="w-6 h-6"/>تحليل ميزان المياه</h1>
       <p className="text-sm text-neutral-500 mt-1">التحليل يعتمد على قياس إنتاج المضخات وقراءات الاستهلاك المسجلة. الفجوة هنا مؤشر ميزان مائي وليست تقديراً نهائياً للفاقد غير المحصل.</p>
     </div>
-    {loading ? <div className="rounded-xl border bg-white p-8 text-center text-neutral-500">جاري تحميل القياسات...</div> :
+    {loading ? <div className="rounded-xl border bg-white p-8 text-center text-neutral-500">جاري تحميل القياسات...</div> : failed ?
+      <p role="alert" className="text-error-700">تعذر تحميل قياسات ميزان المياه.</p> :
       <><div className="grid md:grid-cols-3 gap-4">
         <Metric title="الإنتاج المقاس" value={productionComplete ? summary.production.toLocaleString('ar-YE') : 'غير مكتمل'} unit={productionComplete ? 'م³' : 'تغطية ناقصة'}/>
         <Metric title="الاستهلاك المسجل" value={consumptionComplete ? summary.consumption.toLocaleString('ar-YE') : 'غير مكتمل'} unit={consumptionComplete ? 'م³' : 'تغطية ناقصة'}/>

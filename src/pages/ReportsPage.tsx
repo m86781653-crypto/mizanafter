@@ -1,3 +1,4 @@
+import { subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -120,19 +121,17 @@ export function ReportsPage() {
   useEffect(() => {
     if (!currentProject) return;
     const channel = supabase.channel(`mizan-reports-${currentProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'customers', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meters', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'faults', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'maintenance_work_orders', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'wells', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pumps', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'assets', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_interruptions', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
+    const refresh = () => { void fetchData(true); };
+    const stop = subscribeWithRefresh(channel, 'reports', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      stop();
+      window.removeEventListener('focus', refresh);
+      void supabase.removeChannel(channel);
+    };
   }, [currentProject, fetchData]);
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;

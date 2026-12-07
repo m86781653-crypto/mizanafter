@@ -1,3 +1,4 @@
+import { subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle, Cloud, CloudOff, Gauge, Loader2, Search, AlertTriangle, Save, Clock3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -201,9 +202,10 @@ export function ReadingsPage() {
     if (!currentProject) return;
     const channel = supabase.channel(`mizan-field-${currentProject.id}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); });
+    const refresh = () => { void load(); };
+    const stop = subscribeWithRefresh(channel, 'readings', refresh);
+    return () => { stop(); void supabase.removeChannel(channel); };
   }, [currentProject, load]);
 
   const filteredMeters = useMemo(() => {
