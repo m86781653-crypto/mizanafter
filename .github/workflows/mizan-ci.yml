@@ -26,8 +26,6 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
-      - name: Install pinned Playwright runtime test runner
-        run: npm install --no-save --no-package-lock @playwright/test@1.55.0
       - name: Install Chromium and Arabic font fallback for browser tests
         run: |
           npx playwright install --with-deps chromium
@@ -261,10 +259,8 @@ jobs:
           mv "$legacy" "$archived"
           trap 'mv "$archived" "$legacy"' EXIT
           supabase start > "$RUNNER_TEMP/section6-supabase-start.log" 2>&1
-      - name: Install pinned Playwright and Chromium
-        run: |
-          npm install --no-save --no-package-lock @playwright/test@1.55.0
-          npx playwright install --with-deps chromium
+      - name: Install Chromium for period closure
+        run: npx playwright install --with-deps chromium
       - name: Verify period closure and next opening in Chromium
         run: |
           set -euo pipefail

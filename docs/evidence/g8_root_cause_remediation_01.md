@@ -14,4 +14,6 @@ Baseline Git commit `928fdf38eb5bf538fb12f85ee850fd02d32879ae`. The migration is
 
 The migration retains historical production readings and posted invoices. Its cycle RPC signatures retain the legacy time parameters for existing callers. New cycles derive both boundaries from their linked server-stamped readings. The period-closure snapshots and their opening balances retain the approved §6 rules and recorded values. Storage updates and ordinary deletes remain unavailable to clients, with staged deletion governed by the existing cleanup claim. The new bucket limit is 10 MiB and accepts JPEG, PNG and WebP.
 
+CI installs Playwright from the same lockfile as the application. A second install without the lockfile was reproduced upgrading Supabase JS from 2.57.4 to 2.120.0 after the build, and changing the default Realtime protocol from Phoenix 1.0 to 2.0. Build and browser tests now use the same locked dependencies.
+
 Use an isolated database for the contracts and Auth and Storage tests. Review deployed view columns and grants before an owner-authorized production rollout. Record the production migration and verify the tenant scopes, accepted file types and report coverage through authorized operational flows before accepting G8. Gate G remains **Blocked / Out of Scope**.
