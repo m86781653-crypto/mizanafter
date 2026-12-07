@@ -48,6 +48,13 @@
 
 These results refer to Supabase Production project `dofteozulbjwnzofcfmo`. The recorded versions are ledger identifiers, distinct from repository filenames. The legacy A3 migration `20261201120000` and contract `067` remain historical artifacts. See the [delivery pack](../DELIVERY_PACK.md#production-migrations-audit) and the [release readiness runbook](G7_RELEASE_READINESS_AND_RUNBOOK.md).
 
+### G7 hardening, platform constraint and recovery
+
+- **CLOSED — Auth Hook and Provisioning RPC exposure.** The owner reported application of `20261207223000_g7_security_hardening.sql` as Production version `20261207185627`, preservation of 8/8 user links and 98 public policies, an explicit Auth admin grant, and the restricted nine-argument Provisioning RPC.
+- **Owner-Accepted Platform-Managed Constraint — PostGIS on Supabase Free.** `supabase_admin` controls `public.spatial_ref_sys` and `st_estimatedextent`. Retain the owner disposition and residual ACL evidence. This item is tracked as a platform constraint, with no claim that extension grants were removed.
+- **Implemented in source — PostgREST / Realtime / Storage.** Candidate `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c` fixes the water-balance projection, publication-aligned subscriptions and evidence cleanup error handling. Live Vercel SHA and authenticated verification remain pending.
+- **Prepared — backup/DR and field handover.** RPO **24h** and RTO **2h** are owner-approved. The scheduled encrypted logical backup and isolated restore drill are defined in Git; activation and recovery evidence are open. المسراخ and النشمة may enter the G8 test round after the Vercel redeployment is confirmed; UAT and acknowledgement remain pending. [Operational procedure](G7_RELEASE_READINESS_AND_RUNBOOK.md#backup-restore-and-rporto)
+
 ## 5. Production UI smoke test (Round 3b)
 
 - **Classification:** Unverified / Blocked.

@@ -1,6 +1,6 @@
 # MIZAN AI — Delivery Pack
 **Branch:** main
-**Release candidate:** `54c3ecec4e574869bd0c523b71b58d7ce0fc2316`
+**Release candidate:** `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`
 **Updated:** 2026-12-07 (Asia/Riyadh)
 
 ## Production Migrations Audit
@@ -12,6 +12,7 @@
 | 20261205183000_wp07_tenant_metadata_select_rls.sql | ✅ Applied | `apply_migration` succeeded; recorded as 20261205212104; `sel_tenants_copilot_scope` present; anon SELECT denied (42501) | Authenticated tenant-scope policy installed; runtime per-user tenant isolation remains subject to user-context behavioral testing |
 | [A3 compatibility migration](supabase/migrations/20261207180000_a3_rls_compatibility_apply_and_verify.sql) | **CLOSED / PASS** | Owner-supplied Production record `20261207165728`, **28/28** criteria, source commit `0ffd9f854b199111e5a08cfa50c27e831701072d` | RLS verified on 19 target tables; WP-05/06/07 preserved; user links 8/8 in the reported Production checks |
 | [§6 period closure migration](supabase/migrations/20261207210000_section6_project_period_closure.sql) | **CLOSED / PASS** | Owner-supplied Production record `20261207174402`, **29/29** criteria, source commit `54c3ecec4e574869bd0c523b71b58d7ce0fc2316` | Operational cycle, immutable period closure and traceable carry-forward |
+| [G7 security hardening](supabase/migrations/20261207223000_g7_security_hardening.sql) | **Applied** | Owner-reported Production record `20261207185627`; source commit `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c` | Auth Hook and nine-argument Provisioning RPC exposures **CLOSED**; 8/8 user links and 98 public policies preserved |
 | `20261201120000_a3_rls_migration_apply_and_verify.sql` | Historical, superseded for A3 application | A3 was closed via the compatibility migration above | Contract `067` remains a historical artifact |
 
 ### Audit interpretation
@@ -21,7 +22,7 @@
 - WP-07 was applied through `mcp__Supabase__apply_migration`. The ledger records it as version `20261205212104` with name `20261205183000_wp07_tenant_metadata_select_rls`. The `sel_tenants_copilot_scope` policy is present on `public.tenants`. An `anon` SELECT attempt was rejected with PostgreSQL `42501 permission denied for table tenants`, confirming the role has no SELECT access through the tested path.
 - The WP-07 policy definition scopes authenticated reads using the caller's tenant ID, with a central-governance branch for directly related sub-tenants. Presence of the policy does not replace authenticated-user behavioral tests using representative non-privileged identities; those remain a bounded evidence gap.
 - WP-06 test 072 remains a CI contract/test artifact, separate from the Production migration.
-- A3 and §6 closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. No fresh Production inspection was performed for this documentation update. Candidate CI and Vercel deployment evidence are tracked separately.
+- A3, §6 and G7 ACL closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. No fresh Production inspection was performed for this documentation update. Candidate CI and Vercel deployment evidence are tracked separately.
 
 ## Migration ledger note
 
@@ -31,8 +32,11 @@ In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inser
 
 - A3 Migration and §6 — **CLOSED / PASS** within the Production acceptance scope above.
 - Gate G — **Blocked / Out of Scope**.
-- G7 — **Not Passed**. Candidate repository checks and the reported database closure evidence are available. Production frontend parity, monitoring and incident drills, verified backup/restore, release rollback execution and independent approval remain open.
-- G8 — **Not Passed**. Field UAT, customer acceptance and knowledge transfer for المسراخ and النشمة remain pending.
+- Frontend fixes for the five-column PostgREST projection, Realtime subscriptions and isolated Storage cleanup are merged in the candidate. Production smoke is pending the Vercel redeployment and SHA confirmation.
+- PostGIS ownership by `supabase_admin` on Supabase Free is an **Owner-Accepted Platform-Managed Constraint** for `public.spatial_ref_sys` and `st_estimatedextent`. This disposition records the platform limit; it does not assert that extension ACLs were revoked.
+- Backup policy — **RPO 24h / RTO 2h**. The [encrypted backup and isolated restore workflow](.github/workflows/backup-dr.yml) is configured in Git. A successful real-source run and observed recovery measures remain operational evidence to collect.
+- G7 — **Not Passed**. Frontend parity, live monitoring and recovery evidence, full release rollback rehearsal and independent approval remain open.
+- G8 — **Not Passed**. The field UAT and handover pack is prepared for المسراخ and النشمة. Start the field acceptance round after confirming the Vercel redeployment and approved target; record execution and customer sign-off separately.
 - RAG — **DEFERRED-KI-02**, post-delivery stabilization sprint.
 
 The [G7 readiness and runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md) records the release matrix, approved A3 rollback artifact and G8 field checklist.
