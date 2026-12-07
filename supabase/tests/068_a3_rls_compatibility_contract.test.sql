@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(16);
 
 CREATE TEMP TABLE expected_project_reads(table_name text, permission text) ON COMMIT DROP;
 INSERT INTO expected_project_reads VALUES
@@ -74,6 +74,16 @@ SELECT ok((SELECT count(*) FROM pg_policies WHERE schemaname='public' AND tablen
     WHERE has_table_privilege(client.name,tab.name,op.name)
       OR CASE WHEN op.name <> 'DELETE' THEN has_any_column_privilege(client.name,tab.name,op.name) ELSE false END
   ),'audit and AI writes remain fail-closed with no client table or column grants');
+
+SELECT is((SELECT count(DISTINCT table_name) FROM private.a3_compatibility_policy_backup
+  WHERE NOT applied),19::bigint,'rollback captures every governed table');
+
+SELECT ok(EXISTS (
+  SELECT 1 FROM private.a3_compatibility_policy_backup
+  WHERE table_name = 'audit_logs' AND policy_name = 'ins_audit' AND applied
+    AND command = 'INSERT' AND permissive = 'PERMISSIVE'
+    AND roles = ARRAY['authenticated']::name[] AND using_expr IS NULL AND check_expr = 'false'
+), 'rollback captures the fail-closed audit policy independently of the original state');
 
 SELECT * FROM finish();
 ROLLBACK;
