@@ -4,8 +4,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Cairo', 'Tajawal', 'sans-serif'],
-        display: ['Cairo', 'sans-serif'],
+        sans: ['Cairo Variable', 'sans-serif'],
+        display: ['Cairo Variable', 'sans-serif'],
       },
       colors: {
         primary: {
