@@ -276,6 +276,15 @@ export function WaterProductionPage() {
     return path;
   };
 
+  const cleanupWarningAt = useRef<number | null>(null);
+  const warnEvidenceCleanup = () => {
+    const now = Date.now();
+    if (cleanupWarningAt.current === null || now - cleanupWarningAt.current >= 60_000) {
+      cleanupWarningAt.current = now;
+      console.warn('Production evidence cleanup failed');
+    }
+  };
+
   const submit = async () => {
     if (!currentProject || !selectedMeter) return;
     const projectId = currentProject.id;
@@ -440,7 +449,12 @@ export function WaterProductionPage() {
       }
     } catch (e) {
       if (imagePath && deleteEvidenceOnCaptureFailure) {
-        await supabase.storage.from('meter-readings').remove([imagePath]);
+        try {
+          const { error: cleanupError } = await supabase.storage.from('meter-readings').remove([imagePath]);
+          if (cleanupError) warnEvidenceCleanup();
+        } catch {
+          warnEvidenceCleanup();
+        }
       }
       if (isCurrent()) {
         if (serverWriteConfirmed) await load();
