@@ -51,6 +51,19 @@ CREATE TEMP TABLE a3_protected ON COMMIT DROP AS
 SELECT p.* FROM pg_policies p WHERE schemaname = 'public'
   AND NOT EXISTS (SELECT 1 FROM a3_targets t WHERE t.name = p.tablename);
 
+-- PostgreSQL deparses both allowed predicates against the live column types.
+-- The subtenant variant is the supplied production baseline; WP-07 defines
+-- sel_tenants_copilot_scope separately.
+CREATE TEMP TABLE a3_tenant_read_reference (LIKE public.tenants) ON COMMIT DROP;
+CREATE POLICY a3_tenant_read_basic ON a3_tenant_read_reference FOR SELECT TO authenticated
+  USING (id = (SELECT private.mizan_user_tenant_id()));
+CREATE POLICY a3_tenant_read_subtenant ON a3_tenant_read_reference FOR SELECT TO authenticated
+  USING (
+    id = (SELECT private.mizan_user_tenant_id())
+    OR (parent_tenant_id = (SELECT private.mizan_user_tenant_id()) AND tenant_type = 'sub_tenant'::text)
+    OR (SELECT private.mizan_is_platform_admin())
+  );
+
 DO $preflight$
 DECLARE
   v_function text;
@@ -152,7 +165,11 @@ BEGIN
       AND p.policyname <> 'sel_tenants_copilot_scope'
       AND NOT (p.policyname = 'tenant_self_read' AND p.cmd = 'SELECT'
         AND p.permissive = 'PERMISSIVE' AND p.roles = ARRAY['authenticated']::name[]
-        AND p.qual IS NOT DISTINCT FROM '(id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id))'
+        AND EXISTS (
+          SELECT 1 FROM pg_policy reference_policy
+          WHERE reference_policy.polrelid = 'pg_temp.a3_tenant_read_reference'::regclass
+            AND p.qual = pg_get_expr(reference_policy.polqual, reference_policy.polrelid)
+        )
         AND p.with_check IS NULL)
   )
     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tariffs'::regclass

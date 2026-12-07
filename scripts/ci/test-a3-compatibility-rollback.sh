@@ -62,7 +62,11 @@ END;
 $shape$;
 CREATE POLICY mizan_tenant_delete ON public.customers FOR DELETE TO authenticated USING (false);
 CREATE POLICY tenant_self_read ON public.tenants FOR SELECT TO authenticated
-  USING (id = (SELECT private.mizan_user_tenant_id()));
+  USING (
+    id = (SELECT private.mizan_user_tenant_id())
+    OR (parent_tenant_id = (SELECT private.mizan_user_tenant_id()) AND tenant_type = 'sub_tenant'::text)
+    OR (SELECT private.mizan_is_platform_admin())
+  );
 DROP POLICY ins_audit ON public.audit_logs;
 -- Supply two synthetic reference reads alongside the known reference reads.
 CREATE TABLE public.a3_test_reference_one (id integer);
@@ -87,7 +91,12 @@ SQL
 rehearse() {
   begin_rehearsal
   case "$1" in
-    production) production_shape ;;
+    production|basic_tenant)
+      production_shape
+      if [[ "$1" == basic_tenant ]]; then
+        printf 'ALTER POLICY tenant_self_read ON public.tenants USING (id = (SELECT private.mizan_user_tenant_id()));\n'
+      fi
+      ;;
     fail_closed) printf 'ALTER POLICY ins_audit ON public.audit_logs WITH CHECK (false);\n' ;;
   esac
   snapshot_catalog
@@ -113,7 +122,7 @@ SQL
   assert_rollback_equality
 }
 
-for shape in local fail_closed production; do
+for shape in local fail_closed basic_tenant production; do
   rehearse "$shape" | "${runner[@]}" -XqAt -v ON_ERROR_STOP=1
   printf 'A3 %s baseline applied and rolled back with exact catalog equality\n' "$shape"
 done
@@ -150,6 +159,16 @@ expect_rejection 'WP-05/06/07 protections differ' apply_with_drift \
   'ALTER POLICY sel_regions ON public.regions USING (false);'
 expect_rejection 'governed writes have client grants' apply_with_drift \
   'DROP POLICY ins_audit ON public.audit_logs; GRANT INSERT (id) ON public.audit_logs TO authenticated;'
+
+apply_with_tenant_drift() {
+  {
+    begin_rehearsal
+    production_shape
+    printf 'ALTER POLICY tenant_self_read ON public.tenants USING (true);\n'
+    without_transaction "$migration"
+  } | "${runner[@]}" -XqAt -v ON_ERROR_STOP=1
+}
+expect_rejection 'WP-05/06/07 protections differ' apply_with_tenant_drift
 
 rollback_with_audit_grant() {
   {

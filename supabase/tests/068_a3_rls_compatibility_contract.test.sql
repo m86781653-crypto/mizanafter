@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(16);
+SELECT plan(17);
 
 CREATE TEMP TABLE expected_project_reads(table_name text, permission text) ON COMMIT DROP;
 INSERT INTO expected_project_reads VALUES
@@ -84,6 +84,19 @@ SELECT ok(EXISTS (
     AND command = 'INSERT' AND permissive = 'PERMISSIVE'
     AND roles = ARRAY['authenticated']::name[] AND using_expr IS NULL AND check_expr = 'false'
 ), 'rollback captures the fail-closed audit policy independently of the original state');
+
+SELECT ok(NOT EXISTS (
+  SELECT 1 FROM pg_policy p
+  WHERE p.polrelid = 'public.tenants'::regclass AND p.polname = 'tenant_self_read'
+    AND NOT (
+      p.polcmd = 'r' AND p.polpermissive
+      AND p.polroles = ARRAY['authenticated'::regrole::oid] AND p.polwithcheck IS NULL
+      AND COALESCE(pg_get_expr(p.polqual, p.polrelid) IN (
+        '(id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id))',
+        '((id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id)) OR ((parent_tenant_id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id)) AND (tenant_type = ''sub_tenant''::text)) OR ( SELECT private.mizan_is_platform_admin() AS mizan_is_platform_admin))'
+      ), false)
+    )
+),'tenant_self_read, when present, matches one approved baseline with authenticated SELECT only');
 
 SELECT * FROM finish();
 ROLLBACK;
