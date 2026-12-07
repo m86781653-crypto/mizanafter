@@ -13,14 +13,36 @@ fi
 
 without_transaction() { sed '/^BEGIN;$/d; /^COMMIT;$/d' "$1"; }
 
-{
+begin_rehearsal() {
   printf 'BEGIN;\n'
   without_transaction "$rollback"
-  printf "SELECT 'Replay rollback restored all captured policies';\n"
+}
+
+snapshot_catalog() {
+  printf "CREATE TEMP TABLE a3_test_baseline AS SELECT * FROM pg_policies WHERE schemaname = 'public';\n"
+}
+
+assert_rollback_equality() {
+  without_transaction "$rollback"
   cat <<'SQL'
--- Construct only the supplied production-shaped catalog characteristics.
--- For the unnamed policies outside the compatibility scope, remove five from
--- unrelated tables to supply the input count without claiming production parity.
+DO $verify$
+BEGIN
+  IF EXISTS (
+    (SELECT * FROM a3_test_baseline EXCEPT SELECT * FROM pg_policies)
+    UNION ALL
+    (SELECT * FROM pg_policies WHERE schemaname = 'public' EXCEPT SELECT * FROM a3_test_baseline)
+  ) THEN
+    RAISE EXCEPTION 'A3 rollback did not restore the complete public policy catalog';
+  END IF;
+END;
+$verify$;
+ROLLBACK;
+SQL
+}
+
+production_shape() {
+  cat <<'SQL'
+-- Model the supplied production characteristics on the isolated replay.
 DO $shape$
 DECLARE p record;
 BEGIN
@@ -41,25 +63,117 @@ $shape$;
 CREATE POLICY mizan_tenant_delete ON public.customers FOR DELETE TO authenticated USING (false);
 CREATE POLICY tenant_self_read ON public.tenants FOR SELECT TO authenticated
   USING (id = (SELECT private.mizan_user_tenant_id()));
-DROP POLICY del_orgs ON public.organizations;
-DROP POLICY ins_orgs ON public.organizations;
-DROP POLICY upd_orgs ON public.organizations;
-DROP POLICY del_districts ON public.districts;
-DROP POLICY del_regions ON public.regions;
+DROP POLICY ins_audit ON public.audit_logs;
+-- Supply two synthetic reference reads alongside the known reference reads.
+CREATE TABLE public.a3_test_reference_one (id integer);
+CREATE TABLE public.a3_test_reference_two (id integer);
+ALTER TABLE public.a3_test_reference_one ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.a3_test_reference_two ENABLE ROW LEVEL SECURITY;
+CREATE POLICY a3_test_reference_one_read ON public.a3_test_reference_one FOR SELECT TO authenticated USING (true);
+CREATE POLICY a3_test_reference_two_read ON public.a3_test_reference_two FOR SELECT TO authenticated USING (true);
+DO $shape_check$
+BEGIN
+  IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public') <> 97
+    OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+      AND tablename = 'water_production_meters' AND policyname = 'water_production_meters_select')
+    OR EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+      AND tablename = 'audit_logs' AND policyname = 'ins_audit')
+  THEN RAISE EXCEPTION 'A3 synthetic production catalog does not match the required shape'; END IF;
+END;
+$shape_check$;
 SQL
+}
+
+rehearse() {
+  begin_rehearsal
+  case "$1" in
+    production) production_shape ;;
+    fail_closed) printf 'ALTER POLICY ins_audit ON public.audit_logs WITH CHECK (false);\n' ;;
+  esac
+  snapshot_catalog
   without_transaction "$migration"
   cat <<'SQL'
 DO $verify$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='customers'
-    AND policyname='mizan_tenant_delete' AND qual='false')
-    OR NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='tenants'
-      AND policyname='tenant_self_read') THEN
-    RAISE EXCEPTION 'A3 synthetic production shape lost a protected policy';
-  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public'
+    AND tablename='audit_logs' AND policyname='ins_audit' AND cmd='INSERT'
+    AND roles=ARRAY['authenticated']::name[] AND with_check='false')
+    OR EXISTS (SELECT 1 FROM unnest(ARRAY['anon','authenticated']) AS client(name)
+      WHERE has_table_privilege(client.name, 'public.audit_logs', 'INSERT')
+        OR has_any_column_privilege(client.name, 'public.audit_logs', 'INSERT'))
+  THEN RAISE EXCEPTION 'A3 audit INSERT did not remain fail-closed'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='customers'
+      AND cmd='DELETE' AND qual IS DISTINCT FROM 'false'
+  ) THEN RAISE EXCEPTION 'A3 synthetic production shape opened customer DELETE'; END IF;
 END;
 $verify$;
 SQL
-  without_transaction "$rollback"
-  printf "SELECT 'Synthetic 91-policy baseline applied and rolled back exactly';\nROLLBACK;\n"
-} | "${runner[@]}" -XqAt -v ON_ERROR_STOP=1
+  assert_rollback_equality
+}
+
+for shape in local fail_closed production; do
+  rehearse "$shape" | "${runner[@]}" -XqAt -v ON_ERROR_STOP=1
+  printf 'A3 %s baseline applied and rolled back with exact catalog equality\n' "$shape"
+done
+
+expect_rejection() {
+  local expected=$1 output
+  shift
+  if output=$("$@" 2>&1); then
+    printf 'Expected rejection: %s\n' "$expected" >&2
+    return 1
+  fi
+  if [[ "$output" != *"$expected"* ]]; then
+    printf '%s\n' "$output" >&2
+    return 1
+  fi
+  printf 'Confirmed rejection: %s\n' "$expected"
+}
+
+apply_with_drift() {
+  {
+    begin_rehearsal
+    printf '%s\n' "$1"
+    without_transaction "$migration"
+  } | "${runner[@]}" -XqAt -v ON_ERROR_STOP=1
+}
+
+expect_rejection 'unexpected permissive policy' apply_with_drift \
+  'CREATE POLICY a3_test_unexpected ON public.assets FOR SELECT TO authenticated USING (true);'
+expect_rejection 'missing required target policy' apply_with_drift \
+  'DROP POLICY sel_assets ON public.assets;'
+expect_rejection 'WP-05/06/07 protections differ' apply_with_drift \
+  'ALTER POLICY sel_ftasks ON public.field_tasks USING (true);'
+expect_rejection 'WP-05/06/07 protections differ' apply_with_drift \
+  'ALTER POLICY sel_regions ON public.regions USING (false);'
+expect_rejection 'governed writes have client grants' apply_with_drift \
+  'DROP POLICY ins_audit ON public.audit_logs; GRANT INSERT (id) ON public.audit_logs TO authenticated;'
+
+rollback_with_audit_grant() {
+  {
+    begin_rehearsal
+    production_shape
+    without_transaction "$migration"
+    printf 'GRANT INSERT (id) ON public.audit_logs TO authenticated;\n'
+    without_transaction "$rollback"
+  } | "${runner[@]}" -XqAt -v ON_ERROR_STOP=1
+}
+expect_rejection 'direct audit INSERT has client grants' rollback_with_audit_grant
+
+# Use two sessions and wait for the lock holder to acknowledge acquisition.
+coproc locker { "${runner[@]}" -XqAt -v ON_ERROR_STOP=1; }
+lock_pid=$locker_PID
+trap 'kill "$lock_pid" 2>/dev/null || true' EXIT
+printf "BEGIN; LOCK TABLE public.ai_logs IN ACCESS SHARE MODE; SELECT 'locked';\n" >&"${locker[1]}"
+read -r -t 15 signal <&"${locker[0]}"
+[[ "$signal" == locked ]]
+for script in "$migration" "$rollback"; do
+  # SQLSTATE 55P03 alone is insufficient if the script never reaches its DDL.
+  expect_rejection '55P03: canceling statement due to lock timeout' \
+    timeout 12 "${runner[@]}" -XqAt -v ON_ERROR_STOP=1 -v VERBOSITY=verbose < "$script"
+done
+printf 'ROLLBACK;\n\q\n' >&"${locker[1]}"
+wait "$lock_pid"
+trap - EXIT

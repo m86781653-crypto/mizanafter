@@ -1,4 +1,5 @@
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = pg_catalog, public;
 
 CREATE TEMP TABLE a3_targets (name text PRIMARY KEY, legacy_suffix text, access_group text) ON COMMIT DROP;
@@ -12,6 +13,30 @@ INSERT INTO a3_targets VALUES
  ('tariff_tiers','tiers',NULL), ('ai_logs','ailogs',NULL), ('audit_logs','audit',NULL), ('projects','projects',NULL),
  ('water_production_meters','water_production_meters',NULL);
 
+-- Lock the governed relations in the same order as rollback before reading their policies.
+DO $lock$
+DECLARE
+  v_table text;
+BEGIN
+  FOR v_table IN
+    SELECT name FROM a3_targets
+    UNION ALL SELECT name FROM (VALUES ('field_tasks'), ('tenants'), ('organizations'), ('districts'), ('regions')) protected(name)
+      WHERE to_regclass(format('public.%I', name)) IS NOT NULL
+    ORDER BY 1
+  LOOP
+    EXECUTE format('LOCK TABLE public.%I IN ACCESS EXCLUSIVE MODE', v_table);
+  END LOOP;
+END;
+$lock$;
+
+CREATE TEMP TABLE a3_required ON COMMIT DROP AS
+SELECT t.name AS table_name, op AS command
+FROM a3_targets t CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) op
+WHERE (t.access_group IS NOT NULL AND NOT (t.name = 'customers' AND op = 'DELETE'))
+   OR t.name IN ('projects', 'tariff_tiers')
+   OR (t.name = 'ai_logs' AND op IN ('SELECT','INSERT'))
+   OR (t.name IN ('audit_logs','water_production_meters') AND op = 'SELECT');
+
 -- Snapshot the actual baseline so rollback can restore either admitted catalog.
 CREATE TABLE private.a3_compatibility_policy_backup (
   table_name name NOT NULL, policy_name name NOT NULL, command text NOT NULL,
@@ -23,17 +48,13 @@ ALTER TABLE private.a3_compatibility_policy_backup ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.a3_compatibility_policy_backup FROM PUBLIC, anon, authenticated;
 
 CREATE TEMP TABLE a3_protected ON COMMIT DROP AS
-SELECT * FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('field_tasks','tenants');
+SELECT p.* FROM pg_policies p WHERE schemaname = 'public'
+  AND NOT EXISTS (SELECT 1 FROM a3_targets t WHERE t.name = p.tablename);
 
 DO $preflight$
 DECLARE
-  v_count integer;
   v_function text;
 BEGIN
-  SELECT count(*) INTO v_count FROM pg_policies WHERE schemaname = 'public';
-  IF v_count NOT IN (91, 108) THEN
-    RAISE EXCEPTION 'A3 preflight: unrecognized public policy count (%)', v_count;
-  END IF;
   IF EXISTS (
     SELECT 1 FROM a3_targets t
     WHERE NOT EXISTS (
@@ -43,28 +64,48 @@ BEGIN
     SELECT 1 FROM pg_policies p JOIN a3_targets t ON t.name = p.tablename
     WHERE p.schemaname = 'public' AND p.permissive = 'PERMISSIVE' AND (
       p.roles <> ARRAY['authenticated']::name[] OR p.cmd = 'ALL'
-      OR p.policyname NOT IN ('mizan_tenant_' || lower(p.cmd), t.name || '_' || lower(p.cmd),
-        CASE p.cmd WHEN 'SELECT' THEN 'sel_' WHEN 'INSERT' THEN 'ins_'
-          WHEN 'UPDATE' THEN 'upd_' WHEN 'DELETE' THEN 'del_' END || t.legacy_suffix)
+      OR NOT (
+        EXISTS (SELECT 1 FROM a3_required r WHERE (r.table_name, r.command) = (t.name, p.cmd))
+        OR (t.name, p.cmd) IN (('customers','DELETE'), ('audit_logs','INSERT'))
+      )
+      OR CASE
+        -- The pinned local replay contains the historical true predicate;
+        -- the grant preflight below makes both accepted predicates fail-closed.
+        WHEN (t.name, p.cmd) = ('audit_logs','INSERT')
+          THEN p.policyname <> 'ins_audit' OR p.with_check IS NULL OR p.with_check NOT IN ('false','true')
+        WHEN t.name = 'water_production_meters' THEN p.policyname <> 'water_production_meters_select'
+        ELSE p.policyname NOT IN ('mizan_tenant_' || lower(p.cmd), t.name || '_' || lower(p.cmd),
+          CASE p.cmd WHEN 'SELECT' THEN 'sel_' WHEN 'INSERT' THEN 'ins_'
+            WHEN 'UPDATE' THEN 'upd_' WHEN 'DELETE' THEN 'del_' END || t.legacy_suffix)
+      END
     )
+  ) OR EXISTS (
+    SELECT 1 FROM pg_policies p JOIN a3_targets t ON t.name = p.tablename
+    WHERE p.schemaname = 'public' AND p.permissive = 'PERMISSIVE'
+    GROUP BY t.name, t.access_group, p.cmd
+    HAVING count(*) > CASE WHEN t.access_group IS NOT NULL AND p.cmd = 'UPDATE' THEN 2 ELSE 1 END
   ) THEN RAISE EXCEPTION 'A3 preflight: invalid RLS configuration or unexpected permissive policy'; END IF;
 
-  IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND policyname = 'mizan_tenant_update') <> 14
-    OR EXISTS (
-      SELECT 1 FROM a3_targets t WHERE access_group IS NOT NULL AND NOT EXISTS (
-        SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = t.name
-          AND p.policyname = 'mizan_tenant_update' AND p.cmd = 'UPDATE'
-          AND p.permissive = 'PERMISSIVE' AND p.roles = ARRAY['authenticated']::name[]
-          AND p.qual ~ 'mizan_can_write_project' AND p.with_check ~ 'mizan_can_write_project'
-      )
-    ) THEN RAISE EXCEPTION 'A3 preflight: missing governed project updates'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'audit_logs'
+      AND policyname = 'ins_audit' AND (cmd <> 'INSERT' OR permissive <> 'PERMISSIVE')
+  ) THEN RAISE EXCEPTION 'A3 preflight: invalid ins_audit identity'; END IF;
 
-  IF v_count = 91 AND (
-    (SELECT count(*) FROM pg_policies p JOIN a3_targets t ON t.name = p.tablename
-      WHERE p.schemaname = 'public' AND t.access_group IS NOT NULL
-        AND p.policyname = 'mizan_tenant_' || lower(p.cmd)) <> 56
-    OR NOT EXISTS (SELECT 1 FROM a3_protected WHERE tablename = 'tenants' AND policyname = 'tenant_self_read')
-  ) THEN RAISE EXCEPTION 'A3 preflight: production-shaped policy identities differ'; END IF;
+  IF EXISTS (
+    SELECT 1 FROM a3_required r WHERE NOT EXISTS (
+      SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = r.table_name
+        AND p.cmd = r.command AND p.permissive = 'PERMISSIVE'
+    )
+  ) THEN RAISE EXCEPTION 'A3 preflight: missing required target policy'; END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM a3_targets t WHERE access_group IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = t.name
+        AND p.policyname = 'mizan_tenant_update' AND p.cmd = 'UPDATE'
+        AND p.permissive = 'PERMISSIVE' AND p.roles = ARRAY['authenticated']::name[]
+        AND p.qual ~ 'mizan_can_write_project' AND p.with_check ~ 'mizan_can_write_project'
+    )
+  ) THEN RAISE EXCEPTION 'A3 preflight: missing governed project updates'; END IF;
 
   FOREACH v_function IN ARRAY ARRAY['mizan_can_access_project(uuid)', 'mizan_can_write_project(uuid,text,text)',
     'mizan_user_role()', 'mizan_has_permission(text)', 'mizan_is_platform_admin()']
@@ -76,9 +117,44 @@ BEGIN
     ) THEN RAISE EXCEPTION 'A3 preflight: invalid helper %', v_function; END IF;
   END LOOP;
 
-  IF (SELECT array_agg(policyname::text ORDER BY policyname) FROM a3_protected WHERE tablename = 'field_tasks')
-    IS DISTINCT FROM ARRAY['del_ftasks','ins_ftasks','sel_ftasks','upd_ftasks']
-    OR NOT EXISTS (SELECT 1 FROM a3_protected WHERE tablename = 'tenants' AND policyname = 'sel_tenants_copilot_scope')
+  IF EXISTS (
+    SELECT 1 FROM (VALUES
+      ('field_tasks','sel_ftasks','SELECT',
+        '(private.mizan_can_access_project(project_id) AND (private.mizan_user_role() <> ''central_governance''::text) AND private.mizan_has_permission(''project.read''::text))', NULL),
+      ('field_tasks','ins_ftasks','INSERT', NULL,
+        'private.mizan_can_write_project(project_id, ''field_tasks''::text, ''insert''::text)'),
+      ('field_tasks','upd_ftasks','UPDATE',
+        'private.mizan_can_write_project(project_id, ''field_tasks''::text, ''update''::text)',
+        'private.mizan_can_write_project(project_id, ''field_tasks''::text, ''update''::text)'),
+      ('field_tasks','del_ftasks','DELETE',
+        'private.mizan_can_write_project(project_id, ''field_tasks''::text, ''delete''::text)', NULL),
+      ('tenants','sel_tenants_copilot_scope','SELECT',
+        '((id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id)) OR ((( SELECT private.mizan_user_role() AS mizan_user_role) = ''central_governance''::text) AND (parent_tenant_id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id))))', NULL),
+      ('organizations','sel_orgs','SELECT','true',NULL),
+      ('districts','sel_districts','SELECT','true',NULL),
+      ('regions','sel_regions','SELECT','true',NULL)
+    ) expected(table_name, policy_name, command, using_expr, check_expr)
+    WHERE (expected.table_name IN ('field_tasks','tenants')
+        OR to_regclass(format('public.%I', expected.table_name)) IS NOT NULL)
+      AND NOT EXISTS (
+        SELECT 1 FROM a3_protected p WHERE (p.tablename, p.policyname, p.cmd) =
+          (expected.table_name, expected.policy_name, expected.command)
+          AND p.permissive = 'PERMISSIVE' AND p.roles = ARRAY['authenticated']::name[]
+          AND p.qual IS NOT DISTINCT FROM expected.using_expr
+          AND p.with_check IS NOT DISTINCT FROM expected.check_expr
+      )
+  ) OR EXISTS (
+    SELECT 1 FROM a3_protected p WHERE p.tablename = 'field_tasks'
+      AND p.policyname NOT IN ('sel_ftasks','ins_ftasks','upd_ftasks','del_ftasks')
+  ) OR EXISTS (
+    SELECT 1 FROM a3_protected p WHERE p.tablename = 'tenants'
+      AND (p.policyname = 'tenant_self_read' OR p.permissive = 'PERMISSIVE')
+      AND p.policyname <> 'sel_tenants_copilot_scope'
+      AND NOT (p.policyname = 'tenant_self_read' AND p.cmd = 'SELECT'
+        AND p.permissive = 'PERMISSIVE' AND p.roles = ARRAY['authenticated']::name[]
+        AND p.qual IS NOT DISTINCT FROM '(id = ( SELECT private.mizan_user_tenant_id() AS mizan_user_tenant_id))'
+        AND p.with_check IS NULL)
+  )
     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.tariffs'::regclass
       AND conname = 'tariffs_fixed_fee_nonnegative' AND convalidated
       AND pg_get_constraintdef(oid) ~ 'fixed_fee')
@@ -186,6 +262,8 @@ BEGIN
         v_using := '(SELECT private.mizan_is_platform_admin())';
       ELSIF t.name IN ('ai_logs','audit_logs') AND op = 'INSERT' THEN
         v_check := 'false';
+        -- The preflight has verified that neither client role can insert directly.
+        IF t.name = 'audit_logs' AND v_name IS NULL THEN v_name := 'ins_audit'; END IF;
       ELSE
         CONTINUE;
       END IF;
@@ -227,7 +305,8 @@ BEGIN
   IF EXISTS (
     (SELECT * FROM a3_protected EXCEPT SELECT * FROM pg_policies)
     UNION ALL
-    (SELECT * FROM pg_policies WHERE schemaname = 'public' AND tablename IN ('field_tasks','tenants')
+    (SELECT p.* FROM pg_policies p WHERE schemaname = 'public'
+      AND NOT EXISTS (SELECT 1 FROM a3_targets t WHERE t.name = p.tablename)
       EXCEPT SELECT * FROM a3_protected)
   ) THEN RAISE EXCEPTION 'A3 postflight: protected policies changed'; END IF;
 END;
