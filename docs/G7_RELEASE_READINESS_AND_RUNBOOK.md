@@ -1,10 +1,14 @@
 # G7 Release Readiness and Runbook
 
 **Assessment date:** 2026-12-07 (Asia/Riyadh)
-**Release candidate:** `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`
-**G7:** Not Passed · **G8:** Not Passed · **Gate G:** Blocked / Out of Scope
+**Approved Production release:** `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`
+**G7 — Release Readiness:** CLOSED / PASS (Owner Approved)
 
-This assessment records owner-supplied Production closure results, GitHub evidence and repository procedures. It authorizes no deployment, Production database access, restore, or rollback. The release candidate identifies the application build under review. The documentation update has its own Git SHA.
+**G8 — UAT & Handover:** OPEN / Ready for Field Execution
+
+**Gate G — Portfolio / IWA:** Blocked / Out of Scope
+
+This assessment records owner-supplied Production closure results, GitHub evidence and repository procedures. It authorizes no deployment, Production database access, restore, or rollback. The owner approved G7 closure and opened G8 after confirming Production release parity. The approved deployment SHA and the documentation update SHA are recorded separately.
 
 ## G7 acceptance matrix
 
@@ -12,24 +16,26 @@ The product reference calls for a release that can be monitored and rolled back,
 
 | Criterion | Status | Evidence or outstanding acceptance |
 | --- | --- | --- |
-| Candidate build, tests and security regression checks | **Met for the candidate** | [MIZAN CI](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893390004), [database-contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893390116/attempts/2) and [A3 independent contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893389992) passed on the candidate SHA. |
+| Build, tests and security regression evidence | **Passed at the hardening baseline** | [MIZAN CI](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893390004), [database-contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893390116/attempts/2) and [A3 independent contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/47893389992) passed on hardening SHA `7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`. |
 | A3, §6 and G7 ACL migration reconciliation | **Met for the reported scope** | Owner records A3 **28/28**, §6 **29/29**, G7 ACL closure version `20261207185627`, 8/8 user links and 98 A3 public policies. PostGIS remains an owner-accepted platform-managed constraint. |
 | Evidence pack, risk ownership and independent review | **Partial** | [Delivery Pack](../DELIVERY_PACK.md), [Known Issues](KNOWN_ISSUES.md) and this matrix identify the evidence and gaps. Release owner must assign named owners for open items and an independent reviewer must sign the release evidence and exceptions. |
-| Frontend deployment identity and database/application compatibility | **Open** | GitHub reports blocked Vercel deployments for the candidate. Hosting operator must identify the authoritative Production project/domain and deployed SHA; release reviewer must verify frontend/backend pairing. |
+| Frontend deployment identity and database/application compatibility | **Owner confirmed** | Vercel `mizanafterv1.vercel.app` is `READY` for GitHub SHA `88ffb78267fb9c76c1ae87736d2e5a607b3f2821` and paired with Supabase Production `dofteozulbjwnzofcfmo`. |
 | Post-deploy health, integration telemetry and monitoring | **Open** | Operations owner must record authenticated smoke results and baseline/post-deploy health, then demonstrate alert delivery, routing and acknowledgement. |
 | Incident response and access recovery | **Partial** | Decision flow below is documented. Operations owner must demonstrate escalation, account recovery and authorized recovery access in a rehearsal. |
 | Backup retention, restore and continuity | **Partial** | Scheduled encrypted backup and synthetic drill are implemented. The owner approved RPO 24h / RTO 2h. First real-source encrypted archive, restoration evidence and broader service continuity remain pending. |
-| Rollback and release decision | **Partial** | A3 SQL artifact and its isolated rehearsal are traceable. Full release rollback, including the frontend and §6 data preservation, needs a timed rehearsal with operators and an explicit release decision. |
+| Rollback and release decision | **Partial** | A3 SQL artifact and its isolated rehearsal are traceable. Full release rollback, including the frontend and §6 data preservation, needs a timed rehearsal with operators as operational follow-up. The owner has approved the release decision. |
+
+Operational evidence still pending in this matrix is tracked as follow-up. The gate status reflects the owner’s approval; it does not certify that each separate drill has been executed.
 
 ## Release parity
 
 | Surface | Reference | Observed state |
 | --- | --- | --- |
-| GitHub application | [`7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c`](https://github.com/m86781653-crypto/mizanafter/commit/7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c) | G7 frontend compatibility fixes and candidate CI identified. |
+| GitHub application | [`88ffb78267fb9c76c1ae87736d2e5a607b3f2821`](https://github.com/m86781653-crypto/mizanafter/commit/88ffb78267fb9c76c1ae87736d2e5a607b3f2821) | Owner-confirmed deployed source on `main`. |
 | Supabase Production `dofteozulbjwnzofcfmo`, A3 | Source `0ffd9f854b199111e5a08cfa50c27e831701072d`; recorded version `20261207165728` | Owner-reported **CLOSED / PASS**, 28/28. Source is the A3 compatibility migration, not the deferred historical migration. |
 | Supabase Production `dofteozulbjwnzofcfmo`, §6 | Source `54c3ecec4e574869bd0c523b71b58d7ce0fc2316`; recorded version `20261207174402` | Owner-reported **CLOSED / PASS**, 29/29. Closure points to the period-closure migration. |
 | Supabase Production `dofteozulbjwnzofcfmo`, G7 | [Hardening source](../supabase/migrations/20261207223000_g7_security_hardening.sql); recorded version `20261207185627` | Owner-reported **CLOSED** for Auth Hook and Provisioning RPC exposure, with 8/8 links and 98 policies preserved. |
-| Vercel frontend | [GitHub combined status for the G7 candidate](https://api.github.com/repos/m86781653-crypto/mizanafter/commits/7ae62a5ca9c69ee5b338ea1d813dc79d19e4fe1c/status) | All three contexts (`mizanafter`, `mizanafter-gojh`, `mizanafterv1`) recorded **Deployment was blocked** on 2026-12-07. Live deployment ID, active domain, deployed SHA and backend pairing remain unverified. |
+| Vercel frontend | [`mizanafterv1.vercel.app`](https://mizanafterv1.vercel.app) | **READY**, owner-confirmed on `88ffb78267fb9c76c1ae87736d2e5a607b3f2821` and paired with Production Supabase. |
 
 **PostGIS disposition:** The owner accepted Supabase Free's `supabase_admin` ownership of `public.spatial_ref_sys` and `st_estimatedextent` as a **Platform-Managed Extension Constraint**. Track residual extension privileges in the platform evidence; the application ACL closure applies to Auth Hook and Provisioning.
 
@@ -67,17 +73,29 @@ Before release, approve thresholds, sampling cadence, retention/access and on-ca
 
 ## G8 — UAT and handover checklist
 
-G8 requires executed field UAT against an identified release, disposition of defects and exceptions, acceptance by authorized customer representatives and acknowledged knowledge transfer. The checklist is ready for use after the Vercel redeployment and backend pairing are confirmed. The checks remain pending independently for each project. Record approved environment/build, operator role, date, expected/observed result, sanitized evidence and defect ID. Use the [UAT acceptance record](UAT_CHECKLIST.md#execution-record) and [WP-09 scenario mapping](MIZAN_COMPLETION_WORKPLAN_2026-12-04.md#95-uat-scenarios-and-traceability).
+**OPEN / Ready for Field Execution.** Use the approved Production deployment and assigned identities. Record each scenario independently with the environment and SHA, actor role and tenant, expected and observed results, sanitized evidence, and any defect or exception. Use the [UAT acceptance record](UAT_CHECKLIST.md#execution-record) and [WP-09 scenario mapping](MIZAN_COMPLETION_WORKPLAN_2026-12-04.md#95-uat-scenarios-and-traceability).
 
-| Field acceptance check | المسراخ | النشمة |
+### Central governance — هيئة مياه الريف — تعز
+
+- Verify that the authorized central governance user can provision the approved sub-tenants through the governed Provisioning flow. Validate the parent-child association for **مشروع مياه المسراخ** and **مشروع مياه النشمة** using existing evidence. Exercise creation only for a real authorized provisioning action or in an isolated test environment.
+- Verify permitted consolidated supervisory visibility for both sub-tenants and denial of direct writes to their operational and financial workflows. This supervisory check stays within the approved governance scope. **Gate G — Portfolio / IWA remains Blocked / Out of Scope.**
+
+### Sub-tenants — مشروع مياه المسراخ and مشروع مياه النشمة
+
+Each project has an independent operational and financial scope. Run and record the acceptance checks separately.
+
+| Field acceptance check | مشروع مياه المسراخ | مشروع مياه النشمة |
 | --- | --- | --- |
-| Sign-in/recovery, authorized project visibility and denied cross-project access | Pending | Pending |
-| Daily operations and camera capture, meter identity, production start/stop, evidence and report reconciliation | Pending | Pending |
-| Fault/interruption and work order, restoration, invoice/payment approval and reconciled balance | Pending | Pending |
-| Period close, fixed historical result after live change, traceable next opening and carry-forward | Pending | Pending |
-| Offline capture, reconnect, evidence retention, conflict and duplicate retry behavior | Pending | Pending |
-| Report periods and exports, Arabic/RTL, supported devices, accessibility and expected performance | Pending | Pending |
-| Operator walkthrough of backup/restore evidence, alerts, incident contacts and rollback, plus training and support transfer | Pending | Pending |
-| Critical defects resolved or disposition approved, exceptions recorded, acceptance signed by authorized representative and handover acknowledged | Pending | Pending |
+| Sign in with assigned roles; verify operational and financial access within the project and denied cross-tenant reads and writes in both directions | Pending | Pending |
+| Match the production meter, capture evidence, start and stop pumping, and reconcile measured production with the report | Pending | Pending |
+| Trace fault, interruption, work order and service restoration through the operational report | Pending | Pending |
+| Trace invoice and payment to approval and balance; verify separation of duties and denial of self-approval | Pending | Pending |
+| Verify §6 period closure, immutable historical result after a live change, and traceable carry-forward into the following opening | Pending | Pending |
+| Verify offline capture/retry, relevant exports and Arabic/RTL usability on supported field devices | Pending | Pending |
+| Walk through support contacts, backup/restore, incident response and rollback; record training and handover evidence | Pending | Pending |
 
-Record one dated acceptance decision per project, the approving role and evidence location, the named support owner, delivered materials, training attendance and acknowledgement. Transfer any credentials through the approved secret-management channel. Keep release authorization in its own decision record.
+### Production data and formal acceptance
+
+Use approved operational workflows and existing Production evidence. Create records only for authorized real operations. Keep synthetic scenarios, arbitrary test writes and records that cannot safely be removed in an isolated environment, especially invoices, payments and immutable period closures. Sanitize evidence and transfer credentials through the approved secret-management channel.
+
+Close G8 with a formal signed acceptance and handover record from **هيئة مياه الريف — تعز** and the managers of **مشروع مياه المسراخ** and **مشروع مياه النشمة**. Include the dated results for each project, the disposition of defects and exceptions, delivered materials, training acknowledgement and named support ownership. G8 remains open until those approvals are recorded.
