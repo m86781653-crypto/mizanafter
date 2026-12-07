@@ -311,15 +311,6 @@ async function recordPreTimeoutCheckpoint(
 }
 
 test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and central tenant access', async ({ page, browser, request }) => {
-  await page.context().route('**/mizan-ocr/*', async route => {
-    const asset = new URL(route.request().url()).pathname.split('/').at(-1) ?? '';
-    const filename = asset.replace(/^mizan-ocr-core-/, 'tesseract-core-');
-    if (!/^(worker\.min\.js|eng\.traineddata|tesseract-core-(lstm|simd-lstm|relaxedsimd-lstm)\.wasm(\.js)?)$/.test(filename)) {
-      await route.abort();
-      return;
-    }
-    await route.fulfill({ path: `node_modules/.mizan-a3-ocr/${filename}` });
-  });
   requireRuntimeConfig();
 
   // Record lifecycle signals only; never capture URLs, page content, headers, or request data.

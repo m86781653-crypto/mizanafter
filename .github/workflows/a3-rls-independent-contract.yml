@@ -11,6 +11,10 @@ on:
       - "supabase/rollbacks/20261207180000_a3_rls_compatibility_rollback.sql"
       - "supabase/tests/a3_rls_authorization*"
       - ".github/workflows/a3-rls-independent-contract.yml"
+      - "playwright.operational-cycle.config.ts"
+      - "scripts/ci/a3-vite.config.ts"
+      - "scripts/ci/prepare-a3-ocr-fixture.sh"
+      - "tests/e2e/operational-cycle.spec.ts"
   push:
     branches:
       - main
@@ -21,6 +25,10 @@ on:
       - "supabase/rollbacks/20261207180000_a3_rls_compatibility_rollback.sql"
       - "supabase/tests/a3_rls_authorization*"
       - ".github/workflows/a3-rls-independent-contract.yml"
+      - "playwright.operational-cycle.config.ts"
+      - "scripts/ci/a3-vite.config.ts"
+      - "scripts/ci/prepare-a3-ocr-fixture.sh"
+      - "tests/e2e/operational-cycle.spec.ts"
 
 concurrency:
   group: a3-rls-independent-contract-${{ github.workflow }}-${{ github.ref }}
