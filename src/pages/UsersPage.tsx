@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Check, RefreshCw, ShieldCheck, UserCog } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
 
@@ -46,11 +47,12 @@ const slotLabels: Record<Slot['status'], string> = {
 
 export function UsersPage() {
   const { currentProject, isCentralTenant } = useProject();
-  if (!isCentralTenant || !currentProject) return null;
-  return <ProjectUsers key={currentProject.id} projectId={currentProject.id} />;
+  const { profile } = useAuth();
+  if ((!isCentralTenant && profile?.role !== 'project_manager') || !currentProject) return null;
+  return <ProjectUsers key={currentProject.id} projectId={currentProject.id} canManage={isCentralTenant} />;
 }
 
-function ProjectUsers({ projectId }: { projectId: string }) {
+function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: boolean }) {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [issueRole, setIssueRole] = useState<ProjectUser['role'] | null>(null);
   const [inviteName, setInviteName] = useState('');
@@ -71,7 +73,7 @@ function ProjectUsers({ projectId }: { projectId: string }) {
     try {
       const [userResult, slotResult] = await Promise.all([
         supabase.rpc('mizan_list_project_users', { p_project_id: projectId }),
-        supabase.rpc('mizan_list_subtenant_user_slots', { p_project_id: projectId }),
+        canManage ? supabase.rpc('mizan_list_subtenant_user_slots', { p_project_id: projectId }) : { data: [], error: null },
       ]);
       if (userResult.error || slotResult.error) throw new Error('تعذر تحميل مستخدمي المشروع ودعواته.');
       setUsers((userResult.data?.users || []) as ProjectUser[]);
@@ -81,7 +83,7 @@ function ProjectUsers({ projectId }: { projectId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, canManage]);
 
   useEffect(() => { void loadUsers(); }, [loadUsers]);
 
@@ -181,7 +183,7 @@ function ProjectUsers({ projectId }: { projectId: string }) {
                 {user && <span className="text-xs px-2 py-1 rounded-full bg-success-50 text-success-700">مهيأ</span>}
               </div>
 
-              {!user ? (
+              {!user ? canManage && (
                 <div className="space-y-2">
                   <p className="text-sm">{slot ? slotLabels[slot.status] : 'الدور شاغر'}</p>
                   {slot?.status === 'pending' && (
@@ -202,9 +204,9 @@ function ProjectUsers({ projectId }: { projectId: string }) {
                   <div className="space-y-2 text-sm mb-4">
                     <div className="flex justify-between gap-3"><span className="text-neutral-400">الاسم</span><span>{user.full_name}</span></div>
                     <div className="flex justify-between gap-3"><span className="text-neutral-400">الهاتف</span><span>{user.phone || '—'}</span></div>
-                    <div className="flex justify-between gap-3"><span className="text-neutral-400">تغيير كلمة المرور</span><span>{user.must_change_password ? 'مطلوب' : 'غير مطلوب'}</span></div>
+                    {canManage && <div className="flex justify-between gap-3"><span className="text-neutral-400">تغيير كلمة المرور</span><span>{user.must_change_password ? 'مطلوب' : 'غير مطلوب'}</span></div>}
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  {canManage && <div className="grid grid-cols-2 gap-2">
                     <button onClick={() => openEdit(user)} className="btn-secondary text-xs">تعديل البيانات</button>
                     {!user.must_change_password && (
                       <button
@@ -215,7 +217,7 @@ function ProjectUsers({ projectId }: { projectId: string }) {
                         <ShieldCheck size={14} /> فرض تغيير كلمة المرور
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </>
               )}
             </div>

@@ -1,4 +1,4 @@
-import { subscribeWithRefresh } from '@/lib/realtime-subscription';
+import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -17,8 +17,10 @@ import {
 import type { Invoice, Fault, WorkOrder, MeterReading, Well, Pump } from '@/types';
 
 export function DashboardPage() {
-  const { currentProject } = useProject();
-  const { profile } = useAuth();
+  const { currentProject, projects, loading: projectsLoading } = useProject();
+  const { profile, session, loading: authLoading, user } = useAuth();
+  const realtimeUserId = authLoading ? undefined : user?.id;
+  const realtimeToken = authLoading ? undefined : session?.access_token;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState({
@@ -108,24 +110,67 @@ export function DashboardPage() {
   };
 
   useEffect(() => {
-    if (!currentProject) return;
+    if (!currentProject || !realtimeUserId || !realtimeToken) return;
     void fetchData();
 
-    const channel = supabase
-      .channel(`dashboard-${currentProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
-    const refresh = () => { void fetchData(true); };
-    const stop = subscribeWithRefresh(channel, 'dashboard', refresh);
+    return startAuthenticatedRealtime(supabase, realtimeToken, () => {
+      const channel = supabase
+        .channel(`dashboard-${currentProject.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
+      const refresh = () => { void fetchData(true); };
+      const stop = subscribeWithRefresh(channel, 'dashboard', refresh);
 
-    window.addEventListener('focus', refresh);
+      window.addEventListener('focus', refresh);
+      return () => {
+        stop();
+        window.removeEventListener('focus', refresh);
+        void supabase.removeChannel(channel);
+      };
+    });
+  }, [currentProject, realtimeUserId, realtimeToken]);
+
+  const centralTenantId = profile?.role === 'central_governance' ? profile.tenant_id : undefined;
+  const governanceProjects = projects.filter(project => project.status === 'active' && project.tenant_id !== centralTenantId);
+  const governanceProjectIds = governanceProjects.map(project => project.id).join(',');
+  const [governanceCounts, setGovernanceCounts] = useState<{ scope: string; faults: number; workOrders: number } | null>(null);
+  const [governanceErrorScope, setGovernanceErrorScope] = useState<string | null>(null);
+  const governanceScope = JSON.stringify([centralTenantId, governanceProjectIds]);
+
+  useEffect(() => {
+    if (!centralTenantId || !governanceProjectIds || !realtimeToken) return;
+    let active = true;
+    const ids = governanceProjectIds.split(',');
+    async function refreshGovernanceCounts() {
+      const [faults, orders] = await Promise.all([
+        supabase.from('faults').select('id', { count: 'exact', head: true }).in('project_id', ids)
+          .not('status', 'in', '(closed,resolved)'),
+        supabase.from('maintenance_work_orders').select('id', { count: 'exact', head: true }).in('project_id', ids)
+          .in('status', ['open', 'in_progress', 'review_required']),
+      ]);
+      if (!active) return;
+      if (faults.error || orders.error) {
+        setGovernanceErrorScope(governanceScope);
+        return;
+      }
+      setGovernanceErrorScope(null);
+      setGovernanceCounts({ scope: governanceScope, faults: faults.count ?? 0, workOrders: orders.count ?? 0 });
+    }
+    void refreshGovernanceCounts();
+    window.addEventListener('focus', refreshGovernanceCounts);
     return () => {
-      stop();
-      window.removeEventListener('focus', refresh);
-      void supabase.removeChannel(channel);
+      active = false;
+      window.removeEventListener('focus', refreshGovernanceCounts);
     };
-  }, [currentProject]);
+  }, [centralTenantId, governanceProjectIds, governanceScope, realtimeToken]);
+
+  if (profile?.role === 'central_governance' && !currentProject) {
+    return projectsLoading ? <LoadingSpinner /> : <section className="card p-5">
+      <h1 className="text-xl font-bold">ملخص إشرافي للمشاريع التابعة</h1>
+      <p>لا توجد مشاريع نشطة ضمن نطاق الهيئة.</p>
+    </section>;
+  }
 
   if (!currentProject) {
     return (
@@ -158,6 +203,21 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6 animate-fade-in">
+      {profile?.role === 'central_governance' && <section className="card p-5" aria-label="ملخص إشرافي للمشاريع التابعة">
+        <h2 className="text-lg font-bold">ملخص إشرافي للمشاريع التابعة</h2>
+        <p>عدد المشاريع التابعة النشطة: {governanceProjects.length}</p>
+        {governanceErrorScope === governanceScope ? <p role="alert">تعذر تحميل مؤشرات الرقابة.</p>
+          : governanceCounts?.scope === governanceScope ? <dl className="mt-2 flex flex-wrap gap-4">
+            <div><dt>الأعطال المفتوحة</dt><dd>{governanceCounts.faults}</dd></div>
+            <div><dt>أوامر الصيانة المفتوحة</dt><dd>{governanceCounts.workOrders}</dd></div>
+          </dl> : <p role="status">جاري تحميل مؤشرات الرقابة…</p>}
+        <ul className="mt-2 list-inside list-disc">
+          {governanceProjects.map(project => (
+            <li key={project.id}>{project.name_ar}</li>
+          ))}
+        </ul>
+      </section>}
+
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>

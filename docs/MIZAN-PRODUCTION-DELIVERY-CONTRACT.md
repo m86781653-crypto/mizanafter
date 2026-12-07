@@ -109,7 +109,7 @@ Copilot and dashboards must use the same governed reporting semantics as the ope
 ## 10. Security boundary
 
 - No application path uses Supabase `service_role`.
-- SECURITY DEFINER functions require authentication/authorization and `search_path=''`.
+- SECURITY DEFINER functions require authentication and authorization. New functions use an empty `search_path` and schema-qualified references. The approved §6 period closure and closure lookup RPCs retain their explicitly pinned `SET search_path = pg_catalog, public` from migration `20261207210000`.
 - Tenant/project isolation is enforced in the database, not only in the UI.
 - Storage paths are project-scoped and evidence-specific.
 - Legacy direct operational RPCs are retired when replaced by governed lifecycle RPCs.

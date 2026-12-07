@@ -28,7 +28,7 @@ type PageId = typeof allPages[number];
 const roleAccess: Record<UserRole, PageId[]> = {
   platform_admin: [...allPages],
   central_governance: ['dashboard','projects','reports','loss-analysis','costs','users','settings'],
-  project_manager: ['dashboard','projects','infrastructure','customers','readings','billing','maintenance','water-production','reports','loss-analysis','costs','copilot','settings'],
+  project_manager: ['dashboard','projects','infrastructure','customers','readings','billing','maintenance','water-production','reports','loss-analysis','costs','copilot','users', 'settings'],
   tenant_manager: ['dashboard','projects','infrastructure','customers','readings','billing','maintenance','water-production','reports','loss-analysis','costs','copilot','settings'],
   operations_officer: ['dashboard','infrastructure','maintenance','water-production','reports','loss-analysis','copilot','settings'],
   operations_maintenance: ['dashboard','infrastructure','maintenance','water-production','reports','loss-analysis','copilot','settings'],

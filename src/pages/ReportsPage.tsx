@@ -1,4 +1,4 @@
-import { subscribeWithRefresh } from '@/lib/realtime-subscription';
+import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -15,7 +15,9 @@ import {
 
 export function ReportsPage() {
   const { currentProject } = useProject();
-  const { profile } = useAuth();
+  const { profile, session, loading: authLoading, user } = useAuth();
+  const realtimeUserId = authLoading ? undefined : user?.id;
+  const realtimeToken = authLoading ? undefined : session?.access_token;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [periodStart, setPeriodStart] = useState(() => `${getYemenBusinessDate().slice(0, 4)}-01-01`);
@@ -60,7 +62,7 @@ export function ReportsPage() {
         supabase.from('invoices').select('invoice_number,grand_total,amount_paid,balance,status,issue_date', { count: 'exact' }).eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
         supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).gte('reading_date', periodStartAt).lt('reading_date', periodEndExclusiveAt),
         supabase.from('faults').select('fault_number,fault_type,severity,status,reported_at', { count: 'exact' }).eq('project_id', pid).gte('reported_at', periodStartAt).lt('reported_at', periodEndExclusiveAt),
-        supabase.from('maintenance_work_orders').select('work_order_number,type,priority,status,assigned_to,scheduled_date,completed_date,closed_at,created_at', { count: 'exact' }).eq('project_id', pid).or(`and(created_at.gte.${periodStartAt},created_at.lt.${periodEndExclusiveAt}),and(completed_date.gte.${periodStart},completed_date.lte.${periodEnd}),and(closed_at.gte.${periodStart},closed_at.lte.${periodEnd})`),
+        supabase.from('maintenance_work_orders').select('work_order_number,type,priority,status,assigned_to,scheduled_date,completed_date,closed_at,created_at', { count: 'exact' }).eq('project_id', pid).or(`and(created_at.gte.${periodStartAt},created_at.lt.${periodEndExclusiveAt}),and(completed_date.gte.${periodStart},completed_date.lte.${periodEnd}),and(closed_at.gte.${periodStartAt},closed_at.lt.${periodEndExclusiveAt})`),
         supabase.from('wells').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('pumps').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('assets').select('id', { count: 'exact', head: true }).eq('project_id', pid),
@@ -119,20 +121,22 @@ export function ReportsPage() {
   }, [currentProject, periodStart, periodEnd, periodEndExclusive, validPeriod]);
 
   useEffect(() => {
-    if (!currentProject) return;
-    const channel = supabase.channel(`mizan-reports-${currentProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
-    const refresh = () => { void fetchData(true); };
-    const stop = subscribeWithRefresh(channel, 'reports', refresh);
-    window.addEventListener('focus', refresh);
-    return () => {
-      stop();
-      window.removeEventListener('focus', refresh);
-      void supabase.removeChannel(channel);
-    };
-  }, [currentProject, fetchData]);
+    if (!currentProject || !realtimeUserId || !realtimeToken) return;
+    return startAuthenticatedRealtime(supabase, realtimeToken, () => {
+      const channel = supabase.channel(`mizan-reports-${currentProject.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
+      const refresh = () => { void fetchData(true); };
+      const stop = subscribeWithRefresh(channel, 'reports', refresh);
+      window.addEventListener('focus', refresh);
+      return () => {
+        stop();
+        window.removeEventListener('focus', refresh);
+        void supabase.removeChannel(channel);
+      };
+    });
+  }, [currentProject, fetchData, realtimeUserId, realtimeToken]);
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
   if (loading) return <LoadingSpinner label="جاري تحليل البيانات..." />;
@@ -175,11 +179,7 @@ export function ReportsPage() {
     const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
     if (type === 'maintenance') {
       const reportLabel = `${periodStart} → ${periodEnd}`;
-      const periodWOs = data.workOrders.filter((w: any) => {
-        const inPeriod = (value: unknown) => { const d = String(value || '').slice(0,10); return d >= periodStart && d <= periodEnd; };
-        return inPeriod(w.created_at) || inPeriod(w.completed_date) || inPeriod(w.closed_at);
-      });
-      const rows = periodWOs.map((w: any) => `<tr><td>${escapeHtml(w.work_order_number)}</td><td>${escapeHtml(w.type)}</td><td>${escapeHtml(w.priority)}</td><td>${escapeHtml(w.status)}</td><td>${escapeHtml(w.assigned_to || '—')}</td><td>${escapeHtml(formatDate(w.scheduled_date))}</td><td>${escapeHtml(formatDate(w.completed_date))}</td><td>${escapeHtml(formatDate(w.closed_at))}</td></tr>`).join('');
+      const rows = data.workOrders.map((w: any) => `<tr><td>${escapeHtml(w.work_order_number)}</td><td>${escapeHtml(w.type)}</td><td>${escapeHtml(w.priority)}</td><td>${escapeHtml(w.status)}</td><td>${escapeHtml(w.assigned_to || '—')}</td><td>${escapeHtml(formatDate(w.scheduled_date))}</td><td>${escapeHtml(formatDate(w.completed_date))}</td><td>${escapeHtml(formatDate(w.closed_at))}</td></tr>`).join('');
       const m = maintenanceReport || {};
       printReport(`تقرير الصيانة - ${reportLabel}`, `<div class="grid">
         <div class="card"><div class="label">أوامر الصيانة المنشأة</div><div class="value">${m.work_orders_created ?? 0}</div></div>
@@ -304,6 +304,7 @@ export function ReportsPage() {
         <input aria-label="نهاية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
         {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
         <button onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
+        <button onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF الصيانة</button>
       </div>
 
       {validPeriod && profile && (

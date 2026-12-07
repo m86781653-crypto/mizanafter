@@ -1,4 +1,4 @@
-import { subscribeWithRefresh } from '@/lib/realtime-subscription';
+import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle, Cloud, CloudOff, Gauge, Loader2, Search, AlertTriangle, Save, Clock3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -31,7 +31,9 @@ function normalizeSearch(value: string) {
 
 export function ReadingsPage() {
   const { currentProject } = useProject();
-  const { profile, user } = useAuth();
+  const { profile, user, session, loading: authLoading } = useAuth();
+  const realtimeUserId = authLoading ? undefined : user?.id;
+  const realtimeToken = authLoading ? undefined : session?.access_token;
   const [meters, setMeters] = useState<MeterWithCustomer[]>([]);
   const [readings, setReadings] = useState<MeterReading[]>([]);
   const [tenantName, setTenantName] = useState('');
@@ -199,14 +201,16 @@ export function ReadingsPage() {
   }, [load, currentProject?.id, user?.id]);
 
   useEffect(() => {
-    if (!currentProject) return;
-    const channel = supabase.channel(`mizan-field-${currentProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); });
-    const refresh = () => { void load(); };
-    const stop = subscribeWithRefresh(channel, 'readings', refresh);
-    return () => { stop(); void supabase.removeChannel(channel); };
-  }, [currentProject, load]);
+    if (!currentProject || !realtimeUserId || !realtimeToken) return;
+    return startAuthenticatedRealtime(supabase, realtimeToken, () => {
+      const channel = supabase.channel(`mizan-field-${currentProject.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void load(); });
+      const refresh = () => { void load(); };
+      const stop = subscribeWithRefresh(channel, 'readings', refresh);
+      return () => { stop(); void supabase.removeChannel(channel); };
+    });
+  }, [currentProject, load, realtimeUserId, realtimeToken]);
 
   const filteredMeters = useMemo(() => {
     const q = normalizeSearch(search);

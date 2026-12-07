@@ -1,4 +1,5 @@
-import { subscribeWithRefresh } from '@/lib/realtime-subscription';
+import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
+import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { AlertCircle, CheckCircle, FileText, Loader2, Plus, Receipt, Search, TrendingUp, Wallet } from 'lucide-react';
@@ -26,12 +27,15 @@ const paymentMethodLabels: Record<string,string> = { cash:'نقدي', wallet:'م
 
 export function BillingPage() {
   const { currentProject } = useProject();
-  const { profile } = useAuth();
+  const { profile, session, loading: authLoading, user } = useAuth();
+  const realtimeUserId = authLoading ? undefined : user?.id;
+  const realtimeToken = authLoading ? undefined : session?.access_token;
   const canRecordPayment = profile?.role === 'platform_admin' || profile?.role === 'collection_officer';
   const canApprove = profile?.role === 'platform_admin' || profile?.role === 'project_manager';
   const canManageTariff = profile?.role === 'platform_admin' || profile?.role === 'project_manager';
   const [tab,setTab] = useState<Tab>('invoices');
   const [invoices,setInvoices] = useState<(Invoice & {customers?:Customer})[]>([]);
+  const [outstanding, setOutstanding] = useState(0);
   const [payments,setPayments] = useState<(Payment & {customers?:Customer;invoices?:Invoice})[]>([]);
   const [tariffs,setTariffs] = useState<Tariff[]>([]);
   const [tiers,setTiers] = useState<Record<string,TariffTier[]>>({});
@@ -61,6 +65,7 @@ export function BillingPage() {
     activeProjectId.current = projectId;
     Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
+    setOutstanding(0);
     setInvoices([]);
     setPayments([]);
     setTariffs([]);
@@ -88,16 +93,21 @@ export function BillingPage() {
     }
     setLoading(true);setError(null);
     try{
-      const [inv,pay,tar,tenant] = await Promise.all([
+      const today = getYemenBusinessDate();
+      const [inv,pay,tar,tenant,report] = await Promise.all([
         supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',projectId).order('issue_date',{ascending:false}),
         supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',projectId).order('payment_date',{ascending:false}),
         supabase.from('tariffs').select('*').eq('project_id',projectId).order('effective_from',{ascending:false}),
         supabase.from('tenants').select('name_ar').eq('id',project.tenant_id).maybeSingle(),
+        supabase.rpc('mizan_operational_report', {
+          p_project_id: projectId, p_period_start: today, p_period_end: getExclusiveDateEnd(today),
+        }),
       ]);
       if(!isCurrent())return;
       if(inv.error)throw inv.error;
       if(pay.error)throw pay.error;
       if(tar.error)throw tar.error;
+      if(report.error)throw report.error;
       const nextTiers:Record<string,TariffTier[]>={};
       await Promise.all((tar.data||[]).map(async(t:any)=>{
         const {data,error:e}=await supabase.from('tariff_tiers').select('*').eq('tariff_id',t.id).order('from_m3');
@@ -105,6 +115,7 @@ export function BillingPage() {
         nextTiers[t.id]=(data||[]) as TariffTier[];
       }));
       if(!isCurrent())return;
+      setOutstanding(Number(report.data?.current_outstanding_amount ?? 0));
       setInvoices((inv.data||[]) as any[]);
       setPayments((pay.data||[]) as any[]);
       setTariffs((tar.data||[]) as Tariff[]);
@@ -166,15 +177,17 @@ export function BillingPage() {
 
 
   useEffect(() => {
-    if (!currentProject) return;
-    const channel = supabase.channel(`mizan-billing-${currentProject.id}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); });
-    const refresh = () => { void fetchData(); };
-    const stop = subscribeWithRefresh(channel, 'billing', refresh);
-    return () => { stop(); void supabase.removeChannel(channel); };
-  }, [currentProject, fetchData]);
+    if (!currentProject || !realtimeUserId || !realtimeToken) return;
+    return startAuthenticatedRealtime(supabase, realtimeToken, () => {
+      const channel = supabase.channel(`mizan-billing-${currentProject.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(); });
+      const refresh = () => { void fetchData(); };
+      const stop = subscribeWithRefresh(channel, 'billing', refresh);
+      return () => { stop(); void supabase.removeChannel(channel); };
+    });
+  }, [currentProject, fetchData, realtimeUserId, realtimeToken]);
 
   const filteredInvoices=useMemo(()=>{
     const q=search.trim().toLocaleLowerCase('ar');
@@ -183,7 +196,6 @@ export function BillingPage() {
   },[invoices,search]);
 
   const collected=payments.filter(p=>p.approval_status==='approved').reduce((s,p)=>s+Number(p.amount||0),0);
-  const outstanding=invoices.reduce((s,i)=>s+Number(i.balance||0),0);
   const pendingPayments=payments.filter(p=>(p.approval_status??'pending')==='pending').reduce((s,p)=>s+Number(p.amount||0),0);
 
 

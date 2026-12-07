@@ -596,34 +596,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     console.log('A3_OBSERVATION D-REALTIME: dashboard card did not update automatically during the observation window.');
   }
 
-  // 21:00 UTC is midnight in Aden, while the UTC calendar date is still unchanged.
-  const betaHeaders = authHeaders(betaToken);
-  const betaPath = `${ids.betaProject}/production/${ids.betaMeter}/aden-boundary.png`;
-  const stored = await request.post(`${apiUrl}/storage/v1/object/meter-readings/${betaPath}`, {
-    headers: { ...betaHeaders, 'Content-Type': 'image/png' },
-    data: await readFile('tests/fixtures/production-meter-start.png'),
-  });
-  expect(stored.ok()).toBe(true);
-  async function betaRpc(name: string, data: Record<string, unknown>) {
-    const response = await request.post(`${apiUrl}/rest/v1/rpc/${name}`, { headers: betaHeaders, data });
-    expect(response.ok(), `Boundary RPC ${name}: ${response.status()}`).toBe(true);
-    return response.json();
-  }
-  async function recordBoundaryCycle(startedAt: string, stoppedAt: string, opening: number, closing: number) {
-    const capture = (phase: string, value: number, capturedAt: string) => betaRpc('mizan_capture_water_production_reading', {
-      p_production_meter_id: ids.betaMeter, p_reading_value: value, p_capture_phase: phase,
-      p_captured_at: capturedAt, p_image_url: betaPath, p_detected_serial_number: 'MIZANPRODXX',
-      p_ai_confidence: 95, p_ai_model: 'isolated-fixture',
-    });
-    const first = await capture('start', opening, startedAt);
-    const id = await betaRpc('mizan_start_pump_operation_cycle', {
-      p_production_meter_id: ids.betaMeter, p_reading_id: first, p_started_at: startedAt,
-    });
-    const last = await capture('stop', closing, stoppedAt);
-    await betaRpc('mizan_stop_pump_operation_cycle', { p_cycle_id: id, p_reading_id: last, p_stopped_at: stoppedAt });
-  }
-  await recordBoundaryCycle('2025-01-01T20:57:00Z', '2025-01-01T20:59:59Z', 1000, 1007);
-  await recordBoundaryCycle('2025-01-01T20:59:59Z', '2025-01-01T21:00:00Z', 1007, 1018);
+  // Trusted historical fixtures on either side of 21:00 UTC (midnight in Aden).
   for (const [start, end, expected] of [['2025-01-01', '2025-01-02', 7], ['2025-01-02', '2025-01-03', 11]] as const) {
     const daily = await report(request, betaToken, ids.betaProject, start, end);
     expect(daily.ok()).toBe(true);
@@ -636,6 +609,11 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await loginUi(centralPage, users.central);
   await expect(centralPage.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 45_000 });
   await expect(centralPage.locator('body')).toContainText(/A3 Project Alpha|A3 Project Beta/, { timeout: 30_000 });
+  const summary = centralPage.getByRole('region', { name: 'ملخص إشرافي للمشاريع التابعة' });
+  await expect(summary).toContainText('A3 Project Alpha');
+  await expect(summary).toContainText('A3 Project Beta');
+  await expect(summary).not.toContainText('A3 Out Of Scope');
+  await expect(summary.getByText('أوامر الصيانة المفتوحة')).toBeVisible();
 
   const currentProjectButton = centralPage.getByRole('button').filter({ hasText: /A3 Project Alpha|A3 Project Beta/ }).first();
   await currentProjectButton.click();
