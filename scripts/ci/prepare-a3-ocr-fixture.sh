@@ -2,8 +2,10 @@
 # Stage pinned OCR assets for the browser test without changing application files.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-assets=node_modules/.mizan-a3-ocr
+public_dir=node_modules/.mizan-a3-public
+assets="$public_dir/mizan-ocr"
 mkdir -p "$assets"
+cp -R public/. "$public_dir/"
 package_dir="$(mktemp -d)"
 trap 'rm -r "$package_dir"' EXIT
 archive="$(npm pack @tesseract.js-data/eng@1.0.0 --pack-destination "$package_dir" --silent)"
