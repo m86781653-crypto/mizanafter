@@ -1,5 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
+import { PeriodClosure } from '@/components/PeriodClosure';
 import { useProject } from '@/context/ProjectContext';
 import { StatCard } from '@/components/ui/StatCard';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
@@ -12,6 +14,7 @@ import {
 
 export function ReportsPage() {
   const { currentProject } = useProject();
+  const { profile } = useAuth();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [periodStart, setPeriodStart] = useState(() => `${getYemenBusinessDate().slice(0, 4)}-01-01`);
@@ -43,7 +46,6 @@ export function ReportsPage() {
     if (!validPeriod) {
       fetchGeneration.current += 1;
       setLoading(false);
-      setError('أدخل فترة صحيحة؛ يجب أن يكون تاريخ النهاية مساوياً لتاريخ البداية أو لاحقاً له.');
       return;
     }
     const requestGeneration = ++fetchGeneration.current;
@@ -51,7 +53,7 @@ export function ReportsPage() {
     setError(null);
     const pid = currentProject.id;
     try {
-      const [c, m, inv, r, f, wo, w, p, a, assetRows, si] = await Promise.all([
+      const [c, m, inv, r, f, wo, w, p, a, assetRows, si, operational] = await Promise.all([
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('invoices').select('invoice_number,grand_total,amount_paid,balance,status,issue_date', { count: 'exact' }).eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
@@ -63,15 +65,19 @@ export function ReportsPage() {
         supabase.from('assets').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('assets').select('asset_code,name_ar,category,status,purchase_cost', { count: 'exact' }).eq('project_id', pid),
         supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3', { count: 'exact' }).eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
+        supabase.rpc('mizan_operational_report', {
+          p_project_id: pid, p_period_start: periodStart, p_period_end: periodEndExclusive,
+        }),
       ]);
       if (requestGeneration !== fetchGeneration.current) return;
-      const firstError = c.error || m.error || inv.error || r.error || f.error || wo.error || w.error || p.error || a.error || assetRows.error || si.error;
+      const firstError = c.error || m.error || inv.error || r.error || f.error || wo.error || w.error || p.error || a.error || assetRows.error || si.error || operational.error;
       if (firstError) throw firstError;
       assertReportRowsComplete(inv.data, inv.count, 'الفواتير');
       assertReportRowsComplete(f.data, f.count, 'الأعطال');
       assertReportRowsComplete(wo.data, wo.count, 'أوامر الصيانة');
       assertReportRowsComplete(assetRows.data, assetRows.count, 'الأصول');
       assertReportRowsComplete(si.data, si.count, 'التوقفات');
+      setOperationalReport(operational.data);
       setData({
         customers: c.count || 0,
         meters: m.count || 0,
@@ -92,7 +98,7 @@ export function ReportsPage() {
     } finally {
       if (requestGeneration === fetchGeneration.current) setLoading(false);
     }
-  }, [currentProject, periodStartAt, periodEndExclusiveAt, validPeriod]);
+  }, [currentProject, periodStart, periodEnd, periodEndExclusive, periodStartAt, periodEndExclusiveAt, validPeriod]);
 
   useEffect(() => { fetchData(false); }, [fetchData]);
 
@@ -110,21 +116,6 @@ export function ReportsPage() {
     });
     return () => { active = false; };
   }, [currentProject, periodStart, periodEnd, periodEndExclusive, validPeriod]);
-
-  useEffect(() => {
-    if (!currentProject || !validPeriod) return;
-    let active = true;
-    void supabase.rpc('mizan_operational_report', {
-      p_project_id: currentProject.id,
-      p_period_start: periodStart,
-      p_period_end: periodEndExclusive,
-    }).then(({ data: result, error: rpcError }) => {
-      if (!active) return;
-      if (rpcError) setError(rpcError.message);
-      else setOperationalReport(result as any);
-    });
-    return () => { active = false; };
-  }, [currentProject, periodStart, periodEnd, periodEndExclusive]);
 
   useEffect(() => {
     if (!currentProject) return;
@@ -315,6 +306,12 @@ export function ReportsPage() {
         {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
         <button onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
       </div>
+
+      {validPeriod && profile && (
+        <PeriodClosure key={`${profile.id}:${currentProject.id}:${periodStart}:${periodEndExclusive}`}
+          projectId={currentProject.id} periodStart={periodStart} periodEnd={periodEndExclusive}
+          canClose={profile.role === 'project_manager' && profile.project_id === currentProject.id && currentProject.status === 'active'} />
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard title="معدل التحصيل" value={`${formatNumber(collectionRate)}%`} icon={Receipt} color={collectionRate > 60 ? 'success' : 'warning'} />

@@ -674,6 +674,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/068_a3_rls_compatibility_contract.test.sql
 
+      - name: Run project period closure contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/077_project_period_closure_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash

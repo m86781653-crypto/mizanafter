@@ -22,7 +22,7 @@ jobs:
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts
+        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts src/lib/water-production-reconcile.test.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
@@ -224,3 +224,56 @@ jobs:
           console.log('PostgREST relationship hints: PASS');
           NODE
 
+
+
+  period-closure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: supabase/setup-cli@v2
+        with:
+          version: 3.5.0
+      - name: Start isolated Supabase with the A3 compatibility replay
+        run: |
+          set -euo pipefail
+          printf '[]\n' > supabase/signing_keys.json
+          supabase gen signing-key --algorithm ES256 --append
+          legacy=supabase/migrations/20261201120000_a3_rls_migration_apply_and_verify.sql
+          archived="$(mktemp "$RUNNER_TEMP/section6-legacy.XXXXXX")"
+          mv "$legacy" "$archived"
+          trap 'mv "$archived" "$legacy"' EXIT
+          supabase start > "$RUNNER_TEMP/section6-supabase-start.log" 2>&1
+      - name: Install pinned Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock @playwright/test@1.55.0
+          npx playwright install --with-deps chromium
+      - name: Verify period closure and next opening in Chromium
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?Missing isolated database URL}"
+          : "${API_URL:?Missing isolated API URL}"
+          public_key="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${public_key:?Missing isolated public API key}"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql >/dev/null
+          export MIZAN_CLOSURE_SUPABASE_URL="$API_URL" MIZAN_CLOSURE_SUPABASE_ANON_KEY="$public_key"
+          npx playwright test --config=playwright.period-closure.config.ts
+      - name: Stop isolated Supabase
+        if: always()
+        run: supabase stop --no-backup
