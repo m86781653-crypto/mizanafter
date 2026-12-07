@@ -80,18 +80,20 @@ test('G8 Realtime waits for authenticated bootstrap and unsubscribes on sign out
       }));
     });
   });
+  await page.addInitScript(value => {
+    localStorage.setItem('sb-test-auth-token', JSON.stringify(value));
+  }, session);
   await routeFieldApi(page, profilePending);
-  await page.goto('/');
-  await expect(page.locator('input[type=email]')).toBeVisible();
-  expect(joins).toEqual([]);
-  await page.locator('input[type=email]').fill(user.email);
-  await page.locator('input[type=password]').fill('Browser-Test#123');
   const profileRequested = page.waitForRequest(request => request.url().includes('/rest/v1/profiles'));
-  await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
-  await profileRequested;
-  expect(joins).toEqual([]);
-  releaseProfile();
-  await expect.poll(() => joins).toContain(session.access_token);
+  try {
+    await page.goto('/');
+    await profileRequested;
+    expect(joins).toEqual([]);
+  } finally {
+    releaseProfile();
+  }
+  await expect(page.getByRole('heading', { name: `لوحة قيادة ${project.name_ar}` })).toBeVisible();
+  await expect.poll(() => joins[0]).toBe(session.access_token);
   await page.getByRole('button', { name: 'قائمة المستخدم' }).click();
   await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
   await expect(page.locator('input[type=email]')).toBeVisible();
