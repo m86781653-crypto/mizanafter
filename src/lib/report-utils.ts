@@ -51,3 +51,10 @@ export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string | number |
   };
   return '\ufeff' + rows.map((row) => row.map(escapeCell).join(',')).join('\r\n');
 }
+
+export function getCurrentOutstandingAmount(report: { current_outstanding_amount?: number | string | null }): number | null {
+  const value = report.current_outstanding_amount;
+  if (value == null || (typeof value === 'string' && !value.trim())) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : null;
+}

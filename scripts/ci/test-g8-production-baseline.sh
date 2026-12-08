@@ -69,6 +69,11 @@ for attempt in 1 2; do
   printf 'G8 replay %s preserved public policies, global default ACL, period closure, payment review and G7 ACL.\n' "$attempt"
 done
 
+sql -f supabase/migrations/20261208180000_g8_contract_gap_closure.sql
+snapshot > "$artifact_dir/after-gap-closure"
+cmp "$artifact_dir/before" "$artifact_dir/after-gap-closure"
+printf '%s\n' 'G8 closure preserved the complete public policy catalog, default ACL, period closure, payment review and G7 ACL.'
+
 sql -c 'create extension if not exists pgtap with schema extensions'
 # Contract 032 also checks a historical default-ACL change. The full-chain
 # job still runs it. This baseline preserves its original defaults and
@@ -80,6 +85,7 @@ contracts=(
   078_g7_security_hardening_contract
   079_g8_root_cause_remediation_contract
   080_g8_production_baseline_upgrade_contract
+  081_g8_contract_gap_closure_contract
 )
 for contract in "${contracts[@]}"; do
   echo "G8 baseline contract: $contract"

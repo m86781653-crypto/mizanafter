@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { assertReportRowsComplete, getExclusiveDateEnd, getYemenBusinessDate, isValidDateRange, isValidIsoDate, serializeCsv, toYemenBoundaryUtc } from './report-utils';
+import { assertReportRowsComplete, getCurrentOutstandingAmount, getExclusiveDateEnd, getYemenBusinessDate, isValidDateRange, isValidIsoDate, serializeCsv, toYemenBoundaryUtc } from './report-utils';
 
 describe('report date and export utilities', () => {
   test('validates real calendar dates and ordered report periods', () => {
@@ -40,4 +40,13 @@ describe('report date and export utilities', () => {
     const csv = serializeCsv([['name', 'value'], ['=HYPERLINK("https://example.invalid")', 12], ['line,break', -3], ['  =2+2', 'safe text']]);
     expect(csv).toBe("﻿\"name\",\"value\"\r\n\"'=HYPERLINK(\"\"https://example.invalid\"\")\",\"12\"\r\n\"line,break\",\"-3\"\r\n\"'  =2+2\",\"safe text\"");
   });
+});
+
+test('uses the governed live balance and preserves zero versus an unavailable report', () => {
+  expect(getCurrentOutstandingAmount({ current_outstanding_amount: '1284.50' })).toBe(1284.5);
+  expect(getCurrentOutstandingAmount({ current_outstanding_amount: 0 })).toBe(0);
+  expect(getCurrentOutstandingAmount({})).toBeNull();
+  expect(getCurrentOutstandingAmount({ current_outstanding_amount: null })).toBeNull();
+  expect(getCurrentOutstandingAmount({ current_outstanding_amount: ' ' })).toBeNull();
+  expect(getCurrentOutstandingAmount({ current_outstanding_amount: 'invalid' })).toBeNull();
 });

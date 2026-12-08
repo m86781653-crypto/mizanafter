@@ -21,7 +21,7 @@ const workOrder = {
   closed_at: '2026-12-05T20:59:59.000Z', created_at: '2026-11-30T18:00:00.000Z',
 };
 
-async function routeFieldApi(page: Page, beforeProfile?: Promise<void>) {
+async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'project_manager' | 'platform_admin' = 'project_manager') {
   await page.route('https://test.supabase.co/**', async route => {
     const url = new URL(route.request().url());
     const resource = url.pathname.split('/').pop();
@@ -30,7 +30,7 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>) {
       await beforeProfile;
       return route.fulfill({ json: {
         id: user.id, email: user.email, full_name: 'مدير الاختبار',
-        role: 'project_manager', tenant_id: project.tenant_id, project_id: project.id,
+        role, tenant_id: project.tenant_id, project_id: project.id,
         must_change_password: false,
       } });
     }
@@ -40,6 +40,13 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>) {
       { project_id: project.id, period_date: '2026-12-05', production_m3: 0,
         recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: false, has_consumption: true },
     ] });
+    if (resource === 'mizan_operational_report') return route.fulfill({ json: {
+      current_outstanding_amount: 1284.5, service_interruption_count: 1, coverage_equivalent_person_days: 42,
+    } });
+    if (resource === 'invoices' && url.searchParams.get('select') === '*') return route.fulfill({ json: [{ id: 'invoice', invoice_number: 'INV-001', balance: 15, status: 'overdue' }] });
+    if (resource === 'service_interruptions') return route.fulfill({ json: [{
+      interruption_number: 'INT-001', started_at: '2026-12-05T17:00:00Z', coverage_equivalent_person_days: 42,
+    }], headers: { 'content-range': '0-0/1', 'access-control-expose-headers': 'content-range' } });
     if (url.pathname.includes('/rpc/')) return route.fulfill({ json: {} });
     if (route.request().method() === 'HEAD') {
       return route.fulfill({ status: 200, headers: { 'content-range': '*/0' } });
@@ -144,4 +151,34 @@ test('G8 maintenance cards and printed memos display Arabic enum labels', async 
   await expect(popup.locator('body')).toContainText('النوع: تصحيحي');
   await expect(popup.locator('body')).toContainText('الأولوية: متوسطة');
   await expect(popup.locator('body')).not.toContainText(/corrective|medium/);
+});
+
+
+test('G8 platform administrator can inspect projects without entering operational screens', async ({ page }) => {
+  await page.addInitScript(value => {
+    localStorage.setItem('sb-test-auth-token', JSON.stringify(value));
+  }, session);
+  await routeFieldApi(page, undefined, 'platform_admin');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'إدارة المشاريع', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'الإعدادات', exact: true })).toBeVisible();
+  for (const name of ['لوحة القيادة', 'الفوترة والتحصيل', 'إنتاج المياه', 'التشغيل والصيانة', 'قراءة العدادات', 'مستخدمو المشروع']) {
+    await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
+});
+
+test('G8 dashboard uses the operational report balance instead of the invoice sample', async ({ page }) => {
+  await openFieldHome(page);
+  const balance = page.getByText('الرصيد المستحق الحالي', { exact: true }).locator('..');
+  await expect(balance).toContainText(new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(1284.5));
+  await expect(page.getByText('INV-001')).toBeVisible();
+});
+
+test('G8 reports distinguish overlapping interruptions and display theoretical coverage', async ({ page }) => {
+  await openFieldHome(page);
+  await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
+  await expect(page.getByText('الانقطاعات التي بدأت خلال الفترة', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'الانقطاعات النشطة أو المتداخلة مع الفترة' })).toBeVisible();
+  await expect(page.getByText('التغطية النظرية للانقطاعات التي بدأت خلال الفترة')).toBeVisible();
+  await expect(page.getByRole('row', { name: /INT-001/ })).toBeVisible();
 });

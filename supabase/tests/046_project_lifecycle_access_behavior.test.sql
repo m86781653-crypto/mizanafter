@@ -7,12 +7,13 @@ values
  ('00000000-0000-4000-8000-000000000301','Lifecycle Main A','Lifecycle Main A','main_tenant','active',null),
  ('00000000-0000-4000-8000-000000000302','Lifecycle Sub A','Lifecycle Sub A','sub_tenant','active','00000000-0000-4000-8000-000000000301'),
  ('00000000-0000-4000-8000-000000000303','Lifecycle Main B','Lifecycle Main B','main_tenant','active',null),
+ ('00000000-0000-4000-8000-000000000305','Lifecycle Sub A Archived Project','Lifecycle Sub A Archived Project','sub_tenant','active','00000000-0000-4000-8000-000000000301'),
  ('00000000-0000-4000-8000-000000000304','Lifecycle Sub B Archived','Lifecycle Sub B Archived','sub_tenant','archived','00000000-0000-4000-8000-000000000303');
 
 insert into public.projects (id,name_ar,tenant_id,status)
 values
  ('00000000-0000-4000-8000-000000000311','Lifecycle active project A','00000000-0000-4000-8000-000000000302','active'),
- ('00000000-0000-4000-8000-000000000312','Lifecycle archived project A','00000000-0000-4000-8000-000000000302','archived'),
+ ('00000000-0000-4000-8000-000000000312','Lifecycle archived project A','00000000-0000-4000-8000-000000000305','archived'),
  ('00000000-0000-4000-8000-000000000313','Lifecycle active project B','00000000-0000-4000-8000-000000000304','active');
 
 insert into auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
