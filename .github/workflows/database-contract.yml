@@ -686,6 +686,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/079_g8_root_cause_remediation_contract.test.sql
 
+      - name: Run G8 production baseline upgrade contract on the full chain
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/080_g8_production_baseline_upgrade_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash
@@ -707,3 +711,41 @@ jobs:
           rmdir supabase/migrations_pending 2>/dev/null || true
           exit "$stop_status"
 
+  g8-production-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: supabase/setup-cli@v2
+        with:
+          version: 3.5.0
+      - name: Rehearse the standalone upgrade on a production-shaped baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="$PWD"
+          baseline="$(mktemp -d "$RUNNER_TEMP/g8-baseline-XXXXXX")"
+          git archive HEAD supabase | tar -x -C "$baseline"
+          cd "$baseline"
+          trap 'supabase stop --no-backup' EXIT
+          excluded=(
+            supabase/migrations/20261128*.sql
+            supabase/migrations/20261201120000*.sql
+            supabase/migrations/20261204100000*.sql
+            supabase/migrations/20261208090000*.sql
+            supabase/migrations/20261208100000*.sql
+          )
+          mv -- "${excluded[@]}" "$baseline/"
+          printf '[]\n' > supabase/signing_keys.json
+          supabase gen signing-key --algorithm ES256 --append
+          supabase start > "$RUNNER_TEMP/g8-baseline-start.log" 2>&1
+          export DB_URL
+          DB_URL="$(supabase status -o env | sed -n 's/^DB_URL="\(.*\)"$/\1/p')"
+          bash "$repository/scripts/ci/test-g8-production-baseline.sh"
