@@ -44,3 +44,5 @@ The [G7 readiness and runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md) records
 ## Safety and Scope Record
 
 This update documents reported Production results and inspected repository/GitHub evidence. The documentation work did not access or modify the Production database, deploy a frontend, change application code or policies, or execute a restore or rollback.
+
+- G8 Self-Contained Production Upgrade Applied (Version 20261208140013) & Verified — Owner Approved.
