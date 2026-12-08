@@ -3,14 +3,22 @@ set -euo pipefail
 umask 077
 
 mode=${DR_MODE:-fixture}
+storage_helper="$(dirname "${BASH_SOURCE[0]}")/backup-storage.py"
+storage_scope=not_configured
 case "$mode" in
   backup)
     if [[ -z ${SUPABASE_DB_URL:-} ]]; then
-      echo 'Backup skipped: SUPABASE_DB_URL is not configured.'
-      exit 0
+      echo '::error::SUPABASE_DB_URL is required in backup mode.'
+      exit 1
     fi
-    if [[ -z ${SUPABASE_BACKUP_PASSPHRASE:-} ]]; then
+    if [[ -z ${BACKUP_GPG_PASSPHRASE:-${SUPABASE_BACKUP_PASSPHRASE:-}} ]]; then
       echo '::error::Backup encryption passphrase is missing; source was not accessed.'
+      exit 1
+    fi
+    if [[ -n ${SUPABASE_URL:-} && -n ${SUPABASE_SERVICE_ROLE_KEY:-} ]]; then
+      storage_scope=meter-readings
+    elif [[ -n ${SUPABASE_URL:-} || -n ${SUPABASE_SERVICE_ROLE_KEY:-} ]]; then
+      echo '::error::Configure SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY together for Storage backup.'
       exit 1
     fi
     ;;
@@ -70,7 +78,7 @@ target_sql() {
 }
 
 if [[ "$mode" == fixture ]]; then
-  unset SUPABASE_DB_URL SUPABASE_BACKUP_PASSPHRASE
+  unset SUPABASE_DB_URL BACKUP_GPG_PASSPHRASE SUPABASE_BACKUP_PASSPHRASE
   passphrase="$(openssl rand -hex 32)"
   start_cluster "$source"
   docker exec -i "$source" psql -Xq -v ON_ERROR_STOP=1 -h /tmp -U "$restore_user" -d postgres <<'SQL'
@@ -94,7 +102,7 @@ ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY dr_fixture_read ON public.projects FOR SELECT TO mizan_dr_fixture_reader USING (true);
 SQL
 else
-  passphrase=$SUPABASE_BACKUP_PASSPHRASE
+  passphrase=${BACKUP_GPG_PASSPHRASE:-$SUPABASE_BACKUP_PASSPHRASE}
   # Use libpq service and password files. The URI is never a process argument.
   mkdir "$work/connection"
   if ! python3 - "$work/connection" <<'PYCONFIG'
@@ -139,13 +147,26 @@ PYCONFIG
     echo '::error::SUPABASE_DB_URL must be a PostgreSQL URI with TLS enabled.'
     exit 1
   fi
-  unset SUPABASE_DB_URL SUPABASE_BACKUP_PASSPHRASE
+  unset SUPABASE_DB_URL BACKUP_GPG_PASSPHRASE SUPABASE_BACKUP_PASSPHRASE
 fi
 
 if [[ ${#passphrase} -lt 32 || "$passphrase" == *$'\n'* || "$passphrase" == *$'\r'* ]]; then
   echo '::error::Use a dedicated high-entropy backup passphrase of at least 32 characters.'
   exit 1
 fi
+storage_inventory() {
+  source_client psql -XqAt -v ON_ERROR_STOP=1 -c "
+    SELECT coalesce(jsonb_agg(jsonb_build_object(
+      'name', o.name, 'id', o.id, 'version', o.version, 'updated_at', o.updated_at,
+      'size', (o.metadata ->> 'size')::bigint, 'mimetype', o.metadata ->> 'mimetype'
+    ) ORDER BY o.name, o.id), '[]'::jsonb)
+    FROM storage.objects o
+    WHERE o.bucket_id = 'meter-readings'
+      AND to_jsonb(o)->>'archived_at' IS NULL
+      AND coalesce((to_jsonb(o)->>'is_delete_marker')::boolean, false) = false
+  " >"$1" 2>"$work/storage-inventory.log"
+}
+
 snapshot_epoch="$(date -u +%s)"
 # Recreate only role names and superuser ownership requirements in the isolated
 # target (event triggers require superuser owners). Never dump credentials.
@@ -157,16 +178,36 @@ if ! source_client psql -XqAt -v ON_ERROR_STOP=1 -c "
   echo '::error::Could not read role names from the backup source.'
   exit 1
 fi
+if [[ "$storage_scope" == meter-readings ]] && ! storage_inventory "$work/storage-before.json"; then
+  echo '::error::Could not inventory meter-readings before the database dump.'
+  exit 1
+fi
 if ! source_client pg_dump --format=custom --compress=6 --lock-wait-timeout=30s \
   >"$work/plain/database.dump" 2>"$work/dump.log"; then
   echo '::error::pg_dump failed; check source connectivity, client version and dump-role permissions.'
   exit 1
 fi
+if [[ "$storage_scope" == meter-readings ]]; then
+  python3 "$storage_helper" download "$work/storage-before.json" "$work/plain/meter-readings"
+  if ! storage_inventory "$work/storage-after.json" ||
+     ! cmp -s "$work/storage-before.json" "$work/storage-after.json"; then
+    echo '::error::Storage changed during the snapshot or could not be rechecked. Retry the backup.'
+    exit 1
+  fi
+elif [[ "$mode" == fixture ]]; then
+  storage_scope=fixture
+  python3 "$storage_helper" fixture "$work/plain/meter-readings"
+else
+  echo '::warning::Storage credentials are unset. This archive covers the database only.'
+fi
+unset SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
 rm -rf -- "$work/connection"
-printf 'snapshot_started_utc=%s\n' "$(date -u -d "@$snapshot_epoch" +%FT%TZ)" >"$work/plain/manifest.txt"
-(cd "$work/plain" && sha256sum database.dump roles.sql manifest.txt > SHA256SUMS)
+printf 'snapshot_started_utc=%s\nstorage_scope=%s\n' "$(date -u -d "@$snapshot_epoch" +%FT%TZ)" "$storage_scope" >"$work/plain/manifest.txt"
+archive_files=(database.dump roles.sql manifest.txt)
+if [[ -d "$work/plain/meter-readings" ]]; then archive_files+=(meter-readings); fi
+(cd "$work/plain" && find "${archive_files[@]}" -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 # Embed the integrity manifest inside the authenticated encrypted archive.
-tar -C "$work/plain" -cf - database.dump roles.sql manifest.txt SHA256SUMS |
+tar -C "$work/plain" -cf - "${archive_files[@]}" SHA256SUMS |
   gpg --batch --yes --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 \
     --cipher-algo AES256 --compress-algo none --symmetric \
     --output "$work/database.tar.gpg" 3<<<"$passphrase"
@@ -182,7 +223,7 @@ gpg --batch --no-symkey-cache --pinentry-mode loopback --passphrase-fd 3 \
   --decrypt "$artifact_dir/database.tar.gpg" 3<<<"$passphrase" |
   tar --extract --file - --directory "$work/restore" --no-same-owner --no-same-permissions
 unset passphrase
-(cd "$work/restore" && sha256sum --quiet --check SHA256SUMS)
+(cd "$work/restore" && sha256sum --quiet --strict --check SHA256SUMS)
 start_cluster "$target"
 docker exec "$target" createdb -h /tmp -U "$restore_user" -T template0 mizan_dr
 if ! target_sql <"$work/restore/roles.sql" >"$work/restore-roles.log" 2>&1 ||
@@ -207,6 +248,7 @@ then
   exit 1
 fi
 if [[ "$mode" == fixture ]]; then
+  python3 "$storage_helper" verify-fixture "$work/restore/meter-readings"
   fixture_result="$(target_sql -Atc "SELECT i.balance, p.amount, c.previous_closure_id,
     (SELECT count(*) FROM pg_policies WHERE tablename='projects' AND policyname='dr_fixture_read')
     FROM public.invoices i JOIN public.payments p ON p.invoice_id=i.id
@@ -220,7 +262,7 @@ recovery_point_age=$((finished - snapshot_epoch))
 printf 'Isolated restore verified. Drill duration: %ss; recovery point age at completion: %ss.\n' \
   "$restore_seconds" "$recovery_point_age"
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
-  printf '### %s backup drill\n\n- Recovery point: %s\n- Restore and verification: %s seconds\n- Recovery point age at completion: %s seconds\n' \
-    "$mode" "$(date -u -d "@$snapshot_epoch" +%FT%TZ)" "$restore_seconds" "$recovery_point_age" >>"$GITHUB_STEP_SUMMARY"
+  printf '### %s backup drill\n\n- Recovery point: %s\n- Storage scope: %s\n- Restore and verification: %s seconds\n- Recovery point age at completion: %s seconds\n' \
+    "$mode" "$(date -u -d "@$snapshot_epoch" +%FT%TZ)" "$storage_scope" "$restore_seconds" "$recovery_point_age" >>"$GITHUB_STEP_SUMMARY"
 fi
 (( restore_seconds <= 7200 && recovery_point_age <= 86400 ))

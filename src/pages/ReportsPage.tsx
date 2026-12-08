@@ -59,7 +59,7 @@ export function ReportsPage() {
       const [c, m, inv, r, f, wo, w, p, a, assetRows, si, operational] = await Promise.all([
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('invoices').select('invoice_number,grand_total,amount_paid,balance,status,issue_date', { count: 'exact' }).eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
+        supabase.from('invoices').select('invoice_number,total_amount,grand_total,amount_paid,balance,status,issue_date', { count: 'exact' }).eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
         supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).gte('reading_date', periodStartAt).lt('reading_date', periodEndExclusiveAt),
         supabase.from('faults').select('fault_number,fault_type,severity,status,reported_at', { count: 'exact' }).eq('project_id', pid).gte('reported_at', periodStartAt).lt('reported_at', periodEndExclusiveAt),
         supabase.from('maintenance_work_orders').select('work_order_number,type,priority,status,assigned_to,scheduled_date,completed_date,closed_at,created_at', { count: 'exact' }).eq('project_id', pid).or(`and(created_at.gte.${periodStartAt},created_at.lt.${periodEndExclusiveAt}),and(completed_date.gte.${periodStart},completed_date.lte.${periodEnd}),and(closed_at.gte.${periodStartAt},closed_at.lt.${periodEndExclusiveAt})`),
@@ -144,12 +144,13 @@ export function ReportsPage() {
 
   const report = operationalReport || {};
   const totalRevenue = Number(report.invoiced_amount || 0);
+  const newInvoiced = report.period_new_invoiced_amount == null ? 'غير متاح' : formatCurrency(Number(report.period_new_invoiced_amount));
   const collected = Number(report.approved_collected_amount || 0);
   const outstanding = Number(report.current_outstanding_amount || 0);
   const production = Number(report.production_m3 || 0);
   const consumption = Number(report.recorded_consumption_m3 || 0);
   const waterBalanceGap = Number(report.water_balance_gap_m3 || 0);
-  const waterBalanceComparable = Boolean(report.water_balance_has_production && report.water_balance_has_consumption);
+  const waterBalanceComparable = report.data_quality?.water_balance_is_comparable === true;
   const waterGapPercent = waterBalanceComparable && production > 0 ? (waterBalanceGap / production) * 100 : null;
   const collectionRate = totalRevenue > 0 ? (collected / totalRevenue * 100) : 0;
   const openFaults = Number(report.open_fault_count || 0);
@@ -197,13 +198,13 @@ export function ReportsPage() {
     }
     printReport('التقرير التشغيلي الشامل', `<div class="grid">
       <div class="card"><div class="label">معدل التحصيل</div><div class="value">${formatNumber(collectionRate)}%</div></div>
-      <div class="card"><div class="label">الفجوة المائية</div><div class="value">${waterBalanceComparable ? formatNumber((waterBalanceGap / Math.max(production, 1)) * 100)+'%' : '—'}</div></div>
+      <div class="card"><div class="label">الفجوة المائية</div><div class="value">${waterGapPercent === null ? '—' : formatNumber(waterGapPercent)+'%'}</div></div>
       <div class="card"><div class="label">تغطية القراءات</div><div class="value">${formatNumber(dataCoverage)}%</div></div>
       <div class="card"><div class="label">الفواتير</div><div class="value">${Number(report.invoice_count || 0)}</div></div>
       <div class="card"><div class="label">أعطال مفتوحة</div><div class="value">${openFaults}</div></div>
       <div class="card"><div class="label">أوامر صيانة مفتوحة</div><div class="value">${openWOs}</div></div>
-    </div><h2>ميزان المياه</h2><table><tbody><tr><th>الإنتاج خلال الفترة المسجل للآبار</th><td>${formatNumber(production)} م³</td></tr><tr><th>الاستهلاك المسجل من القراءات</th><td>${formatNumber(consumption)} م³</td></tr><tr><th>فجوة ميزان المياه</th><td>${waterBalanceComparable ? formatNumber(waterBalanceGap)+' م³' : 'غير متاحة — بيانات الفترة غير مكتملة'}</td></tr><tr><th>التصنيف</th><td>${waterBalanceComparable ? 'فجوة ميزان المياه وليست NRW نهائياً' : 'غير مكتمل'}</td></tr></tbody></table>
-    <h2>الإيرادات والتحصيل</h2><table><tbody><tr><th>إجمالي الفواتير</th><td>${formatCurrency(totalRevenue)}</td></tr><tr><th>التحصيل المعتمد</th><td>${formatCurrency(collected)}</td></tr><tr><th>المتأخرات</th><td>${formatCurrency(outstanding)}</td></tr></tbody></table>`);
+    </div><h2>ميزان المياه</h2><table><tbody><tr><th>الإنتاج خلال الفترة المسجل للآبار</th><td>${formatNumber(production)} م³</td></tr><tr><th>الاستهلاك المسجل من القراءات</th><td>${formatNumber(consumption)} م³</td></tr><tr><th>فجوة ميزان المياه</th><td>${waterBalanceComparable ? formatNumber(waterBalanceGap)+' م³' : 'غير متاحة — فترات القياس غير متطابقة أو البيانات ناقصة'}</td></tr><tr><th>التصنيف</th><td>${waterBalanceComparable ? 'فجوة ميزان المياه وليست NRW نهائياً' : 'غير مكتمل'}</td></tr></tbody></table>
+    <h2>الإيرادات والتحصيل</h2><table><tbody><tr><th>إجمالي الفواتير شاملاً المتأخرات</th><td>${formatCurrency(totalRevenue)}</td></tr><tr><th>صافي الاستحقاقات الجديدة للفترة</th><td>${newInvoiced}</td></tr><tr><th>التحصيل المعتمد</th><td>${formatCurrency(collected)}</td></tr><tr><th>الرصيد المستحق الحالي</th><td>${formatCurrency(outstanding)}</td></tr></tbody></table>`);
   };
 
   const exportCSV = (type: string) => {
@@ -224,9 +225,9 @@ export function ReportsPage() {
         break;
       case 'revenue':
         filename = 'revenue_report';
-        rows = [['رقم الفاتورة', 'الإجمالي', 'المدفوع', 'المتبقي', 'الحالة', 'التاريخ']];
+        rows = [['رقم الفاتورة', 'الاستحقاق الجديد', 'الإجمالي شاملاً المتأخرات', 'المدفوع', 'المتبقي', 'الحالة', 'التاريخ']];
         data.invoices.forEach((i: any) => {
-          rows.push([i.invoice_number, Number(i.grand_total || 0), Number(i.amount_paid || 0), Number(i.balance || 0), i.status, formatDate(i.issue_date)]);
+          rows.push([i.invoice_number, Number(i.total_amount || 0), Number(i.grand_total || 0), Number(i.amount_paid || 0), Number(i.balance || 0), i.status, formatDate(i.issue_date)]);
         });
         break;
       case 'customers':
@@ -357,7 +358,7 @@ export function ReportsPage() {
             <div className="flex justify-between text-sm mb-1.5">
               <span className="text-neutral-600">الفجوة المائية</span>
               <span className="font-bold text-neutral-700">
-                {waterBalanceComparable ? `${formatNumber(waterBalanceGap)} م³` : 'غير متاح — لا توجد قياسات إنتاج واستهلاك متزامنة'}
+                {waterBalanceComparable ? `${formatNumber(waterBalanceGap)} م³` : 'تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك أو غياب أحد القياسين.'}
               </span>
             </div>
             <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
@@ -374,9 +375,10 @@ export function ReportsPage() {
         <div className="card p-5">
           <div className="flex items-center gap-2 mb-3"><Receipt size={18} className="text-success-600" /><h3 className="font-bold text-neutral-800">الإيرادات</h3></div>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-neutral-400">إجمالي الفواتير</span><span className="font-semibold text-neutral-700">{formatCurrency(totalRevenue)}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-400">إجمالي الفواتير شاملاً المتأخرات</span><span className="font-semibold text-neutral-700">{formatCurrency(totalRevenue)}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-400">صافي الاستحقاقات الجديدة للفترة</span><span className="font-semibold text-neutral-700">{newInvoiced}</span></div>
             <div className="flex justify-between"><span className="text-neutral-400">المحصّل</span><span className="font-semibold text-success-600">{formatCurrency(collected)}</span></div>
-            <div className="flex justify-between"><span className="text-neutral-400">المتأخرات</span><span className="font-semibold text-error-600">{formatCurrency(outstanding)}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-400">الرصيد المستحق الحالي</span><span className="font-semibold text-error-600">{formatCurrency(outstanding)}</span></div>
             <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">عدد الفواتير</span><span className="font-semibold text-neutral-700">{Number(report.invoice_count || 0)}</span></div>
           </div>
         </div>

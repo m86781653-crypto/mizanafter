@@ -42,6 +42,10 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     ] });
     if (resource === 'mizan_operational_report') return route.fulfill({ json: {
       current_outstanding_amount: 1284.5, service_interruption_count: 1, coverage_equivalent_person_days: 42,
+      invoiced_amount: 1800, period_new_invoiced_amount: 1250,
+      production_m3: 200, recorded_consumption_m3: 100, water_balance_gap_m3: 100,
+      water_balance_has_production: true, water_balance_has_consumption: true,
+      data_quality: { water_balance_is_comparable: false },
     } });
     if (resource === 'invoices' && url.searchParams.get('select') === '*') return route.fulfill({ json: [{ id: 'invoice', invoice_number: 'INV-001', balance: 15, status: 'overdue' }] });
     if (resource === 'service_interruptions') return route.fulfill({ json: [{
@@ -181,4 +185,15 @@ test('G8 reports distinguish overlapping interruptions and display theoretical c
   await expect(page.getByRole('heading', { name: 'الانقطاعات النشطة أو المتداخلة مع الفترة' })).toBeVisible();
   await expect(page.getByText('التغطية النظرية للانقطاعات التي بدأت خلال الفترة')).toBeVisible();
   await expect(page.getByRole('row', { name: /INT-001/ })).toBeVisible();
+});
+
+
+test('G8 dashboard and reports suppress unsynchronized gaps and separate gross and net billings', async ({ page }) => {
+  await openFieldHome(page);
+  for (const destination of ['لوحة القيادة', 'التقارير والتحليلات']) {
+    await page.getByRole('button', { name: destination, exact: true }).click();
+    await expect(page.getByText(/تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك/)).toBeVisible();
+    await expect(page.getByText('إجمالي الفواتير شاملاً المتأخرات', { exact: true }).locator('..')).toContainText('١٬٨٠٠');
+    await expect(page.getByText('صافي الاستحقاقات الجديدة للفترة', { exact: true }).locator('..')).toContainText('١٬٢٥٠');
+  }
 });
