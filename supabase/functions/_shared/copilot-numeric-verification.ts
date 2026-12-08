@@ -42,7 +42,7 @@ export function verifyCopilotNumbers(reply: string, reference: Record<Metric, nu
   for (const claim of claims) {
     if (!claim || typeof claim !== 'object' || Array.isArray(claim) ||
         Object.keys(claim).length !== 2 || typeof claim.metric !== 'string' ||
-        typeof claim.value !== 'number' || !Object.hasOwn(metrics, claim.metric)) return null;
+        typeof claim.value !== 'number' || !Object.prototype.hasOwnProperty.call(metrics, claim.metric)) return null;
     const metric = claim.metric as Metric;
     const official = reference[metric];
     if (official === null || !Number.isFinite(official) || claim.value !== official || seen.has(metric)) return null;
