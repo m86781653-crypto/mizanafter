@@ -221,3 +221,42 @@ test('G8 records a calibrated tank height and displays the governed history', as
     p_project_id: project.id, p_tank_id: 'tank-pr-b', p_level_height_m: 2, p_volume_m3: null,
   });
 });
+
+test('G8 invoice print uses issuance identity and not the current customer projection', async ({ page }) => {
+  await openFieldHome(page);
+  await page.route('https://test.supabase.co/rest/v1/invoices?*', route => route.fulfill({ json: [{
+    id: 'invoice-pr-b', invoice_number: 'HIST-001', issue_date: '2026-12-04T10:00:00Z',
+    due_date: '2027-01-03', billing_period_start: '2026-11-04', billing_period_end: '2026-12-04',
+    customers: { name_ar: 'اسم المشترك الحالي' }, status: 'unpaid', previous_balance: 5, total_amount: 10,
+    grand_total: 15, amount_paid: 0, balance: 15, fixed_fee: 1, consumption_fee: 9, consumption_m3: 10, billing_days: 30,
+    print_identity_snapshot: {
+      issuer_snapshot: { authority: 'الهيئة وقت الإصدار', project: 'المشروع وقت الإصدار' },
+      customer_snapshot: { name: 'المشترك وقت الإصدار', number: 'C-HIST', classification: 'residential', household_members: 3 },
+      meter_snapshot: { operational_number: 'M-HIST', physical_serial: 'SERIAL-HIST' },
+      tariff_snapshot: [{
+        tariff_name: 'التعرفة وقت الإصدار', tariff_version: 2,
+        start_date: '2026-11-04', end_date: '2026-12-03', included_m3: 4, base_price_per_m3: 1,
+        base_fee: 4, tiered_fee: 5, fixed_fee: 1,
+        tier_lines: [{ from_m3: 4, to_m3: null, quantity_m3: 5, price_per_m3: 1, amount: 5 }],
+      }],
+      due_date: '2027-01-03',
+    },
+  }] }));
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) popup.print = () => {};
+      return popup;
+    };
+  });
+  await page.getByRole('button', { name: 'الفوترة والتحصيل', exact: true }).click();
+  await expect(page.getByText('اسم المشترك الحالي')).toBeVisible();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'طباعة / PDF' }).click();
+  const printed = await opened;
+  await expect(printed.getByText('المشترك وقت الإصدار')).toBeVisible();
+  await expect(printed.getByText('اسم المشترك الحالي')).toHaveCount(0);
+  await expect(printed.getByText('SERIAL-HIST')).toBeVisible();
+  await expect(printed.getByText('القيمة قبل التقريب (ر.ي)')).toBeVisible();
+});

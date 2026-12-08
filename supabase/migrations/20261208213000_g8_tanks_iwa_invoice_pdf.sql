@@ -174,8 +174,8 @@ returns jsonb language sql stable set search_path='' as $fn$
   ) order by x.from_m3), '[]'::jsonb)
   from (
     select t.from_m3,t.to_m3,t.price_per_m3,
-      greatest(least(p_consumption, t.to_m3*p_days::numeric/p_reference_days)
-        - t.from_m3*p_days::numeric/p_reference_days,0) as quantity
+      greatest(least(p_consumption, t.to_m3*(p_days::numeric/p_reference_days))
+        - t.from_m3*(p_days::numeric/p_reference_days),0) as quantity
     from public.tariff_tiers t where t.tariff_id=p_tariff_id
   ) x where x.quantity>0
 $fn$;
