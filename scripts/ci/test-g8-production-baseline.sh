@@ -70,7 +70,18 @@ for attempt in 1 2; do
 done
 
 sql -c 'create extension if not exists pgtap with schema extensions'
-for contract in   032_maintenance_lifecycle_final_contract   059_payment_idempotency_payload_scope   068_a3_rls_compatibility_contract   077_project_period_closure_contract   078_g7_security_hardening_contract   079_g8_root_cause_remediation_contract   080_g8_production_baseline_upgrade_contract; do
+# Contract 032 also checks a historical default-ACL change. The full-chain
+# job still runs it. This baseline preserves its original defaults and
+# tests the ten explicit lifecycle grants in 080.
+contracts=(
+  059_payment_idempotency_payload_scope
+  068_a3_rls_compatibility_contract
+  077_project_period_closure_contract
+  078_g7_security_hardening_contract
+  079_g8_root_cause_remediation_contract
+  080_g8_production_baseline_upgrade_contract
+)
+for contract in "${contracts[@]}"; do
   echo "G8 baseline contract: $contract"
   sql -f "supabase/tests/$contract.test.sql" | tee "$artifact_dir/$contract.tap"
   if grep -Eq '^(not ok|# Looks like)' "$artifact_dir/$contract.tap" ||
