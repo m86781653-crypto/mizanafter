@@ -7,6 +7,19 @@ on:
     branches: ["main"]
 
 jobs:
+  backup-restore-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail closed without a backup database URL
+        run: |
+          status=0
+          DR_MODE=backup SUPABASE_DB_URL= bash scripts/ci/backup-dr.sh || status=$?
+          test "$status" -eq 1
+      - name: Verify encrypted database and evidence fixture restore
+        run: DR_MODE=fixture bash scripts/ci/backup-dr.sh
+
   quality:
     runs-on: ubuntu-24.04
     steps:
@@ -22,7 +35,7 @@ jobs:
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts src/lib/page-access.test.ts src/lib/water-production-reconcile.test.ts src/lib/realtime-subscription.test.ts
+        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-numeric-verification.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts src/lib/page-access.test.ts src/lib/water-production-reconcile.test.ts src/lib/realtime-subscription.test.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build

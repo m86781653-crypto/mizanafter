@@ -35,11 +35,14 @@ jobs:
         env:
           DR_MODE: ${{ inputs.source || 'backup' }}
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BACKUP_GPG_PASSPHRASE: ${{ secrets.BACKUP_GPG_PASSPHRASE }}
           SUPABASE_BACKUP_PASSPHRASE: ${{ secrets.SUPABASE_BACKUP_PASSPHRASE }}
           DR_ARTIFACT_DIR: ${{ runner.temp }}/mizan-dr-artifact
         run: bash scripts/ci/backup-dr.sh
 
-      - name: Retain encrypted database backup
+      - name: Retain encrypted backup archive
         if: ${{ !cancelled() && steps.dr.outputs.archive_ready == 'true' }}
         uses: actions/upload-artifact@v4
         with:

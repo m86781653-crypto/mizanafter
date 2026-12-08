@@ -30,6 +30,8 @@ export function DashboardPage() {
     invoices: [] as Invoice[],
     outstandingAmount: null as number | null,
     totalRevenue: 0,
+    newInvoiced: null as number | null,
+    waterBalanceGap: 0,
     collectedRevenue: 0,
     faults: [] as Fault[],
     workOrders: [] as WorkOrder[],
@@ -85,6 +87,8 @@ export function DashboardPage() {
         invoices: invData,
         outstandingAmount: getCurrentOutstandingAmount(operationalReport),
         totalRevenue: totalRev,
+        newInvoiced: operationalReport.period_new_invoiced_amount == null ? null : Number(operationalReport.period_new_invoiced_amount),
+        waterBalanceGap: Number(operationalReport.water_balance_gap_m3 ?? 0),
         collectedRevenue: collectedRev,
         faults: faults.data as Fault[] || [],
         workOrders: wos.data as WorkOrder[] || [],
@@ -98,7 +102,7 @@ export function DashboardPage() {
         lowConfidence: lowConfidence.count || 0,
         openFaultCount: Number(operationalReport.open_fault_count || 0),
         openMaintenanceCount: Number(operationalReport.open_maintenance_count || 0),
-        waterBalanceComparable: Boolean(operationalReport.water_balance_has_production && operationalReport.water_balance_has_consumption),
+        waterBalanceComparable: operationalReport.data_quality?.water_balance_is_comparable === true,
       });
     } catch (err: any) {
       setError(err?.message || 'حدث خطأ غير متوقع أثناء تحميل البيانات');
@@ -189,7 +193,7 @@ export function DashboardPage() {
 
   const waterBalanceComparable = stats.waterBalanceComparable;
   const waterGapPercent: number | null = waterBalanceComparable && stats.waterProduction > 0
-    ? ((stats.waterProduction - stats.waterConsumption) / stats.waterProduction * 100)
+    ? (stats.waterBalanceGap / stats.waterProduction * 100)
     : null;
   const collectionRate = stats.totalRevenue > 0
     ? (stats.collectedRevenue / stats.totalRevenue * 100)
@@ -254,7 +258,7 @@ export function DashboardPage() {
           value={waterGapPercent === null ? '—' : `${formatNumber(waterGapPercent)}%`}
           icon={TrendingDown}
           color={waterGapPercent === null ? 'success' : waterGapPercent > 30 ? 'error' : waterGapPercent > 15 ? 'warning' : 'success'}
-          subtitle="فجوة بين الإنتاج والاستهلاك المسجل"
+          subtitle={waterBalanceComparable ? "فجوة بين الإنتاج والاستهلاك المسجل" : "تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك أو غياب أحد القياسين."}
         />
         <StatCard
           title="المشتركين النشطين"
@@ -268,10 +272,16 @@ export function DashboardPage() {
       {/* KPI Cards Row 2 - Financial */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="إجمالي الإيرادات"
+          title="إجمالي الفواتير شاملاً المتأخرات"
           value={formatCurrency(stats.totalRevenue)}
           icon={Wallet}
           color="success"
+        />
+        <StatCard
+          title="صافي الاستحقاقات الجديدة للفترة"
+          value={stats.newInvoiced === null ? 'غير متاح' : formatCurrency(stats.newInvoiced)}
+          icon={Receipt}
+          color="neutral"
         />
         <StatCard
           title="المحصّل"
