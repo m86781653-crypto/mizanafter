@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/context/AuthContext';
 import { useProject } from '@/context/ProjectContext';
 import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
@@ -13,6 +14,12 @@ type Tab = 'wells' | 'pumps' | 'tanks';
 
 export function InfrastructurePage() {
   const { currentProject } = useProject();
+  const { profile } = useAuth();
+  const canRecordLevel = profile?.role === 'project_manager' || profile?.role === 'operations_maintenance';
+  const [selectedTank, setSelectedTank] = useState<Tank | null>(null);
+  const [measurement, setMeasurement] = useState({ method: 'volume', value: '', observed: '', notes: '', id: '' });
+  const [calibrationHeight, setCalibrationHeight] = useState('');
+  const [levelHistory, setLevelHistory] = useState<{ id: string; observed_at: string; volume_m3: number }[]>([]);
   const [tab, setTab] = useState<Tab>('wells');
   const [wells, setWells] = useState<Well[]>([]);
   const [pumps, setPumps] = useState<Pump[]>([]);
@@ -42,6 +49,8 @@ export function InfrastructurePage() {
     setWells([]);
     setPumps([]);
     setTanks([]);
+    setSelectedTank(null);
+    setSaving(false);
     setShowForm(false);
     setForm({});
     setFormError(null);
@@ -81,6 +90,77 @@ export function InfrastructurePage() {
 
   const openForm = () => { setForm({}); setFormError(null); setShowForm(true); };
 
+  const openLevels = async (tank: Tank) => {
+    const isCurrent = beginWrite('tankHistory', tank.project_id);
+    setSelectedTank(tank);
+    setCalibrationHeight(tank.full_water_height_m?.toString() ?? '');
+    setMeasurement({ method: 'volume', value: '', observed: '', notes: '', id: crypto.randomUUID() });
+    setLevelHistory([]);
+    setFormError(null);
+    const { data, error: historyError } = await supabase.rpc('mizan_list_tank_level_readings', {
+      p_project_id: tank.project_id, p_tank_id: tank.id, p_limit: 10,
+    });
+    if (!isCurrent()) return;
+    if (historyError) setFormError('تعذر تحميل سجل القياسات');
+    else setLevelHistory(data ?? []);
+  };
+
+  const saveCalibration = async () => {
+    if (!selectedTank || profile?.role !== 'project_manager' || saving) return;
+    const tank = selectedTank;
+    const height = Number(calibrationHeight);
+    if (!Number.isFinite(height) || height <= 0 || !tank.capacity_m3 || tank.capacity_m3 <= 0) {
+      setFormError('تتطلب معايرة الارتفاع سعة خزان وارتفاع امتلاء أكبر من الصفر.');
+      return;
+    }
+    const isCurrent = beginWrite('tankCalibration', tank.project_id);
+    setSaving(true);
+    setFormError(null);
+    try {
+      const { data, error: calibrationError } = await supabase.from('tanks').update({ full_water_height_m: height })
+        .eq('id', tank.id).eq('project_id', tank.project_id).select().single();
+      if (calibrationError || !data) throw calibrationError;
+      if (isCurrent()) {
+        setSelectedTank(data as Tank);
+        setTanks(previous => previous.map(item => item.id === tank.id ? data as Tank : item));
+      }
+    } catch {
+      if (isCurrent()) setFormError('تعذر حفظ معايرة الخزان.');
+    } finally {
+      if (isCurrent()) setSaving(false);
+    }
+  };
+
+  const recordLevel = async () => {
+    if (!selectedTank || saving || !canRecordLevel) return;
+    const tank = selectedTank;
+    const value = Number(measurement.value);
+    const observed = new Date(measurement.observed);
+    if (!measurement.value.trim() || !Number.isFinite(value) || value < 0 || !Number.isFinite(observed.getTime())) {
+      setFormError('أدخل كمية موجبة أو صفراً ووقت قياس صالحاً.');
+      return;
+    }
+    const isCurrent = beginWrite('tankCapture', tank.project_id);
+    setSaving(true);
+    setFormError(null);
+    try {
+      const { error: captureError } = await supabase.rpc('mizan_record_tank_level_reading', {
+        p_project_id: tank.project_id, p_tank_id: tank.id, p_observed_at: observed.toISOString(),
+        p_client_capture_id: measurement.id, p_volume_m3: measurement.method === 'volume' ? value : null,
+        p_level_height_m: measurement.method === 'height' ? value : null, p_notes: measurement.notes || null,
+      });
+      if (captureError) throw captureError;
+      if (isCurrent()) {
+        await fetchData();
+        if (isCurrent()) await openLevels(tank);
+      }
+    } catch {
+      if (isCurrent()) setFormError('تعذر حفظ القراءة. تحقق من وقت القياس والسعة والمعايرة، ثم أعد المحاولة.');
+    } finally {
+      if (isCurrent()) setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!currentProject) return;
     const pid = currentProject.id;
@@ -95,11 +175,11 @@ export function InfrastructurePage() {
       ? ['code', 'name_ar', 'depth_m', 'status', 'water_source', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m']
       : tabSnapshot === 'pumps'
       ? ['code', 'well_id', 'manufacturer', 'model', 'serial_number', 'power_kw', 'flow_rate_m3_h', 'head_m', 'status']
-      : ['code', 'name_ar', 'capacity_m3', 'current_level_m3', 'material', 'elevation_m', 'status'];
+      : ['code', 'name_ar', 'capacity_m3', 'full_water_height_m', 'material', 'elevation_m', 'status'];
 
     fields.forEach((f) => {
       if (formSnapshot[f] !== undefined && formSnapshot[f] !== '') {
-        const numericFields = ['depth_m', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m', 'power_kw', 'flow_rate_m3_h', 'head_m', 'capacity_m3', 'current_level_m3', 'elevation_m'];
+        const numericFields = ['depth_m', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m', 'power_kw', 'flow_rate_m3_h', 'head_m', 'capacity_m3', 'full_water_height_m', 'elevation_m'];
         if (numericFields.includes(f)) payload[f] = parseFloat(formSnapshot[f]);
         else payload[f] = formSnapshot[f];
       }
@@ -263,6 +343,7 @@ export function InfrastructurePage() {
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between"><span className="text-neutral-400">السعة</span><span className="font-semibold text-neutral-700">{formatNumber(t.capacity_m3)} م³</span></div>
                     <div className="flex justify-between"><span className="text-neutral-400">المستوى الحالي</span><span className="font-semibold text-neutral-700">{formatNumber(t.current_level_m3)} م³</span></div>
+                    <button type="button" className="btn-secondary" onClick={() => void openLevels(t)}>سجل قياسات الخزان</button>
                     {t.material && <div className="flex justify-between"><span className="text-neutral-400">الخامة</span><span className="text-neutral-700">{t.material}</span></div>}
                   </div>
                   <div className="mt-3">
@@ -280,6 +361,36 @@ export function InfrastructurePage() {
           </div>
         )
       )}
+
+      <Modal open={selectedTank !== null} onClose={() => { if (!saving) setSelectedTank(null); }} title="سجل قياسات الخزان">
+        {selectedTank && <div className="space-y-3">
+          <p className="font-semibold">{selectedTank.name_ar ?? selectedTank.code}</p>
+          {profile?.role === 'project_manager' && <details>
+            <summary>معايرة خزان ثابت المقطع</summary>
+            <label className="block">ارتفاع الماء عند الامتلاء (م)
+              <input className="input-field" type="number" min="0" step="any" value={calibrationHeight}
+                onChange={event => setCalibrationHeight(event.target.value)} />
+            </label>
+            <button type="button" className="btn-secondary mt-2" disabled={saving} onClick={() => void saveCalibration()}>حفظ المعايرة</button>
+          </details>}
+          {canRecordLevel && <form className="space-y-3" onSubmit={event => { event.preventDefault(); void recordLevel(); }}>
+            <label className="block">طريقة القياس
+              <select className="input-field" value={measurement.method} onChange={event => setMeasurement({ ...measurement, method: event.target.value, value: '' })}>
+                <option value="volume">الحجم المباشر (م³)</option>
+                {selectedTank.full_water_height_m != null && <option value="height">ارتفاع الماء المعاير (م)</option>}
+              </select>
+            </label>
+            <label className="block">قيمة القياس<input className="input-field" required min="0" step="any" type="number" value={measurement.value} onChange={event => setMeasurement({ ...measurement, value: event.target.value })} /></label>
+            <label className="block">وقت القياس المحلي<input className="input-field" required type="datetime-local" value={measurement.observed} onChange={event => setMeasurement({ ...measurement, observed: event.target.value })} /></label>
+            <label className="block">ملاحظات<input className="input-field" maxLength={1000} value={measurement.notes} onChange={event => setMeasurement({ ...measurement, notes: event.target.value })} /></label>
+            <button className="btn-primary" disabled={saving}>حفظ قياس الخزان</button>
+          </form>}
+          {formError && <p role="alert" className="text-error-700">{formError}</p>}
+          {levelHistory.length > 0 && <ul className="divide-y">{levelHistory.map(reading => (
+            <li key={reading.id} className="py-2">{formatNumber(reading.volume_m3)} م³ · {new Date(reading.observed_at).toLocaleString('ar-YE')}</li>
+          ))}</ul>}
+        </div>}
+      </Modal>
 
       {/* Form Modal */}
       <Modal open={showForm} onClose={() => setShowForm(false)} title={tab === 'wells' ? 'إضافة بئر جديد' : tab === 'pumps' ? 'إضافة مضخة جديدة' : 'إضافة خزان جديد'}>
@@ -316,7 +427,7 @@ export function InfrastructurePage() {
               <FormInput label="رمز الخزان *" field="code" form={form} setForm={setForm} placeholder="T-001" />
               <FormInput label="الاسم" field="name_ar" form={form} setForm={setForm} placeholder="خزان الخالد" />
               <FormInput label="السعة (م³)" field="capacity_m3" form={form} setForm={setForm} type="number" />
-              <FormInput label="المستوى الحالي (م³)" field="current_level_m3" form={form} setForm={setForm} type="number" />
+              <FormInput label="ارتفاع الماء عند الامتلاء لخزان ثابت المقطع (م)" field="full_water_height_m" form={form} setForm={setForm} type="number" />
               <FormInput label="الخامة" field="material" form={form} setForm={setForm} placeholder="concrete" />
               <FormInput label="الارتفاع (م)" field="elevation_m" form={form} setForm={setForm} type="number" />
               <FormSelect label="الحالة" field="status" form={form} setForm={setForm} options={[{ v: 'operational', l: 'يعمل' }, { v: 'stopped', l: 'متوقف' }, { v: 'maintenance', l: 'صيانة' }]} />

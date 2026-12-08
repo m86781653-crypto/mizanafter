@@ -32,6 +32,8 @@ export function DashboardPage() {
     totalRevenue: 0,
     newInvoiced: null as number | null,
     waterBalanceGap: 0,
+    tankStorageDelta: null as number | null,
+    storageAdjustedGap: null as number | null,
     collectedRevenue: 0,
     faults: [] as Fault[],
     workOrders: [] as WorkOrder[],
@@ -89,6 +91,10 @@ export function DashboardPage() {
         totalRevenue: totalRev,
         newInvoiced: operationalReport.period_new_invoiced_amount == null ? null : Number(operationalReport.period_new_invoiced_amount),
         waterBalanceGap: Number(operationalReport.water_balance_gap_m3 ?? 0),
+        tankStorageDelta: operationalReport.tank_storage_adjusted === true && operationalReport.tank_storage_delta_m3 != null
+          ? Number(operationalReport.tank_storage_delta_m3) : null,
+        storageAdjustedGap: operationalReport.water_balance_adjusted_gap_m3 == null
+          ? null : Number(operationalReport.water_balance_adjusted_gap_m3),
         collectedRevenue: collectedRev,
         faults: faults.data as Fault[] || [],
         workOrders: wos.data as WorkOrder[] || [],
@@ -254,7 +260,7 @@ export function DashboardPage() {
           subtitle="من القراءات المعتمدة"
         />
         <StatCard
-          title="الفجوة المائية"
+          title="فجوة الميزان قبل تصحيح المخزون"
           value={waterGapPercent === null ? '—' : `${formatNumber(waterGapPercent)}%`}
           icon={TrendingDown}
           color={waterGapPercent === null ? 'success' : waterGapPercent > 30 ? 'error' : waterGapPercent > 15 ? 'warning' : 'success'}
@@ -267,6 +273,14 @@ export function DashboardPage() {
           color="neutral"
           subtitle={`${formatNumber(stats.meters)} عداد نشط`}
         />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <StatCard title="تغيّر مخزون الخزانات" icon={Droplets}
+          value={stats.tankStorageDelta === null ? 'غير متاح' : `${formatNumber(stats.tankStorageDelta)} م³`}
+          subtitle={stats.tankStorageDelta === null ? 'يلزم قياس البداية والنهاية لكل خزان.' : undefined} />
+        <StatCard title="الفجوة المصححة بمخزون الخزانات" icon={TrendingDown}
+          value={stats.storageAdjustedGap === null ? 'غير متاحة' : `${formatNumber(stats.storageAdjustedGap)} م³`} />
       </div>
 
       {/* KPI Cards Row 2 - Financial */}

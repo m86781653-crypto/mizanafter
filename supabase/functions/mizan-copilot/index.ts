@@ -141,6 +141,9 @@ export default {
         production_m3_period: production,
         consumption_m3: consumption,
         water_balance_gap_m3: waterBalanceContext.water_balance_gap_m3,
+        tank_storage_delta_m3: report.tank_storage_adjusted === true ? readOfficialNumber(report.tank_storage_delta_m3) : null,
+        water_balance_adjusted_gap_m3: report.tank_storage_adjusted === true
+          ? readOfficialNumber(report.water_balance_adjusted_gap_m3) : null,
         total_billed: totalBilled,
         period_new_invoiced_amount: readOfficialNumber(report.period_new_invoiced_amount),
         approved_collected: approvedCollected,

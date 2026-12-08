@@ -36,6 +36,13 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     }
     if (resource === 'tenants') return route.fulfill({ json: { id: project.tenant_id, tenant_type: 'sub_tenant' } });
     if (resource === 'projects') return route.fulfill({ json: [project] });
+    if (resource === 'tanks') return route.fulfill({ json: [{
+      id: 'tank-pr-b', project_id: project.id, code: 'T-01', name_ar: 'الخزان الأول',
+      capacity_m3: 100, current_level_m3: 40, full_water_height_m: 5, status: 'operational',
+    }] });
+    if (resource === 'mizan_list_tank_level_readings') return route.fulfill({ json: [
+      { id: 'reading-pr-b', observed_at: '2026-12-04T16:00:00Z', volume_m3: 40 },
+    ] });
     if (resource === 'mizan_water_balance') return route.fulfill({ json: [
       { project_id: project.id, period_date: '2026-12-05', production_m3: 0,
         recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: false, has_consumption: true },
@@ -196,4 +203,60 @@ test('G8 dashboard and reports suppress unsynchronized gaps and separate gross a
     await expect(page.getByText('إجمالي الفواتير شاملاً المتأخرات', { exact: true }).locator('..')).toContainText('١٬٨٠٠');
     await expect(page.getByText('صافي الاستحقاقات الجديدة للفترة', { exact: true }).locator('..')).toContainText('١٬٢٥٠');
   }
+});
+
+
+test('G8 records a calibrated tank height and displays the governed history', async ({ page }) => {
+  await openFieldHome(page);
+  await page.getByRole('button', { name: 'البنية التحتية', exact: true }).click();
+  await page.getByRole('button', { name: /الخزانات/ }).click();
+  await page.getByRole('button', { name: 'سجل قياسات الخزان' }).click();
+  await expect(page.getByText(/٤٠ م³ ·/)).toBeVisible();
+  await page.getByLabel('طريقة القياس').selectOption('height');
+  await page.getByLabel('قيمة القياس').fill('2');
+  await page.getByLabel('وقت القياس المحلي').fill('2026-12-04T19:00');
+  const request = page.waitForRequest(req => req.url().endsWith('/rpc/mizan_record_tank_level_reading'));
+  await page.getByRole('button', { name: 'حفظ قياس الخزان' }).click();
+  expect((await request).postDataJSON()).toMatchObject({
+    p_project_id: project.id, p_tank_id: 'tank-pr-b', p_level_height_m: 2, p_volume_m3: null,
+  });
+});
+
+test('G8 invoice print uses issuance identity and not the current customer projection', async ({ page }) => {
+  await openFieldHome(page);
+  await page.route('https://test.supabase.co/rest/v1/invoices?*', route => route.fulfill({ json: [{
+    id: 'invoice-pr-b', invoice_number: 'HIST-001', issue_date: '2026-12-04T10:00:00Z',
+    due_date: '2027-01-03', billing_period_start: '2026-11-04', billing_period_end: '2026-12-04',
+    customers: { name_ar: 'اسم المشترك الحالي' }, status: 'unpaid', previous_balance: 5, total_amount: 10,
+    grand_total: 15, amount_paid: 0, balance: 15, fixed_fee: 1, consumption_fee: 9, consumption_m3: 10, billing_days: 30,
+    print_identity_snapshot: {
+      issuer_snapshot: { authority: 'الهيئة وقت الإصدار', project: 'المشروع وقت الإصدار' },
+      customer_snapshot: { name: 'المشترك وقت الإصدار', number: 'C-HIST', classification: 'residential', household_members: 3 },
+      meter_snapshot: { operational_number: 'M-HIST', physical_serial: 'SERIAL-HIST' },
+      tariff_snapshot: [{
+        tariff_name: 'التعرفة وقت الإصدار', tariff_version: 2,
+        start_date: '2026-11-04', end_date: '2026-12-03', included_m3: 4, base_price_per_m3: 1,
+        base_fee: 4, tiered_fee: 5, fixed_fee: 1,
+        tier_lines: [{ from_m3: 4, to_m3: null, quantity_m3: 5, price_per_m3: 1, amount: 5 }],
+      }],
+      due_date: '2027-01-03',
+    },
+  }] }));
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) popup.print = () => {};
+      return popup;
+    };
+  });
+  await page.getByRole('button', { name: 'الفوترة والتحصيل', exact: true }).click();
+  await expect(page.getByText('اسم المشترك الحالي')).toBeVisible();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'طباعة / PDF' }).click();
+  const printed = await opened;
+  await expect(printed.getByText('المشترك وقت الإصدار')).toBeVisible();
+  await expect(printed.getByText('اسم المشترك الحالي')).toHaveCount(0);
+  await expect(printed.getByText('SERIAL-HIST')).toBeVisible();
+  await expect(printed.getByText('القيمة قبل التقريب (ر.ي)')).toBeVisible();
 });
