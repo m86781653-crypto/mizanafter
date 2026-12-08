@@ -39,6 +39,7 @@ const readerId = randomUUID();
 const adminId = randomUUID();
 const readerEmail = fixtureEmail('a3-reader@test.invalid');
 const adminEmail = fixtureEmail('a3-platform@test.invalid');
+const disposableTenant = randomUUID();
 const disposableProject = randomUUID();
 const tariffId = randomUUID();
 const tierId = randomUUID();
@@ -61,8 +62,10 @@ INSERT INTO public.profiles(id,email,full_name,role,tenant_id,project_id,must_ch
  ('${readerId}','${readerEmail}','A3 Meter Reader','meter_reader',
     '${fixtureId('00000000-0000-4000-8000-000000000922')}','${fixtureId('00000000-0000-4000-8000-000000000924')}',false),
  ('${adminId}','${adminEmail}','A3 Platform Admin','platform_admin',NULL,NULL,false);
+INSERT INTO public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) VALUES
+ ('${disposableTenant}','A3 Disposable Subtenant','sub_tenant','active','${fixtureId('00000000-0000-4000-8000-000000000921')}');
 INSERT INTO public.projects(id,name_ar,tenant_id,status) VALUES
- ('${disposableProject}','A3 Disposable Project','${fixtureId('00000000-0000-4000-8000-000000000922')}','active');
+ ('${disposableProject}','A3 Disposable Project','${disposableTenant}','active');
 INSERT INTO public.tariffs(id,project_id,name_ar,customer_type)
 VALUES ('${tariffId}','${fixtureId('00000000-0000-4000-8000-000000000924')}','A3 Test Tariff','residential');
 INSERT INTO public.tariff_tiers(id,tariff_id,from_m3,to_m3,price_per_m3)

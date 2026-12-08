@@ -690,6 +690,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/080_g8_production_baseline_upgrade_contract.test.sql
 
+      - name: Run G8 delivery contract gap closure
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: supabase test db supabase/tests/081_g8_contract_gap_closure_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash
@@ -741,6 +745,7 @@ jobs:
             supabase/migrations/20261204100000*.sql
             supabase/migrations/20261208090000*.sql
             supabase/migrations/20261208100000*.sql
+            supabase/migrations/20261208180000*.sql
           )
           mv -- "${excluded[@]}" "$baseline/"
           printf '[]\n' > supabase/signing_keys.json

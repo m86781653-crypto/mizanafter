@@ -20,25 +20,8 @@ import { SettingsPage } from '@/pages/SettingsPage';
 import { LossAnalysisPage } from '@/pages/LossAnalysisPage';
 import { CostsPage } from '@/pages/CostsPage';
 import { UsersPage } from '@/pages/UsersPage';
-import type { UserRole } from '@/types';
+import { roleAccess, type PageId } from '@/lib/page-access';
 
-const allPages = ['dashboard','projects','infrastructure','customers','readings','billing','maintenance','water-production','reports','loss-analysis','costs','users','copilot','settings'] as const;
-type PageId = typeof allPages[number];
-
-const roleAccess: Record<UserRole, PageId[]> = {
-  platform_admin: [...allPages],
-  central_governance: ['dashboard','projects','reports','loss-analysis','costs','users','settings'],
-  project_manager: ['dashboard','projects','infrastructure','customers','readings','billing','maintenance','water-production','reports','loss-analysis','costs','copilot','users', 'settings'],
-  tenant_manager: ['dashboard','projects','infrastructure','customers','readings','billing','maintenance','water-production','reports','loss-analysis','costs','copilot','settings'],
-  operations_officer: ['dashboard','infrastructure','maintenance','water-production','reports','loss-analysis','copilot','settings'],
-  operations_maintenance: ['dashboard','infrastructure','maintenance','water-production','reports','loss-analysis','copilot','settings'],
-  meter_reader: ['readings','settings'],
-  collection_officer: ['billing','settings'],
-  maintenance_officer: ['dashboard','maintenance','infrastructure','water-production','copilot','settings'],
-  technician: ['dashboard','maintenance','infrastructure','copilot','settings'],
-  data_exception_officer: ['dashboard','readings','reports','loss-analysis','copilot','settings'],
-  viewer: ['dashboard','reports','loss-analysis','copilot','settings'],
-};
 
 function AuthedApp(){
   const {profile,loading}=useAuth();
@@ -64,7 +47,7 @@ function AuthedApp(){
   if(profile.must_change_password)return <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-4"><ChangePasswordPage/></div>;
 
   const allowedPages=roleAccess[profile.role]||['dashboard'];
-  const roleDefaultPage: PageId = profile.role === 'meter_reader' ? 'readings' : profile.role === 'collection_officer' ? 'billing' : profile.role === 'operations_maintenance' ? 'water-production' : 'dashboard';
+  const roleDefaultPage: PageId = profile.role === 'platform_admin' ? 'projects' : profile.role === 'meter_reader' ? 'readings' : profile.role === 'collection_officer' ? 'billing' : profile.role === 'operations_maintenance' ? 'water-production' : 'dashboard';
   const effectivePage=pageSelection?.userId===profile.id && allowedPages.includes(pageSelection.page) ? pageSelection.page : roleDefaultPage;
 
   const renderPage=()=>{

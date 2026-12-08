@@ -12,7 +12,6 @@ values
 insert into public.projects (id,name_ar,tenant_id,status)
 values
  ('00000000-0000-4000-8000-000000000311','Lifecycle active project A','00000000-0000-4000-8000-000000000302','active'),
- ('00000000-0000-4000-8000-000000000312','Lifecycle archived project A','00000000-0000-4000-8000-000000000302','archived'),
  ('00000000-0000-4000-8000-000000000313','Lifecycle active project B','00000000-0000-4000-8000-000000000304','active');
 
 insert into auth.users (id,aud,role,email,email_confirmed_at,created_at,updated_at,raw_user_meta_data)
@@ -32,8 +31,10 @@ values
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000321',true);
 select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),true,
   'active subtenant user can access own active project');
-select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312'),false,
-  'active subtenant user cannot access archived project');
+update public.projects set status='archived' where id='00000000-0000-4000-8000-000000000311';
+select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),false,
+  'active subtenant user cannot access own project after archival');
+update public.projects set status='active' where id='00000000-0000-4000-8000-000000000311';
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000322',true);
 select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),true,
@@ -50,7 +51,8 @@ select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000313
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000324',true);
 select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),true,
   'platform admin retains explicit governance access to active projects');
-select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000312'),false,
+update public.projects set status='archived' where id='00000000-0000-4000-8000-000000000311';
+select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),false,
   'platform admin operational access excludes archived projects');
 select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000313'),false,
   'platform admin operational access excludes archived tenants');

@@ -30,9 +30,9 @@ export function BillingPage() {
   const { profile, session, loading: authLoading, user } = useAuth();
   const realtimeUserId = authLoading ? undefined : user?.id;
   const realtimeToken = authLoading ? undefined : session?.access_token;
-  const canRecordPayment = profile?.role === 'platform_admin' || profile?.role === 'collection_officer';
-  const canApprove = profile?.role === 'platform_admin' || profile?.role === 'project_manager';
-  const canManageTariff = profile?.role === 'platform_admin' || profile?.role === 'project_manager';
+  const canRecordPayment = profile?.role === 'collection_officer';
+  const canApprove = profile?.role === 'project_manager';
+  const canManageTariff = profile?.role === 'project_manager';
   const [tab,setTab] = useState<Tab>('invoices');
   const [invoices,setInvoices] = useState<(Invoice & {customers?:Customer})[]>([]);
   const [outstanding, setOutstanding] = useState(0);

@@ -67,7 +67,7 @@ export function ReportsPage() {
         supabase.from('pumps').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('assets').select('id', { count: 'exact', head: true }).eq('project_id', pid),
         supabase.from('assets').select('asset_code,name_ar,category,status,purchase_cost', { count: 'exact' }).eq('project_id', pid),
-        supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3', { count: 'exact' }).eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
+        supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3,coverage_equivalent_person_days', { count: 'exact' }).eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
         supabase.rpc('mizan_operational_report', {
           p_project_id: pid, p_period_start: periodStart, p_period_end: periodEndExclusive,
         }),
@@ -157,6 +157,8 @@ export function ReportsPage() {
   const anomalies = Number(report.reading_anomaly_count || 0);
   const periodReadings = Number(report.reading_count || 0);
   const dataCoverage = data.meters > 0 ? Math.min(periodReadings / data.meters * 100, 100) : 0; // coverage proxy, not completeness
+  const startedInterruptions = Number(report.service_interruption_count || 0);
+  const coverageEquivalent = report.coverage_equivalent_person_days == null ? null : Number(report.coverage_equivalent_person_days);
   const openInterruptions = Number(report.open_service_interruption_count || 0);
 
   const printReport = (title: string, body: string) => {
@@ -285,7 +287,7 @@ export function ReportsPage() {
     { id: 'revenue', title: 'تقرير الإيرادات والتحصيل', desc: 'الإيرادات، المحصّل، المتأخرات', icon: Receipt, color: 'success' },
     { id: 'customers', title: 'تقرير المشتركين', desc: 'إحصائيات المشتركين والأنواع', icon: Users, color: 'accent' },
     { id: 'faults', title: 'تقرير الأعطال والصيانة', desc: 'الأعطال، أوامر الصيانة، الأوقات', icon: AlertTriangle, color: 'error' },
-    { id: 'interruptions', title: 'تقرير التوقفات', desc: 'التوقفات ومددها وتأثيرها على الخدمة', icon: AlertTriangle, color: 'error' },
+    { id: 'interruptions', title: 'تقرير التوقفات', desc: 'الانقطاعات النشطة أو المتداخلة مع الفترة', icon: AlertTriangle, color: 'error' },
     { id: 'assets', title: 'تقرير الأصول', desc: 'الأصول وحالتها ودورة الحياة', icon: Wrench, color: 'neutral' },
     { id: 'quality', title: 'تقرير جودة البيانات', desc: 'اكتمال البيانات والقراءات الشاذة', icon: Activity, color: 'primary' },
     { id: 'performance', title: 'تقرير الأداء التشغيلي', desc: 'مؤشرات الأداء الرئيسية', icon: BarChart3, color: 'accent' },
@@ -318,6 +320,8 @@ export function ReportsPage() {
         <StatCard title="نسبة الفجوة المائية" value={waterGapPercent === null ? "غير متاح" : `${formatNumber(waterGapPercent)}%`} icon={TrendingDown} color={waterGapPercent === null ? "neutral" : "warning"} />
         <StatCard title="تغطية القراءات" value={`${formatNumber(dataCoverage)}%`} icon={Activity} color={dataCoverage > 80 ? 'success' : 'warning'} />
         <StatCard title="قراءات شاذة" value={formatNumber(anomalies)} icon={AlertTriangle} color={anomalies > 0 ? 'error' : 'neutral'} />
+        <StatCard title="الانقطاعات التي بدأت خلال الفترة" value={formatNumber(startedInterruptions)} icon={AlertTriangle} color="neutral" />
+        {coverageEquivalent !== null && <StatCard title="التغطية النظرية للانقطاعات التي بدأت خلال الفترة" value={`${formatNumber(coverageEquivalent)} شخص-يوم`} icon={Users} color="neutral" />}
         <StatCard title="توقفات مفتوحة" value={formatNumber(openInterruptions)} icon={AlertTriangle} color={openInterruptions > 0 ? 'warning' : 'success'} />
       </div>
 
@@ -395,6 +399,28 @@ export function ReportsPage() {
           </div>
         </div>
       </div>
+
+      <section className="card p-5 overflow-x-auto">
+        <h2 className="text-lg font-bold text-neutral-800 mb-3">الانقطاعات النشطة أو المتداخلة مع الفترة</h2>
+        {data.interruptions.length === 0 ? <p className="text-sm text-neutral-500">لا توجد انقطاعات متداخلة مع الفترة.</p> : (
+          <table className="w-full text-sm text-right">
+            <thead><tr>
+              <th scope="col">رقم الانقطاع</th>
+              <th scope="col">وقت البدء</th>
+              <th scope="col">الإنتاج المحتمل المتأثر (م³)</th>
+              <th scope="col">التغطية النظرية (شخص-يوم)</th>
+            </tr></thead>
+            <tbody>{data.interruptions.map(row => (
+              <tr key={row.interruption_number} className="border-t border-neutral-100">
+                <td className="py-2">{row.interruption_number}</td>
+                <td>{formatDate(row.started_at)}</td>
+                <td>{row.potentially_affected_production_m3 == null ? '—' : formatNumber(Number(row.potentially_affected_production_m3))}</td>
+                <td>{row.coverage_equivalent_person_days == null ? '—' : formatNumber(Number(row.coverage_equivalent_person_days))}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </section>
 
       <div>
         <h2 className="text-lg font-bold text-neutral-800 mb-3">التقارير المتاحة (تصدير CSV)</h2>

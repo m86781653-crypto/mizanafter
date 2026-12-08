@@ -1,3 +1,4 @@
+import { getCurrentOutstandingAmount } from '@/lib/report-utils';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -27,8 +28,7 @@ export function DashboardPage() {
     customers: 0,
     meters: 0,
     invoices: [] as Invoice[],
-    unpaidInvoices: [] as Invoice[],
-    overdueAmount: 0,
+    outstandingAmount: null as number | null,
     totalRevenue: 0,
     collectedRevenue: 0,
     faults: [] as Fault[],
@@ -72,8 +72,7 @@ export function DashboardPage() {
       ]);
 
       const invData = invoices.data as Invoice[] || [];
-      const unpaid = invData.filter(i => i.status === 'unpaid' || i.status === 'overdue');
-      const overdueAmt = invData.filter(i => i.status === 'overdue').reduce((s, i) => s + Number(i.balance), 0);
+      if (operational.error) throw operational.error;
       const operationalReport = (operational.data || {}) as any;
       const totalRev = Number(operationalReport.invoiced_amount || 0);
       const collectedRev = Number(operationalReport.approved_collected_amount || 0);
@@ -84,8 +83,7 @@ export function DashboardPage() {
         customers: customers.count || 0,
         meters: meters.count || 0,
         invoices: invData,
-        unpaidInvoices: unpaid,
-        overdueAmount: overdueAmt,
+        outstandingAmount: getCurrentOutstandingAmount(operationalReport),
         totalRevenue: totalRev,
         collectedRevenue: collectedRev,
         faults: faults.data as Fault[] || [],
@@ -283,11 +281,10 @@ export function DashboardPage() {
           trend={{ value: `نسبة التحصيل ${formatNumber(collectionRate)}%`, positive: collectionRate > 60 }}
         />
         <StatCard
-          title="المتأخرات"
-          value={formatCurrency(stats.overdueAmount)}
+          title="الرصيد المستحق الحالي"
+          value={stats.outstandingAmount === null ? 'غير متاح' : formatCurrency(stats.outstandingAmount)}
           icon={AlertTriangle}
-          color={stats.overdueAmount > 0 ? 'error' : 'neutral'}
-          subtitle={`${stats.unpaidInvoices.length} من أحدث الفواتير غير المدفوعة`}
+          color={(stats.outstandingAmount ?? 0) > 0 ? 'error' : 'neutral'}
         />
         <StatCard
           title="أعطال مفتوحة"
@@ -445,7 +442,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {profile && (profile.role === 'tenant_manager' || profile.role === 'platform_admin') && (
+      {profile?.role === 'tenant_manager' && (
         <div className="card p-5 border-primary-200 bg-primary-50/40">
           <div className="flex items-center gap-2 mb-4">
             <BrainCircuit size={20} className="text-primary-700" />
