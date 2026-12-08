@@ -141,8 +141,15 @@ jobs:
           if (!edge.includes('getCopilotDataFailure(') || !edge.includes('operational.data')) {
             throw new Error('Copilot must not return partial metrics when any authoritative data query fails');
           }
-          if (!edge.includes('open_faults: faults.count || 0') || !edge.includes('open_interruptions: interruptions.count || 0')) {
-            throw new Error('Copilot open-fault and interruption KPIs must use exact filtered counts, not capped sample lengths');
+          if (!edge.includes('open_faults: faults.count ?? null') || !edge.includes('open_interruptions: interruptions.count ?? null') ||
+              !edge.includes("select('fault_number,severity,status,fault_type,description', { count: 'exact' })") ||
+              !edge.includes("select('interruption_number,severity,status,interruption_type,started_at,affected_subscribers,estimated_water_loss_m3,description', { count: 'exact' })")) {
+            throw new Error('Copilot incident counts must come from exact filtered queries; missing counts must stay unavailable');
+          }
+          if (!edge.includes('period_new_invoiced_amount: readOfficialNumber(report.period_new_invoiced_amount)') ||
+              !edge.includes('verifyCopilotNumbers(proposedAnswer, context.kpis)') ||
+              !edge.includes('COPILOT_NUMERIC_VERIFICATION_FAILED')) {
+            throw new Error('Copilot must verify generated claims against official KPIs and audit rejections');
           }
           const waterBalance = fs.readFileSync('supabase/functions/_shared/water-balance-context.ts', 'utf8');
           if (!edge.includes("import { buildWaterBalanceContext } from '../_shared/water-balance-context.ts'") || !edge.includes('water_balance_gap_m3: waterBalanceContext.water_balance_gap_m3') || !edge.includes('data_quality: waterBalanceContext.data_quality')) {
