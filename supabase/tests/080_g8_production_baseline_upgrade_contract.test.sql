@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(28);
+SELECT plan(29);
 
 INSERT INTO public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) VALUES
   ('00000000-0000-4000-8000-000000008001','G8 central','main_tenant','active',NULL),
@@ -72,6 +72,25 @@ SELECT ok(
     AND NOT has_function_privilege('service_role','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
   'staged finalization is available only to governed clients'
 );
+SELECT is((
+  SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE n.nspname='public'
+    AND p.proname IN (
+      'mizan_create_interruption_evidence_upload_intent',
+      'mizan_mark_interruption_evidence_upload_started',
+      'mizan_get_pending_interruption_evidence_upload',
+      'mizan_get_interruption_evidence_upload_intent',
+      'mizan_cancel_interruption_evidence_upload_intent',
+      'mizan_finalize_interruption_evidence_upload_intent',
+      'mizan_capture_interruption_meter_reading',
+      'mizan_claim_interruption_evidence_upload_cleanup',
+      'mizan_complete_interruption_evidence_upload_cleanup',
+      'mizan_fail_interruption_evidence_upload_cleanup'
+    )
+    AND has_function_privilege('authenticated',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+    AND NOT has_function_privilege('service_role',p.oid,'EXECUTE')
+),10::bigint,'all ten lifecycle entry points grant execution to authenticated clients only');
 SELECT ok(
   has_function_privilege('supabase_auth_admin','public.mizan_before_auth_user_created(jsonb)','EXECUTE')
     AND NOT has_function_privilege('authenticated','public.mizan_before_auth_user_created(jsonb)','EXECUTE'),
