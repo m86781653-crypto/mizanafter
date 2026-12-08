@@ -35,7 +35,7 @@ jobs:
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-numeric-verification.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts src/lib/page-access.test.ts src/lib/water-production-reconcile.test.ts src/lib/realtime-subscription.test.ts
+        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-numeric-verification.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts src/lib/invoice-print.test.ts src/lib/page-access.test.ts src/lib/water-production-reconcile.test.ts src/lib/realtime-subscription.test.ts
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build

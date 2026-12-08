@@ -71,6 +71,7 @@ done
 
 sql -f supabase/migrations/20261208180000_g8_contract_gap_closure.sql
 sql -f supabase/migrations/20261208200000_g8_reliability_and_accuracy.sql
+sql -f supabase/migrations/20261208213000_g8_tanks_iwa_invoice_pdf.sql
 snapshot > "$artifact_dir/after-gap-closure"
 cmp "$artifact_dir/before" "$artifact_dir/after-gap-closure"
 printf '%s\n' 'G8 closure preserved the complete public policy catalog, default ACL, period closure, payment review and G7 ACL.'
@@ -88,6 +89,7 @@ contracts=(
   080_g8_production_baseline_upgrade_contract
   081_g8_contract_gap_closure_contract
   082_g8_reliability_and_accuracy_contract
+  083_g8_tank_storage_invoice_contract
 )
 for contract in "${contracts[@]}"; do
   echo "G8 baseline contract: $contract"

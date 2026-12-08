@@ -7,6 +7,8 @@ const metrics = {
   production_m3_period: 'الإنتاج المقاس (م³)',
   consumption_m3: 'الاستهلاك المسجّل (م³)',
   water_balance_gap_m3: 'فجوة الميزان المائي (م³)',
+  tank_storage_delta_m3: 'تغيّر مخزون الخزانات (م³)',
+  water_balance_adjusted_gap_m3: 'الفجوة المصححة بمخزون الخزانات (م³)',
   total_billed: 'إجمالي الفواتير شاملاً المتأخرات (ر.ي)',
   period_new_invoiced_amount: 'صافي الاستحقاقات الجديدة (ر.ي)',
   approved_collected: 'التحصيل المعتمد (ر.ي)',
@@ -28,7 +30,7 @@ export function readOfficialNumber(value: unknown): number | null {
  * any claim fails. Render only server-owned labels and values, so extra prose,
  * numeric words, and correct numbers attached to the wrong label cannot leak.
  */
-export function verifyCopilotNumbers(reply: string, reference: Record<Metric, number | null>): string | null {
+export function verifyCopilotNumbers(reply: string, reference: Partial<Record<Metric, number | null>>): string | null {
   let claims: unknown;
   try {
     claims = JSON.parse(reply);
@@ -45,7 +47,7 @@ export function verifyCopilotNumbers(reply: string, reference: Record<Metric, nu
         typeof claim.value !== 'number' || !Object.prototype.hasOwnProperty.call(metrics, claim.metric)) return null;
     const metric = claim.metric as Metric;
     const official = reference[metric];
-    if (official === null || !Number.isFinite(official) || claim.value !== official || seen.has(metric)) return null;
+    if (official == null || !Number.isFinite(official) || claim.value !== official || seen.has(metric)) return null;
     seen.add(metric);
     answer.push(`${metrics[metric]}: ${format.format(official)}`);
   }

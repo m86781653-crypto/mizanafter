@@ -36,6 +36,13 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     }
     if (resource === 'tenants') return route.fulfill({ json: { id: project.tenant_id, tenant_type: 'sub_tenant' } });
     if (resource === 'projects') return route.fulfill({ json: [project] });
+    if (resource === 'tanks') return route.fulfill({ json: [{
+      id: 'tank-pr-b', project_id: project.id, code: 'T-01', name_ar: 'الخزان الأول',
+      capacity_m3: 100, current_level_m3: 40, full_water_height_m: 5, status: 'operational',
+    }] });
+    if (resource === 'mizan_list_tank_level_readings') return route.fulfill({ json: [
+      { id: 'reading-pr-b', observed_at: '2026-12-04T16:00:00Z', volume_m3: 40 },
+    ] });
     if (resource === 'mizan_water_balance') return route.fulfill({ json: [
       { project_id: project.id, period_date: '2026-12-05', production_m3: 0,
         recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: false, has_consumption: true },
@@ -196,4 +203,21 @@ test('G8 dashboard and reports suppress unsynchronized gaps and separate gross a
     await expect(page.getByText('إجمالي الفواتير شاملاً المتأخرات', { exact: true }).locator('..')).toContainText('١٬٨٠٠');
     await expect(page.getByText('صافي الاستحقاقات الجديدة للفترة', { exact: true }).locator('..')).toContainText('١٬٢٥٠');
   }
+});
+
+
+test('G8 records a calibrated tank height and displays the governed history', async ({ page }) => {
+  await openFieldHome(page);
+  await page.getByRole('button', { name: 'البنية التحتية', exact: true }).click();
+  await page.getByRole('button', { name: /الخزانات/ }).click();
+  await page.getByRole('button', { name: 'سجل قياسات الخزان' }).click();
+  await expect(page.getByText(/٤٠ م³ ·/)).toBeVisible();
+  await page.getByLabel('طريقة القياس').selectOption('height');
+  await page.getByLabel('قيمة القياس').fill('2');
+  await page.getByLabel('وقت القياس المحلي').fill('2026-12-04T19:00');
+  const request = page.waitForRequest(req => req.url().endsWith('/rpc/mizan_record_tank_level_reading'));
+  await page.getByRole('button', { name: 'حفظ قياس الخزان' }).click();
+  expect((await request).postDataJSON()).toMatchObject({
+    p_project_id: project.id, p_tank_id: 'tank-pr-b', p_level_height_m: 2, p_volume_m3: null,
+  });
 });

@@ -150,6 +150,10 @@ export function ReportsPage() {
   const production = Number(report.production_m3 || 0);
   const consumption = Number(report.recorded_consumption_m3 || 0);
   const waterBalanceGap = Number(report.water_balance_gap_m3 || 0);
+  const tankStorageDelta = report.tank_storage_adjusted === true && report.tank_storage_delta_m3 != null ? Number(report.tank_storage_delta_m3) : null;
+  const adjustedGap = report.water_balance_adjusted_gap_m3 == null ? null : Number(report.water_balance_adjusted_gap_m3);
+  const tankStorageLabel = tankStorageDelta === null ? 'غير متاح — قياسات الحدود ناقصة' : `${formatNumber(tankStorageDelta)} م³`;
+  const adjustedGapLabel = adjustedGap === null ? 'غير متاحة' : `${formatNumber(adjustedGap)} م³`;
   const waterBalanceComparable = report.data_quality?.water_balance_is_comparable === true;
   const waterGapPercent = waterBalanceComparable && production > 0 ? (waterBalanceGap / production) * 100 : null;
   const collectionRate = totalRevenue > 0 ? (collected / totalRevenue * 100) : 0;
@@ -203,7 +207,7 @@ export function ReportsPage() {
       <div class="card"><div class="label">الفواتير</div><div class="value">${Number(report.invoice_count || 0)}</div></div>
       <div class="card"><div class="label">أعطال مفتوحة</div><div class="value">${openFaults}</div></div>
       <div class="card"><div class="label">أوامر صيانة مفتوحة</div><div class="value">${openWOs}</div></div>
-    </div><h2>ميزان المياه</h2><table><tbody><tr><th>الإنتاج خلال الفترة المسجل للآبار</th><td>${formatNumber(production)} م³</td></tr><tr><th>الاستهلاك المسجل من القراءات</th><td>${formatNumber(consumption)} م³</td></tr><tr><th>فجوة ميزان المياه</th><td>${waterBalanceComparable ? formatNumber(waterBalanceGap)+' م³' : 'غير متاحة — فترات القياس غير متطابقة أو البيانات ناقصة'}</td></tr><tr><th>التصنيف</th><td>${waterBalanceComparable ? 'فجوة ميزان المياه وليست NRW نهائياً' : 'غير مكتمل'}</td></tr></tbody></table>
+    </div><h2>ميزان المياه</h2><table><tbody><tr><th>الإنتاج خلال الفترة المسجل للآبار</th><td>${formatNumber(production)} م³</td></tr><tr><th>الاستهلاك المسجل من القراءات</th><td>${formatNumber(consumption)} م³</td></tr><tr><th>فجوة ميزان المياه</th><td>${waterBalanceComparable ? formatNumber(waterBalanceGap)+' م³' : 'غير متاحة — فترات القياس غير متطابقة أو البيانات ناقصة'}</td></tr><tr><th>تغيّر مخزون الخزانات</th><td>${tankStorageLabel}</td></tr><tr><th>الفجوة المصححة</th><td>${adjustedGapLabel}</td></tr><tr><th>التصنيف</th><td>${waterBalanceComparable ? 'فجوة ميزان المياه وليست NRW نهائياً' : 'غير مكتمل'}</td></tr></tbody></table>
     <h2>الإيرادات والتحصيل</h2><table><tbody><tr><th>إجمالي الفواتير شاملاً المتأخرات</th><td>${formatCurrency(totalRevenue)}</td></tr><tr><th>صافي الاستحقاقات الجديدة للفترة</th><td>${newInvoiced}</td></tr><tr><th>التحصيل المعتمد</th><td>${formatCurrency(collected)}</td></tr><tr><th>الرصيد المستحق الحالي</th><td>${formatCurrency(outstanding)}</td></tr></tbody></table>`);
   };
 
@@ -222,6 +226,8 @@ export function ReportsPage() {
         filename = 'nrw_report';
         rows = [['الإنتاج (م³)', 'الاستهلاك (م³)', 'فجوة ميزان المياه (م³)', 'الحالة']];
         rows.push([production, consumption, waterBalanceComparable ? waterBalanceGap : '—', waterBalanceComparable ? 'قابلة للمقارنة' : 'غير مكتملة']);
+        rows[0].push('تغيّر المخزون (م³)', 'الفجوة المصححة (م³)');
+        rows[1].push(tankStorageDelta ?? '—', adjustedGap ?? '—');
         break;
       case 'revenue':
         filename = 'revenue_report';
@@ -321,6 +327,8 @@ export function ReportsPage() {
         <StatCard title="نسبة الفجوة المائية" value={waterGapPercent === null ? "غير متاح" : `${formatNumber(waterGapPercent)}%`} icon={TrendingDown} color={waterGapPercent === null ? "neutral" : "warning"} />
         <StatCard title="تغطية القراءات" value={`${formatNumber(dataCoverage)}%`} icon={Activity} color={dataCoverage > 80 ? 'success' : 'warning'} />
         <StatCard title="قراءات شاذة" value={formatNumber(anomalies)} icon={AlertTriangle} color={anomalies > 0 ? 'error' : 'neutral'} />
+        <StatCard title="تغيّر مخزون الخزانات" value={tankStorageLabel} icon={Droplets} />
+        <StatCard title="الفجوة المصححة بمخزون الخزانات" value={adjustedGapLabel} icon={TrendingDown} />
         <StatCard title="الانقطاعات التي بدأت خلال الفترة" value={formatNumber(startedInterruptions)} icon={AlertTriangle} color="neutral" />
         {coverageEquivalent !== null && <StatCard title="التغطية النظرية للانقطاعات التي بدأت خلال الفترة" value={`${formatNumber(coverageEquivalent)} شخص-يوم`} icon={Users} color="neutral" />}
         <StatCard title="توقفات مفتوحة" value={formatNumber(openInterruptions)} icon={AlertTriangle} color={openInterruptions > 0 ? 'warning' : 'success'} />

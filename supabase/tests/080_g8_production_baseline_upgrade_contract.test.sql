@@ -48,7 +48,7 @@ UPDATE public.profiles SET role='operations_maintenance' WHERE id='00000000-0000
 SELECT is(
   (SELECT array_agg(attname::text ORDER BY attnum) FROM pg_attribute
    WHERE attrelid='public.mizan_water_balance'::regclass AND attnum>0 AND NOT attisdropped),
-  ARRAY['project_id','period_date','production_m3','recorded_consumption_m3','unaccounted_gap_m3','has_production','has_consumption'],
+  ARRAY['project_id','period_date','production_m3','recorded_consumption_m3','unaccounted_gap_m3','has_production','has_consumption','tank_storage_delta_m3','tank_storage_adjusted','water_balance_adjusted_gap_m3'],
   'legacy water balance columns preserve position and availability flags are appended'
 );
 SELECT ok(
