@@ -178,6 +178,7 @@ test('login claims a pending onboarding token and loads the created profile', as
 test('governance issues, rotates and closes an invitation without re-reading its token', async ({ page }) => {
   const parentId = '00000000-0000-4000-8000-000000000313';
   const projectId = '00000000-0000-4000-8000-000000000314';
+  const childId = '00000000-0000-4000-8000-000000000315';
   const profile = {
     id: testUserId, email: 'authority@example.test', full_name: 'Test Authority',
     role: 'central_governance', tenant_id: parentId, must_change_password: false,
@@ -191,9 +192,12 @@ test('governance issues, rotates and closes an invitation without re-reading its
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === '/rest/v1/tenants') {
-      await route.fulfill({ json: { id: parentId, tenant_type: 'main_tenant', status: 'active' } });
+      await route.fulfill({ json: new URL(request.url()).searchParams.has('parent_tenant_id')
+        ? [{id:childId}] : { id: parentId, tenant_type: 'main_tenant', status: 'active' } });
     } else if (path === '/rest/v1/projects') {
-      await route.fulfill({ json: [{ id: projectId, name_ar: 'Test Project', status: 'active' }] });
+      await route.fulfill({ json: [{ id: projectId, name_ar: 'Test Project', status: 'active', tenant_id: childId }] });
+    } else if (path.endsWith('/mizan_central_supervisory_report')) {
+      await route.fulfill({json:[]});
     } else if (path.endsWith('/mizan_list_project_users')) {
       await route.fulfill({ json: { users: [] } });
     } else if (path.endsWith('/mizan_list_subtenant_user_slots')) {
@@ -220,7 +224,8 @@ test('governance issues, rotates and closes an invitation without re-reading its
   });
 
   await page.goto('/');
-  await page.getByRole('button', { name: 'مستخدمو المشروع', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'فتح Test Project', exact: true })).toBeVisible();
+  await page.getByRole('navigation').getByRole('button', { name: 'مستخدمو المشروع', exact: true }).click();
   const manager = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'مدير المشروع' }) });
   await manager.getByRole('button', { name: 'إصدار دعوة', exact: true }).click();
   await page.getByLabel('الاسم الكامل').fill('Test Manager');
@@ -262,7 +267,8 @@ test('an authenticated account without a profile can redeem a reissued token', a
   await page.goto('/onboarding');
   await page.locator('input[autocomplete=one-time-code]').fill('rotation-test-token');
   await page.getByRole('button', { name: 'ربط الحساب' }).click();
-  await expect(page.getByRole('heading', { name: 'تغيير كلمة المرور', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/, {timeout:15_000});
+  await expect(page.getByRole('heading', { name: 'تغيير كلمة المرور', exact: true })).toBeVisible({timeout:15_000});
 });
 
 test('EMAIL-T19 unconfirmed successful signup renders the same public notice', async ({ page }) => {

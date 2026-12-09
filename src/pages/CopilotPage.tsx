@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/utils';
 import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -121,7 +122,7 @@ export function CopilotPage() {
                   <div className="mt-3 border-t border-neutral-200/70 pt-2 text-[11px] leading-relaxed text-neutral-500">
                     <p>مصادر البيانات: {getCopilotSourceLabels(msg.source).join('، ')}</p>
                     <p>الفترة: {msg.source.period_start} إلى {msg.source.period_end} ({msg.source.timezone})</p>
-                    <p>وقت جمع البيانات: {new Intl.DateTimeFormat('ar-YE', { dateStyle: 'short', timeStyle: 'short', timeZone: msg.source.timezone }).format(new Date(msg.source.generated_at))}</p>
+                    <p>وقت جمع البيانات: {formatDateTime(msg.source.generated_at)}</p>
                     {!msg.source.water_balance_comparable && <p>تنبيه: بيانات الإنتاج والاستهلاك غير قابلة للمقارنة لهذه الفترة.</p>}
                   </div>
                 )}

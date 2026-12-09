@@ -6,7 +6,7 @@ import { PeriodClosure } from '@/components/PeriodClosure';
 import { useProject } from '@/context/ProjectContext';
 import { StatCard } from '@/components/ui/StatCard';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
-import { formatNumber, formatCurrency, formatDate, workOrderTypeLabels, workOrderPriorityLabels, workOrderStatusLabels } from '@/lib/utils';
+import { formatDateTime, formatNumber, formatCurrency, formatDate, workOrderTypeLabels, workOrderPriorityLabels, workOrderStatusLabels } from '@/lib/utils';
 import { assertReportRowsComplete, getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange, isValidIsoDate, toYemenBoundaryUtc, serializeCsv } from '@/lib/report-utils';
 import {
   BarChart3, Droplets, Users, Receipt, AlertTriangle,
@@ -176,7 +176,7 @@ export function ReportsPage() {
       .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
     printWindow.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(filename)}</title>
       <style>@page{size:A4;margin:14mm}body{font-family:Arial,Tahoma,sans-serif;color:#17202a;line-height:1.6;font-size:12px}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 8px;border-bottom:1px solid #ddd;padding-bottom:5px}.meta{color:#667085;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.card{border:1px solid #ddd;padding:9px}.label{color:#667085;font-size:10px}.value{font-size:16px;font-weight:700}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:6px;text-align:right}th{background:#f5f5f5}.footer{margin-top:22px;color:#667085;font-size:10px}</style></head><body>
-      <h1>${escapeHtml(title)}</h1><div class="meta">المشروع: <strong>${escapeHtml(currentProject.name_ar)}</strong><br>الفترة: <strong>${escapeHtml(periodStart)} → ${escapeHtml(periodEnd)}</strong><br>تاريخ الإصدار: ${escapeHtml(new Date().toLocaleString('ar-YE'))}</div>
+      <h1>${escapeHtml(title)}</h1><div class="meta">المشروع: <strong>${escapeHtml(currentProject.name_ar)}</strong><br>الفترة: <strong>${escapeHtml(periodStart)} → ${escapeHtml(periodEnd)}</strong><br>تاريخ الإصدار: ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
       ${body}<div class="footer">تم إنشاء التقرير من MIZAN AI — البيانات المتاحة للمشروع وقت الإصدار.</div>
       <script>window.onload=function(){window.print();}</script></body></html>`);
     printWindow.document.close();
@@ -309,8 +309,8 @@ export function ReportsPage() {
 
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         <button disabled={!validPeriod} onClick={() => void fetchData(true)} className="btn-primary flex items-center gap-2 disabled:opacity-50"><Activity size={16} /> تطبيق الفترة</button>
-        <input aria-label="بداية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" type="date" className="input-field w-auto" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
-        <input aria-label="نهاية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
+        <input aria-label="بداية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" dir="ltr" lang="en-US" type="date" className="input-field w-auto" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
+        <input aria-label="نهاية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" dir="ltr" lang="en-US" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
         {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
         <button onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
         <button onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF الصيانة</button>

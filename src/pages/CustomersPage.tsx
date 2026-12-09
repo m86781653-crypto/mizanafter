@@ -14,6 +14,16 @@ type FormMode = 'customer-meter' | 'meter-existing';
 
 export function CustomersPage() {
   const { currentProject } = useProject();
+  const districtId = currentProject?.district_id;
+  const [district, setDistrict] = useState<{id:string;name:string}>();
+  useEffect(() => {
+    if (!districtId) return;
+    let active = true;
+    void supabase.from('districts').select('name_ar').eq('id',districtId).maybeSingle().then(({data}) => {
+      if (active && data) setDistrict({id:districtId,name:data.name_ar});
+    });
+    return () => { active = false; };
+  }, [districtId]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [meters, setMeters] = useState<MeterRow[]>([]);
   const [search, setSearch] = useState('');
@@ -162,7 +172,7 @@ export function CustomersPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900">المشتركون والعدادات</h1>
-          <p className="text-sm text-neutral-500 mt-1">سجل تشغيلي موحّد للمشترك والعداد والبيانات المرتبطة به — {currentProject.name_ar}</p>
+          <p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar}</p>
         </div>
         <button onClick={() => openNew()} className="btn-primary"><Plus size={18} /> إضافة مشترك وعداد</button>
       </div>
@@ -210,9 +220,6 @@ export function CustomersPage() {
       )}
 
       <Modal open={showForm} onClose={closeForm} title={mode==='customer-meter'?'إنشاء سجل مشترك + عداد':'إضافة عداد لمشترك موجود'} size="lg">
-        <div className="mb-4 p-3 rounded-xl bg-primary-50 text-primary-800 text-sm">
-          {mode==='customer-meter' ? 'سيتم توليد رقم المشترك تلقائياً، وتسجيل هوية العداد الفعلية التي تُدخلها وربطها بالمشترك في عملية واحدة.' : 'سيتم تسجيل هوية العداد الفعلية وربطها بالمشترك المختار.'}
-        </div>
         {mode==='customer-meter' ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="md:col-span-2"><h3 className="font-semibold text-neutral-800">بيانات المشترك</h3></div>
@@ -220,7 +227,10 @@ export function CustomersPage() {
             <div><label className="label-field">الهاتف</label><input className="input-field" value={form.phone||''} onChange={e=>setForm({...form,phone:e.target.value})}/></div>
             <div><label className="label-field">نوع المشترك</label><select className="input-field" value={form.customer_type||'residential'} onChange={e=>setForm({...form,customer_type:e.target.value})}>{Object.entries(customerTypeLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
             <div><label className="label-field">أفراد الأسرة</label><input type="number" min="0" className="input-field" value={form.household_members||''} onChange={e=>setForm({...form,household_members:e.target.value})} placeholder="عدد أفراد الأسرة"/></div>
-            <div className="md:col-span-2"><label className="label-field">العنوان</label><input className="input-field" value={form.address||''} onChange={e=>setForm({...form,address:e.target.value})}/></div>
+            <label className="label-field">المديرية
+              <input className="input-field" value={district?.id === districtId ? district?.name ?? '' : ''} placeholder="غير محددة للمشروع" readOnly />
+            </label>
+            <div className="md:col-span-2"><label className="label-field">العنوان (العزلة / القرية)</label><input className="input-field" value={form.address||''} onChange={e=>setForm({...form,address:e.target.value})}/></div>
             <div className="md:col-span-2"><label className="label-field">تاريخ ووقت الربط</label><div className="input-field bg-neutral-50 text-neutral-600 cursor-default">يُحدد تلقائياً من وقت إنشاء السجل في الخادم عند الحفظ</div></div>
             <div><label className="label-field">الحالة</label><select className="input-field" value={form.customer_status||'active'} onChange={e=>setForm({...form,customer_status:e.target.value})}><option value="active">نشط</option><option value="inactive">غير نشط</option><option value="suspended">موقف</option></select></div>
             <div className="md:col-span-2"><label className="label-field">ملاحظات</label><textarea className="input-field min-h-20" value={form.notes||''} onChange={e=>setForm({...form,notes:e.target.value})}/></div>

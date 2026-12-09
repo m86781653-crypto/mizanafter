@@ -12,7 +12,7 @@ const reference = {
 test('renders only verified figures with server-owned labels, including net invoices and measured zero', () => {
   expect(verifyCopilotNumbers(
     '[{"metric":"period_new_invoiced_amount","value":1000},{"metric":"anomalies","value":0}]', reference,
-  )).toBe('صافي الاستحقاقات الجديدة (ر.ي): ١٬٠٠٠\nالقراءات الشاذة: ٠');
+  )).toBe('صافي الاستحقاقات الجديدة (ر.ي): 1,000\nالقراءات الشاذة: 0');
 });
 
 test('fails closed if any numeric claim is wrong, missing, relabelled, or accompanied by model prose', () => {

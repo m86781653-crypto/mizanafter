@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
+import { metric,showMetric,type SupervisoryRow } from '@/lib/supervisory-reports';
+import { suggestEnglishProjectName, taizDistrictNames } from '@/lib/taiz-districts';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
@@ -20,10 +23,36 @@ interface CreatedCredential {
   must_change_password?: boolean;
 }
 
-export function ProjectsPage() {
-  const { projects, setCurrentProjectId, currentProject } = useProject();
+export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
+  const { projects, setCurrentProjectId, currentProject, refreshProjects } = useProject();
   const { profile } = useAuth();
   const canCreateSubtenant = profile?.role === 'central_governance';
+  const [portfolio, setPortfolio] = useState<SupervisoryRow[] | null>(null);
+  useEffect(() => {
+    if (!canCreateSubtenant) return;
+    let active = true;
+    const today = getYemenBusinessDate();
+    void supabase.rpc('mizan_central_supervisory_report', {p_period_start:today,p_period_end:getExclusiveDateEnd(today)})
+      .then(({data,error})=>{ if (active) setPortfolio(!error && Array.isArray(data) ? data : null); });
+    return () => { active=false; };
+  }, [canCreateSubtenant,projects]);
+  const openFaults = portfolio && portfolio.length > 0 && portfolio.every(row=>metric(row.operation.open_fault_count) !== null)
+    ? portfolio.reduce((sum,row)=>sum+(metric(row.operation.open_fault_count) ?? 0),0) : null;
+  const [districts, setDistricts] = useState<{id:string;name_ar:string}[]>([]);
+  const [englishEdited, setEnglishEdited] = useState(false);
+  useEffect(() => {
+    if (!canCreateSubtenant) return;
+    let active = true;
+    void supabase.from('districts').select('id,name_ar,regions!inner(name_ar,code)')
+      .in('name_ar', [...taizDistrictNames]).or('code.eq.TAIZ,name_ar.in.(تعز,محافظة تعز)', { referencedTable:'regions' })
+      .order('id').then(({data}) => {
+        if (active) setDistricts(taizDistrictNames.flatMap(name => {
+          const district = data?.find(row => row.name_ar === name);
+          return district ? [district] : [];
+        }));
+      });
+    return () => { active = false; };
+  }, [canCreateSubtenant]);
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,9 +60,9 @@ export function ProjectsPage() {
   const [createdProjectName, setCreatedProjectName] = useState('');
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [form, setForm] = useState({
-    name_ar: '', name_en: '', status: 'active', funding_source: '',
+    name_ar: '', name_en: '', funding_source: '',
     donor: '', funding_currency: '', funding_amount: '', beneficiary_count: '',
-    design_capacity: '', operational_capacity: '', address: '', established_date: '',
+    design_capacity: '', district_id: '', address: '', established_date: '',
     manager_name: '', manager_email: '',
     reader_name: '', reader_email: '',
     collector_name: '', collector_email: '',
@@ -41,7 +70,11 @@ export function ProjectsPage() {
   });
 
   const handleSave = async () => {
-    if (!form.name_ar.trim()) return;
+    if (!form.name_ar.trim() || !districts.some(d => d.id === form.district_id)
+      || !Number.isFinite(Number(form.design_capacity)) || Number(form.design_capacity) <= 0) {
+      setError('أدخل اسم المشروع واختر مديرية تعز وحدد طاقة تصميمية أكبر من صفر.');
+      return;
+    }
     const users = [
       { role: 'project_manager', full_name: form.manager_name.trim(), email: form.manager_email.trim().toLowerCase(), label: 'مدير المشروع' },
       { role: 'meter_reader', full_name: form.reader_name.trim(), email: form.reader_email.trim().toLowerCase(), label: 'قارئ العدادات' },
@@ -55,7 +88,7 @@ export function ProjectsPage() {
     setSaving(true);
     setError(null);
     try {
-      const { data: setup, error: setupError } = await supabase.rpc('mizan_provision_subtenant', {
+      const { data: setup, error: setupError } = await supabase.rpc('mizan_provision_taiz_subtenant', {
         p_tenant_name_ar: form.name_ar.trim(),
         p_tenant_name_en: form.name_en.trim() || null,
         p_project_name_ar: form.name_ar.trim(),
@@ -67,10 +100,9 @@ export function ProjectsPage() {
         p_donor: form.donor.trim() || null,
         p_beneficiary_count: form.beneficiary_count ? Number(form.beneficiary_count) : 0,
         p_design_capacity: form.design_capacity ? Number(form.design_capacity) : 0,
-        p_operational_capacity: form.operational_capacity ? Number(form.operational_capacity) : 0,
         p_address: form.address.trim() || null,
         p_established_date: form.established_date || null,
-        p_district_id: null,
+        p_district_id: form.district_id,
         p_users: users.map(({ role, full_name, email }) => ({ role, full_name, email })),
       });
 
@@ -92,9 +124,11 @@ export function ProjectsPage() {
       }));
 
       setCreatedCreds(credentials);
+      refreshProjects();
       setCreatedProjectName(form.name_ar);
       setShowForm(false);
-      setForm({name_ar:'',name_en:'',status:'active',funding_source:'',funding_currency:'',funding_amount:'',donor:'',beneficiary_count:'',design_capacity:'',operational_capacity:'',address:'',established_date:'',manager_name:'',manager_email:'',reader_name:'',reader_email:'',collector_name:'',collector_email:'',operations_name:'',operations_email:''});
+      setEnglishEdited(false);
+      setForm({name_ar:'',name_en:'',funding_source:'',funding_currency:'',funding_amount:'',donor:'',beneficiary_count:'',design_capacity:'',district_id:'',address:'',established_date:'',manager_name:'',manager_email:'',reader_name:'',reader_email:'',collector_name:'',collector_email:'',operations_name:'',operations_email:''});
     } catch (err) {
       setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
     } finally {
@@ -135,10 +169,27 @@ export function ProjectsPage() {
           <EmptyState
             icon={Building2}
             title="لا توجد مشاريع بعد"
-            description={canCreateSubtenant ? "أنشئ مستأجراً فرعياً ومشروع مياه. سيتم إنشاء 4 حسابات (مدير مشروع، قارئ عدادات، محصل، ومسؤول التشغيل والصيانة) تلقائياً مع كلمات مرور جاهزة للتسليم." : "هذا هو المشروع المخصص لمستأجرك الفرعي."}
+            description={canCreateSubtenant ? "أنشئ مستأجراً فرعياً ومشروع مياه. سيتم إنشاء 4 حسابات (مدير مشروع، قارئ عدادات، محصل، ومسؤول التشغيل والصيانة) عبر رموز تهيئة تظهر مرة واحدة." : "هذا هو المشروع المخصص لمستأجرك الفرعي."}
             action={canCreateSubtenant ? { label: 'إنشاء مستأجر فرعي ومشروع', onClick: () => setShowForm(true) } : undefined}
           />
         </div>
+      ) : canCreateSubtenant ? (
+        <section className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-4">
+            <div className="card p-4">المشاريع النشطة <strong>{formatNumber(projects.filter(p => p.status === 'active').length)}</strong></div>
+            <div className="card p-4">المديريات الممثلة <strong>{formatNumber(new Set(projects.map(p => p.district_id).filter(Boolean)).size)}</strong></div>
+            <div className="card p-4">الطاقة التصميمية المسجلة <strong>{formatNumber(projects.reduce((sum, p) => sum + (Number(p.design_capacity) || 0), 0))} م³/يوم</strong></div>
+            <div className="card p-4">الأعطال المفتوحة <strong>{showMetric(openFaults)}</strong></div>
+          </div>
+          <div className="card overflow-x-auto"><table className="w-full text-right text-sm">
+            <thead><tr>{['المشروع','المديرية','الحالة','الطاقة التصميمية (م³/يوم)','أوامر الصيانة المفتوحة','فتح المشروع'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
+            <tbody>{projects.map(p => <tr key={p.id} className="border-t">
+              <th className="p-3">{p.name_ar}</th><td>{districts.find(d => d.id === p.district_id)?.name_ar ?? 'غير محددة'}</td>
+              <td><Badge status={p.status} label={projectStatusLabels[p.status] || p.status}/></td><td>{showCapacity(p.design_capacity)}</td><td>{showMetric(metric(portfolio?.find(row=>row.project_id===p.id)?.operation.open_maintenance_count))}</td>
+              <td><button className="btn-secondary" onClick={() => { setCurrentProjectId(p.id); onOpenProject(); }}>فتح {p.name_ar}</button></td>
+            </tr>)}</tbody>
+          </table></div>
+        </section>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {projects.map((p) => (
@@ -185,10 +236,6 @@ export function ProjectsPage() {
 
       {/* Create Project Modal */}
       <Modal open={showForm} onClose={() => setShowForm(false)} title="إنشاء مستأجر فرعي ومشروع مع 4 حسابات مستخدمين" size="lg">
-        <div className="mb-4 flex items-start gap-2 px-4 py-3 rounded-xl bg-primary-50 text-primary-700 text-sm">
-          <UserCheck size={18} className="shrink-0 mt-0.5" />
-          <span>سيتم إنشاء المشروع وإنشاء 4 خانات تهيئة للحسابات. كل مستخدم ينشئ حسابه بنفسه عبر رمز التهيئة ويحدد كلمة المرور الخاصة به.</span>
-        </div>
 
         {error && (
           <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm mb-4 animate-fade-in">
@@ -200,20 +247,11 @@ export function ProjectsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="label-field">اسم المشروع (عربي) *</label>
-            <input className="input-field" value={form.name_ar} onChange={(e) => setForm({ ...form, name_ar: e.target.value })} placeholder="مثال: مشروع مياه الخالد" />
+            <input className="input-field" value={form.name_ar} onChange={(e) => setForm({ ...form, name_ar: e.target.value, name_en: englishEdited ? form.name_en : suggestEnglishProjectName(e.target.value) })} placeholder="مثال: مشروع مياه الخالد" />
           </div>
           <div>
             <label className="label-field">الاسم (إنجليزي)</label>
-            <input className="input-field" value={form.name_en} onChange={(e) => setForm({ ...form, name_en: e.target.value })} placeholder="Al-Khalid Water Project" />
-          </div>
-          <div>
-            <label className="label-field">حالة المشروع</label>
-            <select className="input-field" value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-              <option value="active">نشط</option>
-              <option value="inactive">غير نشط</option>
-              <option value="suspended">موقف</option>
-              <option value="under_construction">قيد الإنشاء</option>
-            </select>
+            <input className="input-field" value={form.name_en} onChange={(e) => { setEnglishEdited(true); setForm({ ...form, name_en: e.target.value }); }} placeholder="Al-Khalid Water Project" />
           </div>
           <div>
             <label className="label-field">عدد المستفيدين</label>
@@ -236,20 +274,22 @@ export function ProjectsPage() {
             <input className="input-field" value={form.donor} onChange={(e) => setForm({ ...form, donor: e.target.value })} placeholder="UNICEF" />
           </div>
           <div>
-            <label className="label-field">الطاقة التصميمية (م³/يوم)</label>
-            <input type="number" className="input-field" value={form.design_capacity} onChange={(e) => setForm({ ...form, design_capacity: e.target.value })} placeholder="500" />
+            <label className="label-field">الطاقة التصميمية (م³/يوم) *</label>
+            <input type="number" min="0" step="any" required className="input-field" value={form.design_capacity} onChange={(e) => setForm({ ...form, design_capacity: e.target.value })} placeholder="500" />
           </div>
-          <div>
-            <label className="label-field">الطاقة التشغيلية (م³/يوم)</label>
-            <input type="number" className="input-field" value={form.operational_capacity} onChange={(e) => setForm({ ...form, operational_capacity: e.target.value })} placeholder="380" />
-          </div>
+          <label className="label-field">اسم المديرية *
+            <select className="input-field" required value={form.district_id} onChange={event => setForm({...form, district_id:event.target.value})}>
+              <option value="">اختر مديرية</option>
+              {districts.map(district => <option key={district.id} value={district.id}>{district.name_ar}</option>)}
+            </select>
+          </label>
           <div className="md:col-span-2">
             <label className="label-field">العنوان</label>
             <input className="input-field" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="تعز - مديرية الخالد" />
           </div>
           <div>
             <label className="label-field">تاريخ الإنشاء</label>
-            <input type="date" className="input-field" value={form.established_date} onChange={(e) => setForm({ ...form, established_date: e.target.value })} />
+            <input dir="ltr" lang="en-US" type="date" className="input-field" value={form.established_date} onChange={(e) => setForm({ ...form, established_date: e.target.value })} />
           </div>
         </div>
 
@@ -389,3 +429,5 @@ export function ProjectsPage() {
     </div>
   );
 }
+
+function showCapacity(capacity: number) { return capacity > 0 ? formatNumber(capacity) : 'غير متاحة'; }

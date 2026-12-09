@@ -1,3 +1,5 @@
+import { DashboardMetricChart } from '@/components/DashboardMetricChart';
+import { showMetric, percent, metric } from '@/lib/supervisory-reports';
 import { getCurrentOutstandingAmount } from '@/lib/report-utils';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState } from 'react';
@@ -18,7 +20,7 @@ import {
 import type { Invoice, Fault, WorkOrder, MeterReading, Well, Pump } from '@/types';
 
 export function DashboardPage() {
-  const { currentProject, projects, loading: projectsLoading } = useProject();
+  const { currentProject } = useProject();
   const { profile, session, loading: authLoading, user } = useAuth();
   const realtimeUserId = authLoading ? undefined : user?.id;
   const realtimeToken = authLoading ? undefined : session?.access_token;
@@ -40,7 +42,8 @@ export function DashboardPage() {
     readings: [] as MeterReading[],
     wells: [] as Well[],
     pumps: [] as Pump[],
-    waterProduction: 0,
+    waterProduction: null as number | null,
+    billedConsumption: null as number | null,
     waterConsumption: 0,
     ocrReadings: 0,
     anomalies: 0,
@@ -59,7 +62,7 @@ export function DashboardPage() {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const [year, month, day] = today.split('-').map(Number);
       const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-      const [customers, meters, invoices, payments, faults, wos, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational] = await Promise.all([
+      const [customers, meters, invoices, payments, faults, wos, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('status', 'active'),
         supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('status', 'active'),
         supabase.from('invoices').select('*').eq('project_id', pid).order('issue_date', { ascending: false }).limit(50),
@@ -72,15 +75,23 @@ export function DashboardPage() {
         supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).not('ai_extracted_value','is',null),
         supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('anomaly_flag',true),
         supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).not('ai_extracted_value','is',null).lt('ai_confidence',80),
-        supabase.rpc('mizan_operational_report', { p_project_id: pid, p_period_start: today, p_period_end: tomorrow }),
+        profile?.role === 'central_governance'
+          ? supabase.rpc('mizan_central_supervisory_report', { p_project_id: pid,p_period_start:today,p_period_end:tomorrow })
+          : supabase.rpc('mizan_operational_report', { p_project_id: pid, p_period_start: today, p_period_end: tomorrow }),
+        profile?.role === 'project_manager'
+          ? supabase.rpc('mizan_billed_consumption',{p_project_id:pid,p_period_start:today,p_period_end:tomorrow})
+          : Promise.resolve({data:null}),
       ]);
 
       const invData = invoices.data as Invoice[] || [];
       if (operational.error) throw operational.error;
-      const operationalReport = (operational.data || {}) as any;
+      const central = profile?.role === 'central_governance';
+      const child = central ? operational.data?.[0] : null;
+      if (central && !child) throw new Error('المشروع غير متاح للتقارير الإشرافية.');
+      const operationalReport = (central ? child.operation : operational.data || {}) as any;
       const totalRev = Number(operationalReport.invoiced_amount || 0);
       const collectedRev = Number(operationalReport.approved_collected_amount || 0);
-      const production = Number(operationalReport.production_m3 || 0);
+      const production = operationalReport.water_balance_has_production === true ? metric(operationalReport.production_m3) : null;
       const consumption = Number(operationalReport.recorded_consumption_m3 || 0);
 
       setStats({
@@ -102,6 +113,7 @@ export function DashboardPage() {
         wells: wells.data as Well[] || [],
         pumps: pumps.data as Pump[] || [],
         waterProduction: production,
+        billedConsumption: metric(central ? child.billed_consumption_m3 : billedConsumption.data),
         waterConsumption: consumption,
         ocrReadings: ocrReadings.count || 0,
         anomalies: anomalies.count || 0,
@@ -139,47 +151,6 @@ export function DashboardPage() {
     });
   }, [currentProject, realtimeUserId, realtimeToken]);
 
-  const centralTenantId = profile?.role === 'central_governance' ? profile.tenant_id : undefined;
-  const governanceProjects = projects.filter(project => project.status === 'active' && project.tenant_id !== centralTenantId);
-  const governanceProjectIds = governanceProjects.map(project => project.id).join(',');
-  const [governanceCounts, setGovernanceCounts] = useState<{ scope: string; faults: number; workOrders: number } | null>(null);
-  const [governanceErrorScope, setGovernanceErrorScope] = useState<string | null>(null);
-  const governanceScope = JSON.stringify([centralTenantId, governanceProjectIds]);
-
-  useEffect(() => {
-    if (!centralTenantId || !governanceProjectIds || !realtimeToken) return;
-    let active = true;
-    const ids = governanceProjectIds.split(',');
-    async function refreshGovernanceCounts() {
-      const [faults, orders] = await Promise.all([
-        supabase.from('faults').select('id', { count: 'exact', head: true }).in('project_id', ids)
-          .not('status', 'in', '(closed,resolved)'),
-        supabase.from('maintenance_work_orders').select('id', { count: 'exact', head: true }).in('project_id', ids)
-          .in('status', ['open', 'in_progress', 'review_required']),
-      ]);
-      if (!active) return;
-      if (faults.error || orders.error) {
-        setGovernanceErrorScope(governanceScope);
-        return;
-      }
-      setGovernanceErrorScope(null);
-      setGovernanceCounts({ scope: governanceScope, faults: faults.count ?? 0, workOrders: orders.count ?? 0 });
-    }
-    void refreshGovernanceCounts();
-    window.addEventListener('focus', refreshGovernanceCounts);
-    return () => {
-      active = false;
-      window.removeEventListener('focus', refreshGovernanceCounts);
-    };
-  }, [centralTenantId, governanceProjectIds, governanceScope, realtimeToken]);
-
-  if (profile?.role === 'central_governance' && !currentProject) {
-    return projectsLoading ? <LoadingSpinner /> : <section className="card p-5">
-      <h1 className="text-xl font-bold">ملخص إشرافي للمشاريع التابعة</h1>
-      <p>لا توجد مشاريع نشطة ضمن نطاق الهيئة.</p>
-    </section>;
-  }
-
   if (!currentProject) {
     return (
       <div className="flex items-center justify-center py-20 text-neutral-400">
@@ -198,34 +169,16 @@ export function DashboardPage() {
   }
 
   const waterBalanceComparable = stats.waterBalanceComparable;
-  const waterGapPercent: number | null = waterBalanceComparable && stats.waterProduction > 0
-    ? (stats.waterBalanceGap / stats.waterProduction * 100)
-    : null;
-  const collectionRate = stats.totalRevenue > 0
-    ? (stats.collectedRevenue / stats.totalRevenue * 100)
-    : 0;
+  const correctedGap = stats.billedConsumption === stats.waterConsumption && waterBalanceComparable
+    ? stats.storageAdjustedGap : null;
+  const systemInput = stats.waterProduction !== null && stats.tankStorageDelta !== null
+    ? stats.waterProduction - stats.tankStorageDelta : null;
+  const waterGapPercent = percent(correctedGap, systemInput);
+  const collectionRate = percent(stats.collectedRevenue,stats.newInvoiced);
   const openFaults = stats.faults.filter(f => f.status !== 'closed' && f.status !== 'resolved');
-  const openFaultCount = stats.openFaultCount;
-  const openWOs = stats.workOrders.filter(w => w.status === 'open' || w.status === 'in_progress');
-  const openMaintenanceCount = stats.openMaintenanceCount;
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {profile?.role === 'central_governance' && <section className="card p-5" aria-label="ملخص إشرافي للمشاريع التابعة">
-        <h2 className="text-lg font-bold">ملخص إشرافي للمشاريع التابعة</h2>
-        <p>عدد المشاريع التابعة النشطة: {governanceProjects.length}</p>
-        {governanceErrorScope === governanceScope ? <p role="alert">تعذر تحميل مؤشرات الرقابة.</p>
-          : governanceCounts?.scope === governanceScope ? <dl className="mt-2 flex flex-wrap gap-4">
-            <div><dt>الأعطال المفتوحة</dt><dd>{governanceCounts.faults}</dd></div>
-            <div><dt>أوامر الصيانة المفتوحة</dt><dd>{governanceCounts.workOrders}</dd></div>
-          </dl> : <p role="status">جاري تحميل مؤشرات الرقابة…</p>}
-        <ul className="mt-2 list-inside list-disc">
-          {governanceProjects.map(project => (
-            <li key={project.id}>{project.name_ar}</li>
-          ))}
-        </ul>
-      </section>}
-
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -243,80 +196,25 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* KPI Cards Row 1 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="إنتاج المياه اليومي"
-          value={`${formatNumber(stats.waterProduction)} م³`}
-          icon={Droplets}
-          color="primary"
-          subtitle="من دورات الإنتاج المكتملة"
-        />
-        <StatCard
-          title="الاستهلاك المسجل"
-          value={`${formatNumber(stats.waterConsumption)} م³`}
-          icon={Gauge}
-          color="accent"
-          subtitle="من القراءات المعتمدة"
-        />
-        <StatCard
-          title="فجوة الميزان قبل تصحيح المخزون"
-          value={waterGapPercent === null ? '—' : `${formatNumber(waterGapPercent)}%`}
-          icon={TrendingDown}
-          color={waterGapPercent === null ? 'success' : waterGapPercent > 30 ? 'error' : waterGapPercent > 15 ? 'warning' : 'success'}
-          subtitle={waterBalanceComparable ? "فجوة بين الإنتاج والاستهلاك المسجل" : "تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك أو غياب أحد القياسين."}
-        />
-        <StatCard
-          title="المشتركين النشطين"
-          value={formatNumber(stats.customers)}
-          icon={Users}
-          color="neutral"
-          subtitle={`${formatNumber(stats.meters)} عداد نشط`}
-        />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard title="الإنتاج المقاس (P)" value={showMetric(stats.waterProduction,' م³')} icon={Droplets} color="primary" />
+        <StatCard title="الاستهلاك المفوتر (C)" value={showMetric(stats.billedConsumption,' م³')} icon={Gauge}
+          subtitle={`تغيّر الخزانات (ΔS) · ${showMetric(stats.tankStorageDelta,' م³')}`} />
+        <StatCard title="فجوة الميزان المصححة (P - C - ΔS)" value={showMetric(correctedGap,' م³')} icon={TrendingDown}
+          color={waterGapPercent === null ? 'neutral' : waterGapPercent > 30 ? 'error' : waterGapPercent > 15 ? 'warning' : 'success'}
+          subtitle={waterGapPercent === null ? 'تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك أو غياب قياس لازم.' : `${showMetric(waterGapPercent,'%')} من مدخل النظام المصحح · حدود تنبيه تشغيلية 15% و30%`} />
+        <StatCard title="الرصيد المستحق الحالي" value={stats.outstandingAmount == null ? 'غير متاح' : formatCurrency(stats.outstandingAmount)}
+          icon={Wallet} subtitle={`كفاءة التحصيل · ${showMetric(collectionRate,'%')}`} />
       </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <StatCard title="تغيّر مخزون الخزانات" icon={Droplets}
-          value={stats.tankStorageDelta === null ? 'غير متاح' : `${formatNumber(stats.tankStorageDelta)} م³`}
-          subtitle={stats.tankStorageDelta === null ? 'يلزم قياس البداية والنهاية لكل خزان.' : undefined} />
-        <StatCard title="الفجوة المصححة بمخزون الخزانات" icon={TrendingDown}
-          value={stats.storageAdjustedGap === null ? 'غير متاحة' : `${formatNumber(stats.storageAdjustedGap)} م³`} />
-      </div>
-
-      {/* KPI Cards Row 2 - Financial */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          title="إجمالي الفواتير شاملاً المتأخرات"
-          value={formatCurrency(stats.totalRevenue)}
-          icon={Wallet}
-          color="success"
-        />
-        <StatCard
-          title="صافي الاستحقاقات الجديدة للفترة"
-          value={stats.newInvoiced === null ? 'غير متاح' : formatCurrency(stats.newInvoiced)}
-          icon={Receipt}
-          color="neutral"
-        />
-        <StatCard
-          title="المحصّل"
-          value={formatCurrency(stats.collectedRevenue)}
-          icon={Receipt}
-          color="success"
-          trend={{ value: `نسبة التحصيل ${formatNumber(collectionRate)}%`, positive: collectionRate > 60 }}
-        />
-        <StatCard
-          title="الرصيد المستحق الحالي"
-          value={stats.outstandingAmount === null ? 'غير متاح' : formatCurrency(stats.outstandingAmount)}
-          icon={AlertTriangle}
-          color={(stats.outstandingAmount ?? 0) > 0 ? 'error' : 'neutral'}
-        />
-        <StatCard
-          title="أعطال مفتوحة"
-          value={formatNumber(openFaultCount)}
-          icon={AlertTriangle}
-          color={openFaults.length > 0 ? 'error' : 'success'}
-          subtitle={`${openMaintenanceCount} أمر صيانة مفتوح`}
-        />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <DashboardMetricChart title="ميزان المياه التشغيلي" unit=" م³" metrics={[
+          {label:'الإنتاج المقاس',value:stats.waterProduction},{label:'الاستهلاك المسجل',value:waterBalanceComparable ? stats.waterConsumption : null},
+          {label:'تغيّر مخزون الخزانات',value:stats.tankStorageDelta},{label:'الفجوة المصححة',value:stats.storageAdjustedGap},
+        ]}/>
+        <DashboardMetricChart title="الأداء المالي" unit=" ر.ي" metrics={[
+          {label:'إجمالي الفواتير شاملاً المتأخرات',value:stats.totalRevenue},
+          {label:'صافي الاستحقاقات الجديدة للفترة',value:stats.newInvoiced},{label:'المحصّل',value:stats.collectedRevenue},
+        ]}/>
       </div>
 
       {/* Infrastructure Overview */}
@@ -496,31 +394,6 @@ export function DashboardPage() {
         </div>
       )}
 
-      {/* Executive Summary Bar */}
-      <div className="card p-5 bg-gradient-to-l from-primary-900 to-primary-800 text-white border-0">
-        <div className="flex items-center gap-2 mb-3">
-          <Activity size={20} className="text-accent-300" />
-          <h3 className="font-bold">الملخص التنفيذي - ماذا يحدث الآن؟</h3>
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-4">
-          <div>
-            <p className="text-primary-300 text-xs">معدل التحصيل</p>
-            <p className={`text-2xl font-bold ${collectionRate > 60 ? 'text-success-300' : 'text-warning-300'}`}>{formatNumber(collectionRate)}%</p>
-          </div>
-          <div>
-            <p className="text-primary-300 text-xs">نسبة الفجوة المائية</p>
-            <p className={`text-2xl font-bold ${waterGapPercent === null ? 'text-success-300' : waterGapPercent < 15 ? 'text-success-300' : waterGapPercent < 30 ? 'text-warning-300' : 'text-error-300'}`}>{waterGapPercent === null ? '—' : `${formatNumber(waterGapPercent)}%`}</p>
-          </div>
-          <div>
-            <p className="text-primary-300 text-xs">أعطال حرجة</p>
-            <p className="text-2xl font-bold text-white">{openFaults.filter(f => f.severity === 'critical' || f.severity === 'high').length}</p>
-          </div>
-          <div>
-            <p className="text-primary-300 text-xs">أوامر صيانة معلقة</p>
-            <p className="text-2xl font-bold text-white">{openWOs.length}</p>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

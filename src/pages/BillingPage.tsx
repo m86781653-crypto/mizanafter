@@ -25,7 +25,7 @@ import {
 
 type Tab = 'invoices' | 'payments' | 'tariffs';
 
-const paymentApprovalStatusLabels: Record<string,string> = { pending:'بانتظار اعتماد المدير', approved:'معتمد', rejected:'مرفوض / مُعاد' };
+const paymentApprovalStatusLabels: Record<string,string> = { pending:'بانتظار الاعتماد', approved:'معتمد', rejected:'مرفوض / مُعاد' };
 const paymentMethodLabels: Record<string,string> = { cash:'نقدي', wallet:'محفظة إلكترونية', bank:'حوالة بنكية', other:'أخرى' };
 
 export function BillingPage() {
@@ -43,7 +43,6 @@ export function BillingPage() {
   const [tariffs,setTariffs] = useState<Tariff[]>([]);
   const [tiers,setTiers] = useState<Record<string,TariffTier[]>>({});
   const [search,setSearch] = useState('');
-  const [tenantName,setTenantName] = useState('');
   const [showPaymentForm,setShowPaymentForm] = useState(false);
   const [showTariffForm,setShowTariffForm] = useState(false);
   const [paymentForm,setPaymentForm] = useState<Record<string,string>>({});
@@ -73,7 +72,6 @@ export function BillingPage() {
     setPayments([]);
     setTariffs([]);
     setTiers({});
-    setTenantName('');
     setShowPaymentForm(false);
     setPaymentForm({});
     setPaymentRetryLocked(false);
@@ -91,17 +89,15 @@ export function BillingPage() {
     const requestId = ++loadGeneration.current;
     const isCurrent = () => mountedRef.current && requestId === loadGeneration.current && activeProjectId.current === projectId;
     if(!project){
-      setInvoices([]);setPayments([]);setTariffs([]);setTiers({});setTenantName('');
       setLoading(false);setError(null);return;
     }
     setLoading(true);setError(null);
     try{
       const today = getYemenBusinessDate();
-      const [inv,pay,tar,tenant,report] = await Promise.all([
+      const [inv,pay,tar,report] = await Promise.all([
         supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',projectId).order('issue_date',{ascending:false}),
         supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',projectId).order('payment_date',{ascending:false}),
         supabase.from('tariffs').select('*').eq('project_id',projectId).order('effective_from',{ascending:false}),
-        supabase.from('tenants').select('name_ar').eq('id',project.tenant_id).maybeSingle(),
         supabase.rpc('mizan_operational_report', {
           p_project_id: projectId, p_period_start: today, p_period_end: getExclusiveDateEnd(today),
         }),
@@ -122,7 +118,6 @@ export function BillingPage() {
       setInvoices((inv.data||[]) as any[]);
       setPayments((pay.data||[]) as any[]);
       setTariffs((tar.data||[]) as Tariff[]);
-      setTenantName(tenant.data?.name_ar || project.name_ar);
       setTiers(nextTiers);
     }catch(e){if(isCurrent())setError(e instanceof Error?e.message:'فشل تحميل الفوترة');}
     finally{if(isCurrent())setLoading(false);}
@@ -351,6 +346,10 @@ export function BillingPage() {
     finally{if (isCurrent()) setSaving(false);}
   };
 
+  const lastTariffTier = tariffForm.tiers[tariffForm.tiers.length - 1];
+  const canAddTariffTier = !lastTariffTier || (lastTariffTier.to_m3 !== ''
+    && Number(lastTariffTier.to_m3) > Number(lastTariffTier.from_m3));
+
   const saveTariff=async()=>{
     if(!currentProject||!tariffForm.name_ar.trim()){setFormError('اسم التعرفة مطلوب');return;}
     const projectId = currentProject.id;
@@ -423,7 +422,7 @@ export function BillingPage() {
   const tabs=[{id:'invoices' as Tab,label:'الفواتير',icon:Receipt,count:invoices.length},{id:'payments' as Tab,label:'التحصيل',icon:Wallet,count:payments.length},...(canManageTariff?[{id:'tariffs' as Tab,label:'التعريفات',icon:TrendingUp,count:tariffs.length}]:[])];
 
   return <div className="space-y-6 animate-fade-in" dir="rtl">
-    <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-2xl font-bold">الفوترة والتحصيل</h1><p className="text-sm text-neutral-500 mt-1">{tenantName||currentProject.name_ar} · {currentProject.name_ar}</p></div>{canManageTariff&&tab==='tariffs'&&<button className="btn-primary" onClick={()=>{setFormError(null);setShowTariffForm(true)}}><Plus size={17}/> تعرفة جديدة</button>}</div>
+    <div className="flex items-center justify-between flex-wrap gap-3"><div><h1 className="text-2xl font-bold">الفوترة والتحصيل</h1><p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar}</p></div>{canManageTariff&&tab==='tariffs'&&<button className="btn-primary" onClick={()=>{setFormError(null);setShowTariffForm(true)}}><Plus size={17}/> تعرفة جديدة</button>}</div>
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <StatCard title="إجمالي الفواتير" value={formatNumber(invoices.length)} icon={FileText} color="primary"/>
       <StatCard title="المبالغ المستحقة" value={formatCurrency(outstanding)} icon={Receipt} color={outstanding>0?'error':'success'}/>
@@ -439,7 +438,7 @@ export function BillingPage() {
     {tab==='payments'&&(payments.length===0?<div className="card"><EmptyState icon={Wallet} title="لا توجد تحصيلات" description="تظهر التحصيلات هنا بعد تسجيلها من المحصل." /></div>:
       <div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b"><th className="px-4 py-3">الإيصال</th><th className="px-4 py-3">المشترك</th><th className="px-4 py-3">المبلغ</th><th className="px-4 py-3">المحصل</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">التاريخ</th>{canApprove&&<th className="px-4 py-3">المراجعة</th>}</tr></thead><tbody className="divide-y">{payments.map(p=><tr key={p.id}><td className="px-4 py-3 font-semibold">{p.receipt_number}</td><td className="px-4 py-3">{p.customers?.name_ar||'—'}</td><td className="px-4 py-3">{formatCurrency(p.amount)}</td><td className="px-4 py-3">{p.collector_name||'—'}</td><td className="px-4 py-3"><Badge status={p.approval_status??'pending'} label={paymentApprovalStatusLabels[p.approval_status??'pending']}/></td><td className="px-4 py-3 text-xs">{formatDate(p.payment_date)}</td>{canApprove&&p.approval_status==='pending'&&p.recorded_by!==profile?.id&&<td className="px-4 py-3"><div className="flex gap-2"><button disabled={saving} onClick={()=>reviewPayment(p.id,'approved')} className="text-success-700 text-xs">اعتماد</button><button disabled={saving} onClick={()=>reviewPayment(p.id,'rejected')} className="text-error-700 text-xs">إرجاع</button></div></td>}</tr>)}</tbody></table></div>)}
 
-    {tab==='tariffs'&&<div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tariffs.length===0?<div className="card md:col-span-2"><EmptyState icon={TrendingUp} title="لا توجد تعريفات" description="أنشئ التعرفة التي سيستخدمها النظام تلقائياً عند إصدار الفاتورة."/></div>:tariffs.map(t=><div className="card-hover p-5" key={t.id}><div className="flex justify-between"><div><h3 className="font-bold">{t.name_ar}</h3><p className="text-sm text-neutral-500">{t.customer_type==='residential'?'منزلي':t.customer_type}</p></div>{t.is_active&&<Badge status="active" label="سارية"/>}</div><div className="mt-4 text-sm space-y-2"><div className="flex justify-between"><span>الحد الأساسي للفرد/اليوم</span><b>{formatNumber(t.base_liters_per_person_per_day)} لتر</b></div><div className="flex justify-between"><span>سعر المتر الأساسي</span><b>{formatCurrency(t.base_price_per_m3)}</b></div><div className="flex justify-between"><span>الرسوم الثابتة / الفترة المرجعية</span><b>{formatCurrency(t.fixed_fee)} · {t.reference_period_days} يوم</b></div><div className="border-t pt-2"><p className="text-xs text-neutral-400 mb-1">شرائح ما بعد الحد الأساسي</p>{(tiers[t.id]||[]).map(x=><div key={x.id} className="flex justify-between"><span>{formatNumber(x.from_m3)} - {x.to_m3===null?'ما فوق':formatNumber(x.to_m3)} م³</span><b>{formatCurrency(x.price_per_m3)}/م³</b></div>)}</div></div></div>)}</div>}
+    {tab==='tariffs'&&<div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tariffs.length===0?<div className="card md:col-span-2"><EmptyState icon={TrendingUp} title="لا توجد تعريفات" description="أنشئ التعرفة التي سيستخدمها النظام تلقائياً عند إصدار الفاتورة."/></div>:tariffs.map(t=><div className="card-hover p-5" key={t.id}><div className="flex justify-between"><div><h3 className="font-bold">{t.name_ar}</h3><p className="text-sm text-neutral-500">{t.customer_type==='residential'?'منزلي':t.customer_type}</p></div>{t.is_active&&<Badge status="active" label="سارية"/>}</div><div className="mt-4 text-sm space-y-2"><div className="flex justify-between"><span>الحد الأساسي للفرد/اليوم</span><b>{formatNumber(t.base_liters_per_person_per_day)} لتر</b></div><div className="flex justify-between"><span>سعر المتر الأساسي</span><b>{formatCurrency(t.base_price_per_m3)}</b></div><div className="flex justify-between"><span>الرسوم الثابتة / الفترة المرجعية</span><b>{formatCurrency(t.fixed_fee)} · {t.reference_period_days} يوم</b></div><div className="border-t pt-2"><p className="text-xs text-neutral-400 mb-1">شرائح ما بعد الحد الأساسي</p>{(tiers[t.id]||[]).map(x=><div key={x.id} className="flex justify-between"><span>{x.to_m3===null ? `أكثر من ${formatNumber(x.from_m3)} م³` : `${formatNumber(x.from_m3)} - ${formatNumber(x.to_m3)} م³`}</span><b>{formatCurrency(x.price_per_m3)}/م³</b></div>)}</div></div></div>)}</div>}
 
     <Modal open={showPaymentForm} onClose={()=>setShowPaymentForm(false)} title="تسجيل تحصيل" size="md">
       {formError&&<div className="mb-4 p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertCircle size={16} className="inline ml-1"/>{formError}</div>}
@@ -457,10 +456,37 @@ export function BillingPage() {
         <div><label className="label-field">رسوم ثابتة للفترة المرجعية</label><input type="number" min="0" className="input-field" value={tariffForm.fixed_fee} onChange={e=>setTariffForm({...tariffForm,fixed_fee:e.target.value})}/></div>
         <div><label className="label-field">أيام الفترة المرجعية</label><input type="number" min="1" className="input-field" value={tariffForm.reference_period_days} onChange={e=>setTariffForm({...tariffForm,reference_period_days:e.target.value})}/></div>
       </div>
-      <div className="mt-5"><div className="flex items-center justify-between mb-2"><h3 className="font-bold">شرائح الاستهلاك بعد الحد الأساسي</h3><button className="btn-secondary text-xs" onClick={()=>setTariffForm({...tariffForm,tiers:[...tariffForm.tiers,{from_m3:tariffForm.tiers[tariffForm.tiers.length - 1]?.to_m3||'0',to_m3:'',price_per_m3:''}]})}><Plus size={14}/> شريحة</button></div>
-        <div className="space-y-2">{tariffForm.tiers.map((t,i)=><div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2" key={i}><input className="input-field" type="number" min="0" placeholder="من" value={t.from_m3} onChange={e=>setTariffForm({...tariffForm,tiers:tariffForm.tiers.map((x,n)=>n===i?{...x,from_m3:e.target.value}:x)})}/><input className="input-field" type="number" min="0" placeholder="إلى (فارغ = مفتوح)" value={t.to_m3} onChange={e=>setTariffForm({...tariffForm,tiers:tariffForm.tiers.map((x,n)=>n===i?{...x,to_m3:e.target.value}:x)})}/><input className="input-field" type="number" min="0" placeholder="ر.ي/م³" value={t.price_per_m3} onChange={e=>setTariffForm({...tariffForm,tiers:tariffForm.tiers.map((x,n)=>n===i?{...x,price_per_m3:e.target.value}:x)})}/>{tariffForm.tiers.length>1&&<button className="text-error-600" onClick={()=>setTariffForm({...tariffForm,tiers:tariffForm.tiers.filter((_,n)=>n!==i)})}>حذف</button>}</div>)}</div>
+      <div className="mt-5">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="font-bold">شرائح الاستهلاك بعد الحد الأساسي</h3>
+          <button className="btn-secondary text-xs" disabled={!canAddTariffTier} onClick={() =>
+            setTariffForm(form => ({...form, tiers: [...form.tiers, {from_m3: form.tiers[form.tiers.length - 1]?.to_m3 ?? '0', to_m3: '', price_per_m3: ''}]}))
+          }><Plus size={14}/> شريحة</button>
+        </div>
+        <p className="mb-2 text-xs text-dark-400">حدد نهاية الشريحة الأخيرة لإضافة شريحة بعدها. اترك نهاية آخر شريحة فارغة لتبقى مفتوحة.</p>
+        <div className="space-y-2">
+          <div className="grid grid-cols-[1fr_1fr_1fr_2.5rem] gap-2 text-xs font-semibold">
+            <span>من (م³)</span><span>إلى (م³)</span><span>السعر (ر.ي/م³)</span>
+          </div>
+          {tariffForm.tiers.map((tier, index) => <div className="grid grid-cols-[1fr_1fr_1fr_2.5rem] gap-2" key={index}>
+            <input className="input-field min-w-0" type="number" min="0" step="any" aria-label={`من (م³) - الشريحة ${index + 1}`} value={tier.from_m3} readOnly/>
+            <input className="input-field min-w-0" type="number" min="0" step="any" aria-label={`إلى (م³) - الشريحة ${index + 1}`} value={tier.to_m3} onChange={e => {
+              const end = e.target.value;
+              setTariffForm(form => ({...form, tiers: form.tiers.map((item, i) => i === index ? {...item, to_m3: end} : i === index + 1 ? {...item, from_m3: end} : item)}));
+            }}/>
+            <input className="input-field min-w-0" type="number" min="0" step="any" aria-label={`السعر (ر.ي/م³) - الشريحة ${index + 1}`} value={tier.price_per_m3} onChange={e => {
+              const price = e.target.value;
+              setTariffForm(form => ({...form, tiers: form.tiers.map((item, i) => i === index ? {...item, price_per_m3: price} : item)}));
+            }}/>
+            {tariffForm.tiers.length > 1 && <button className="text-error-600" aria-label={`حذف الشريحة ${index + 1}`} onClick={() =>
+              setTariffForm(form => {
+                const remaining = form.tiers.filter((_, i) => i !== index);
+                return {...form, tiers: remaining.map((item, i) => ({...item, from_m3: remaining[i - 1]?.to_m3 ?? '0'}))};
+              })
+            }>حذف</button>}
+          </div>)}
+        </div>
       </div>
-      <div className="mt-4 p-3 rounded-lg bg-primary-50 text-primary-800 text-sm">الشرائح والرسوم معرفة على فترة مرجعية قابلة للضبط. النظام يمدد أو يقلص الحدود والرسوم تلقائياً وفق عدد أيام القراءة الفعلية.</div>
       <div className="flex gap-3 mt-6"><button className="btn-secondary flex-1" onClick={()=>setShowTariffForm(false)}>إلغاء</button><button className="btn-primary flex-1" disabled={saving} onClick={saveTariff}>{saving?'جاري الحفظ...':'حفظ التعرفة'}</button></div>
     </Modal>
   </div>;

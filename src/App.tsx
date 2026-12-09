@@ -1,3 +1,7 @@
+import { AccountMfa } from '@/components/AccountMfa';
+import { supabase } from '@/lib/supabase';
+import { OperationsDashboard } from '@/pages/OperationsDashboard';
+import { SupervisoryReportsPage } from '@/pages/SupervisoryReportsPage';
 import { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ProjectProvider } from '@/context/ProjectContext';
@@ -13,18 +17,30 @@ import { CustomersPage } from '@/pages/CustomersPage';
 import { ReadingsPage } from '@/pages/ReadingsPage';
 import { BillingPage } from '@/pages/BillingPage';
 import { MaintenancePage } from '@/pages/MaintenancePage';
-import { WaterProductionPage } from '@/pages/WaterProductionPage';
 import { ReportsPage } from '@/pages/ReportsPage';
 import { CopilotPage } from '@/pages/CopilotPage';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { LossAnalysisPage } from '@/pages/LossAnalysisPage';
 import { CostsPage } from '@/pages/CostsPage';
 import { UsersPage } from '@/pages/UsersPage';
-import { roleAccess, type PageId } from '@/lib/page-access';
+import { isOperationsDashboard, roleAccess, type PageId } from '@/lib/page-access';
 
 
 function AuthedApp(){
-  const {profile,loading}=useAuth();
+  const {profile,loading,session,signOut}=useAuth();
+  const token = session?.access_token;
+  const hasVerifiedFactor = session?.user.factors?.some(factor => factor.status === 'verified') ?? false;
+  const [mfa,setMfa] = useState<{token:string;needed:boolean}>();
+  useEffect(() => {
+    if (!token || !hasVerifiedFactor) return;
+    let active = true;
+    void supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(({data}) => {
+      if (active) setMfa({token, needed: data?.nextLevel === 'aal2' && data.currentLevel !== 'aal2'});
+    }).catch(() => {
+      if (active) setMfa({token, needed:true});
+    });
+    return () => { active = false; };
+  }, [token,hasVerifiedFactor]);
   const [pageSelection,setPageSelection]=useState<{userId:string;page:PageId}|null>(null);
   const isOnboardingRoute = typeof window !== 'undefined' && window.location.pathname === '/onboarding';
 
@@ -44,23 +60,25 @@ function AuthedApp(){
   if(isRecoveryFlow)return <ResetPasswordPage/>;
   if(loading)return <div className="min-h-screen flex items-center justify-center bg-neutral-50"><p>جاري التحميل...</p></div>;
   if(!profile)return <LoginPage/>;
+  if(hasVerifiedFactor && token && mfa?.token !== token) return <div className="p-6" role="status">جاري التحقق من أمان الحساب…</div>;
+  if(hasVerifiedFactor && mfa?.needed) return <div className="mx-auto max-w-md space-y-3 p-5"><AccountMfa challengeOnly/>
+    <button className="btn-secondary" onClick={()=>void signOut()}>تسجيل الخروج</button></div>;
   if(profile.must_change_password)return <div className="min-h-screen bg-neutral-50 flex items-center justify-center p-4"><ChangePasswordPage/></div>;
 
   const allowedPages=roleAccess[profile.role]||['dashboard'];
-  const roleDefaultPage: PageId = profile.role === 'platform_admin' ? 'projects' : profile.role === 'meter_reader' ? 'readings' : profile.role === 'collection_officer' ? 'billing' : profile.role === 'operations_maintenance' ? 'water-production' : 'dashboard';
+  const roleDefaultPage: PageId = (profile.role === 'platform_admin' || profile.role === 'central_governance') ? 'projects' : profile.role === 'meter_reader' ? 'readings' : profile.role === 'collection_officer' ? 'billing' : profile.role === 'operations_maintenance' ? 'infrastructure' : 'dashboard';
   const effectivePage=pageSelection?.userId===profile.id && allowedPages.includes(pageSelection.page) ? pageSelection.page : roleDefaultPage;
 
   const renderPage=()=>{
     switch(effectivePage){
-      case'dashboard':return <DashboardPage/>;
-      case'projects':return <ProjectsPage/>;
+      case'dashboard':return isOperationsDashboard(profile.role) ? <OperationsDashboard/> : <DashboardPage/>;
+      case'projects':return <ProjectsPage onOpenProject={() => handleNavigate('dashboard')}/>;
       case'infrastructure':return <InfrastructurePage/>;
       case'customers':return <CustomersPage/>;
       case'readings':return <ReadingsPage/>;
       case'billing':return <BillingPage/>;
       case'maintenance':return <MaintenancePage/>;
-      case'water-production':return <WaterProductionPage/>;
-      case'reports':return <ReportsPage/>;
+      case'reports':return profile.role === 'central_governance' ? <SupervisoryReportsPage/> : <ReportsPage/>;
       case'loss-analysis':return <LossAnalysisPage/>;
       case'costs':return <CostsPage/>;
       case'users':return <UsersPage/>;

@@ -40,7 +40,7 @@ export function verifyCopilotNumbers(reply: string, reference: Partial<Record<Me
   if (!Array.isArray(claims) || claims.length > Object.keys(metrics).length) return null;
   const seen = new Set<Metric>();
   const answer: string[] = [];
-  const format = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 20 });
+  const format = new Intl.NumberFormat('en-US', { numberingSystem: 'latn', maximumFractionDigits: 20 });
   for (const claim of claims) {
     if (!claim || typeof claim !== 'object' || Array.isArray(claim) ||
         Object.keys(claim).length !== 2 || typeof claim.metric !== 'string' ||

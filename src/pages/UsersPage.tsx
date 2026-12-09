@@ -177,7 +177,7 @@ function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: 
                   <div className="p-2 rounded-xl bg-primary-50 text-primary-700"><UserCog size={20} /></div>
                   <div>
                     <h2 className="font-bold text-neutral-900">{roleLabels[role]}</h2>
-                    <p className="text-xs text-neutral-400">{user?.email || 'لا يوجد حساب مرتبط بعد'}</p>
+                    <p className="text-xs text-neutral-400">{user ? 'حساب مرتبط' : 'لا يوجد حساب مرتبط بعد'}</p>
                   </div>
                 </div>
                 {user && <span className="text-xs px-2 py-1 rounded-full bg-success-50 text-success-700">مهيأ</span>}
@@ -225,9 +225,8 @@ function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: 
         })}
       </div>
 
-      <div className="rounded-xl border border-primary-100 bg-primary-50 px-4 py-3 text-sm text-primary-800">
-        لا يحتفظ النظام بكلمات المرور ولا ينشئها نيابةً عن المستخدمين. إنشاء الحساب يتم عبر Supabase Auth من جهاز المستخدم، ثم يثبت ارتباطه بالمشروع بواسطة رمز التهيئة.
-      </div>
+      {canManage && !roleOrder.every(role => users.some(user => user.role === role) || slots.some(slot => slot.role === role && (slot.status === 'pending' || slot.status === 'claimed'))) &&
+        <p className="text-sm text-neutral-600">بعض أدوار المشروع بانتظار التهيئة.</p>}
 
       <Modal open={!!issueRole} onClose={() => setIssueRole(null)} title="إصدار دعوة">
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void changeInvitation('issue'); }}>
@@ -238,7 +237,7 @@ function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: 
         </form>
       </Modal>
       <Modal open={!!issuedToken} onClose={() => setIssuedToken(null)} title="رمز التهيئة">
-        <p className="mb-2">انسخ الرمز الآن. يظهر مرة واحدة.</p>
+        <p className="mb-2">انسخ الرمز الآن. يظهر مرة واحدة. ينشئ المستخدم كلمة مروره من جهازه ويستخدم الرمز لربط حسابه بالمشروع.</p>
         <code className="block break-all" dir="ltr">{issuedToken}</code>
       </Modal>
 

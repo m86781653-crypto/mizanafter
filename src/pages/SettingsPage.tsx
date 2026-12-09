@@ -1,3 +1,4 @@
+import { AccountMfa } from '@/components/AccountMfa';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -12,7 +13,10 @@ type Tab = 'general' | 'security' | 'audit' | 'ai_logs' | 'notifications' | 'sys
 export function SettingsPage() {
   const { currentProject } = useProject();
   const { profile, user } = useAuth();
-  const [tab, setTab] = useState<Tab>('general');
+  const [selectedTab, setTab] = useState<Tab>('general');
+  const isCentral = profile?.role === 'central_governance';
+  const tab = isCentral || selectedTab === 'security' ? selectedTab : 'general';
+  const [activityError,setActivityError] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [aiLogs, setAiLogs] = useState<AiLog[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -27,24 +31,21 @@ export function SettingsPage() {
   const [pwdLoading, setPwdLoading] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      const [a, ai, n] = await Promise.all([
-        supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(50),
-        supabase.from('ai_logs').select('*').order('created_at', { ascending: false }).limit(50),
-        currentProject
-          ? supabase.from('notifications').select('*').eq('project_id', currentProject.id).order('created_at', { ascending: false }).limit(30)
-          : supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
-      ]);
-      setAuditLogs(a.data as AuditLog[] || []);
-      setAiLogs(ai.data as AiLog[] || []);
-      setNotifications(n.data as Notification[] || []);
-    })();
-  }, [currentProject]);
-
-  const markNotificationRead = async (id: string) => {
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
-    setNotifications(notifications.map(n => n.id === id ? { ...n, is_read: true } : n));
-  };
+    if (!isCentral) return;
+    let active = true;
+    setActivityError(false);
+    setAuditLogs([]);
+    setAiLogs([]);
+    setNotifications([]);
+    void supabase.rpc('mizan_central_admin_activity',{p_project_id:currentProject?.id ?? null}).then(({data,error}) => {
+      if (!active) return;
+      setActivityError(Boolean(error));
+      setAuditLogs(data?.audit ?? []);
+      setAiLogs(data?.ai_logs ?? []);
+      setNotifications(data?.notifications ?? []);
+    });
+    return () => { active = false; };
+  }, [currentProject, isCentral]);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,23 +79,23 @@ export function SettingsPage() {
   };
 
   const tabs = [
-    { id: 'general' as Tab, label: 'عام', icon: Settings },
+    { id: 'general' as Tab, label: 'معلومات الحساب', icon: Settings },
     { id: 'security' as Tab, label: 'الأمان وكلمة المرور', icon: Lock },
     { id: 'audit' as Tab, label: 'سجل التدقيق', icon: History },
     { id: 'ai_logs' as Tab, label: 'سجل الذكاء الاصطناعي', icon: Cpu },
-    { id: 'notifications' as Tab, label: 'الإشعارات', icon: Bell },
+    { id: 'notifications' as Tab, label: 'الإشعارات الإدارية', icon: Bell },
     { id: 'system' as Tab, label: 'حالة النظام', icon: Activity },
   ];
 
   return (
     <div className="space-y-6 animate-fade-in">
       <div>
-        <h1 className="text-2xl font-bold text-neutral-900">الإعدادات والإدارة</h1>
-        <p className="text-sm text-neutral-500 mt-1">إدارة النظام والمراقبة والتدقيق</p>
+        <h1 className="text-2xl font-bold text-neutral-900">{isCentral ? 'الإعدادات والإدارة' : 'إعدادات الحساب'}</h1>
+
       </div>
 
       <div className="flex gap-1 bg-neutral-100 p-1 rounded-xl w-fit overflow-x-auto">
-        {tabs.map((t) => {
+        {(isCentral ? tabs : tabs.slice(0, 2)).map((t) => {
           const Icon = t.icon;
           return (
             <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${tab === t.id ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-500'}`}>
@@ -111,7 +112,6 @@ export function SettingsPage() {
             <div className="flex items-center gap-2 mb-4"><User size={20} className="text-primary-600" /><h3 className="font-bold text-neutral-800">معلومات الحساب</h3></div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-neutral-400">الاسم</span><span className="font-medium text-neutral-700">{profile?.full_name || '—'}</span></div>
-              <div className="flex justify-between"><span className="text-neutral-400">البريد</span><span className="font-medium text-neutral-700" dir="ltr" style={{ textAlign: 'right' }}>{profile?.email || '—'}</span></div>
               <div className="flex justify-between items-center"><span className="text-neutral-400">الدور</span><span className="px-2 py-0.5 rounded-md bg-primary-50 text-primary-700 text-xs font-medium">{profile ? roleLabels[profile.role as UserRole] : '—'}</span></div>
               {profile?.phone && <div className="flex justify-between"><span className="text-neutral-400">الهاتف</span><span className="font-medium text-neutral-700" dir="ltr" style={{ textAlign: 'right' }}>{profile.phone}</span></div>}
             </div>
@@ -185,6 +185,10 @@ export function SettingsPage() {
         </div>
       )}
 
+      {tab === 'security' && <AccountMfa key={user?.id}/> }
+
+      {activityError && (tab === 'audit' || tab === 'ai_logs' || tab === 'notifications') &&
+        <p role="alert">تعذر تحميل السجل الإداري.</p>}
       {tab === 'audit' && (
         <div className="card overflow-x-auto">
           {auditLogs.length === 0 ? (
@@ -195,18 +199,14 @@ export function SettingsPage() {
                 <tr className="text-right text-xs text-neutral-400 border-b border-neutral-200 bg-neutral-50">
                   <th className="px-4 py-3 font-medium">العملية</th>
                   <th className="px-4 py-3 font-medium">الجدول</th>
-                  <th className="px-4 py-3 font-medium">المستخدم</th>
-                  <th className="px-4 py-3 font-medium">السبب</th>
                   <th className="px-4 py-3 font-medium">الوقت</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
                 {auditLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-neutral-50 transition-smooth">
-                    <td className="px-4 py-3"><span className={`badge ${log.action === 'insert' ? 'bg-success-100 text-success-700' : log.action === 'update' ? 'bg-warning-100 text-warning-700' : 'bg-error-100 text-error-700'}`}>{log.action === 'insert' ? 'إضافة' : log.action === 'update' ? 'تعديل' : 'حذف'}</span></td>
+                    <td className="px-4 py-3"><span className={`badge ${log.action === 'insert' ? 'bg-success-100 text-success-700' : log.action === 'update' ? 'bg-warning-100 text-warning-700' : 'bg-error-100 text-error-700'}`}>{log.action === 'insert' ? 'إضافة' : log.action === 'update' ? 'تعديل' : log.action === 'delete' ? 'حذف' : log.action}</span></td>
                     <td className="px-4 py-3 font-medium text-neutral-700">{log.table_name}</td>
-                    <td className="px-4 py-3 text-neutral-600">{log.user_name || '—'}</td>
-                    <td className="px-4 py-3 text-neutral-500 text-xs">{log.reason || '—'}</td>
                     <td className="px-4 py-3 text-xs text-neutral-400">{formatRelativeTime(log.created_at)}</td>
                   </tr>
                 ))}
@@ -255,7 +255,7 @@ export function SettingsPage() {
             <div className="card"><p className="text-center text-sm text-neutral-400 py-12">لا توجد إشعارات</p></div>
           ) : (
             notifications.map((n) => (
-              <div key={n.id} className={`card-hover p-4 ${!n.is_read ? 'border-r-4 border-r-primary-500' : ''}`}>
+              <div key={n.id} className="card p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 flex-1">
                     <div className={`p-2 rounded-lg shrink-0 ${n.severity === 'high' ? 'bg-error-50 text-error-600' : n.severity === 'warning' ? 'bg-warning-50 text-warning-600' : 'bg-primary-50 text-primary-600'}`}>
@@ -267,7 +267,6 @@ export function SettingsPage() {
                       <p className="text-xs text-neutral-400 mt-1">{formatRelativeTime(n.created_at)}</p>
                     </div>
                   </div>
-                  {!n.is_read && <button onClick={() => markNotificationRead(n.id)} className="text-primary-600 text-xs font-medium shrink-0">تعليم كمقروء</button>}
                 </div>
               </div>
             ))

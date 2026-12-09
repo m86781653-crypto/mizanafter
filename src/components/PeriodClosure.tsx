@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { formatCurrency, formatNumber } from '@/lib/utils';
+import { formatDateTime, formatCurrency, formatNumber } from '@/lib/utils';
 
 type CarryForward = {
   work_orders: { source_work_order_id: string }[];
@@ -65,6 +65,7 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
         const messages: Record<string, string> = {
           PERIOD_NOT_ENDED: 'لا يمكن إقفال الفترة قبل نهايتها بتوقيت عدن.',
           PERIOD_OVERLAP: 'تتداخل الفترة مع فترة مقفلة.',
+          PERIOD_PENDING_RECEIPTS: 'اعتمد إيصالات التحصيل المعلقة في الفترة أو أرجعها قبل الإقفال.',
           PERIOD_GAP: 'يجب أن تبدأ الفترة عند نهاية آخر فترة مقفلة.',
         };
         setError(messages[closeError.message] ?? 'تعذر إقفال الفترة.');
@@ -86,7 +87,7 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
       <h2 id="period-closure-heading" className="text-lg font-bold">إقفال الفترة</h2>
       {error && <p role="alert" className="text-error-700">{error}</p>}
       {state && <p role="status">{closure
-        ? `مقفلة بتاريخ ${new Date(closure.closed_at).toLocaleString('ar-YE', { timeZone: 'Asia/Aden' })}`
+        ? `مقفلة بتاريخ ${formatDateTime(closure.closed_at)}`
         : 'مفتوحة'}</p>}
       {state && !closure && canClose && !confirming &&
         <button className="btn-secondary" onClick={() => setConfirming(true)}>إقفال الفترة وتثبيت النتيجة</button>}

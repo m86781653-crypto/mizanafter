@@ -23,13 +23,15 @@ export default {
     if (profileError) return json({ error: 'تعذر التحقق من صلاحيات المستخدم' }, 502);
     if (!profile) return json({ error: 'ملف المستخدم غير موجود' }, 403);
 
+    if (profile.role !== 'central_governance' && profile.role !== 'project_manager') {
+      return json({ error: 'غير مصرح باستخدام مساعد ميزان' }, 403);
+    }
+
     const { data: project, error: projectError } = await ctx.supabase.from('projects').select('id,name_ar,tenant_id,status,beneficiary_count,operational_capacity').eq('id', project_id).maybeSingle();
     if (projectError) return json({ error: 'تعذر تحميل المشروع' }, 502);
     if (!project) return json({ error: 'المشروع غير موجود' }, 404);
 
-    if (profile.role === 'platform_admin') {
-      // The explicit platform-admin governance path is retained for controlled administration.
-    } else {
+    {
       if (!isCopilotProjectActive(project.status)) return json({ error: 'المشروع غير نشط' }, 403);
 
       const { data: projectTenant, error: projectTenantError } = await ctx.supabase
@@ -45,7 +47,7 @@ export default {
         !projectTenant.parent_tenant_id
       ) return json({ error: 'جهة المشروع غير نشطة أو غير مرتبطة بجهة مركزية صالحة' }, 403);
 
-      const localRole = ['project_manager', 'meter_reader', 'collection_officer', 'operations_maintenance'].includes(profile.role);
+      const localRole = profile.role === 'project_manager';
       const local = localRole && profile.tenant_id === project.tenant_id && profile.project_id === project_id;
       if (local) {
         // RLS permits local operators to read their own child tenant, not the parent row.
@@ -95,6 +97,7 @@ export default {
     // Match the reporting RPC's Asia/Aden business-day boundaries for timestamptz filters.
     const periodStartAt = new Date(`${periodStart}T00:00:00+03:00`).toISOString();
     const periodEndAt = new Date(`${periodEndExclusive}T00:00:00+03:00`).toISOString();
+    const central = profile.role === 'central_governance';
     const [customers, meters, faults, interruptions, ocrReadings, anomalies, lowConfidence, wells, operational] = await Promise.all([
       ctx.supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', project_id).eq('status', 'active'),
       ctx.supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', project_id).eq('status', 'active'),
@@ -104,7 +107,10 @@ export default {
       ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStartAt).lt('reading_date', periodEndAt).eq('anomaly_flag', true),
       ctx.supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', project_id).gte('reading_date', periodStartAt).lt('reading_date', periodEndAt).not('ai_extracted_value', 'is', null).or('ai_confidence.is.null,ai_confidence.lt.80'),
       ctx.supabase.from('wells').select('code,name_ar,status').eq('project_id', project_id),
-      ctx.supabase.rpc('mizan_operational_report', { p_project_id: project_id, p_period_start: periodStart, p_period_end: periodEndExclusive }),
+      central
+        ? ctx.supabase.rpc('mizan_central_supervisory_report', { p_project_id:project_id,p_period_start:periodStart,p_period_end:periodEndExclusive })
+          .then(({data,error})=>({data:data?.[0]?.operation ?? null,error}))
+        : ctx.supabase.rpc('mizan_operational_report', { p_project_id: project_id, p_period_start: periodStart, p_period_end: periodEndExclusive }),
     ]);
 
     const dataFailure = getCopilotDataFailure(
@@ -123,8 +129,8 @@ export default {
     }
 
     const wd = wells.data || [], report = operational.data as Record<string, unknown>;
-    const production = readOfficialNumber(report.production_m3);
-    const consumption = readOfficialNumber(report.recorded_consumption_m3);
+    const production = report.water_balance_has_production === true ? readOfficialNumber(report.production_m3) : null;
+    const consumption = report.water_balance_has_consumption === true ? readOfficialNumber(report.recorded_consumption_m3) : null;
     const totalBilled = readOfficialNumber(report.invoiced_amount);
     const outstanding = readOfficialNumber(report.current_outstanding_amount);
     const approvedCollected = readOfficialNumber(report.approved_collected_amount);
@@ -133,11 +139,11 @@ export default {
       period: { start: periodStart, end: today },
       project: { name: project.name_ar, status: project.status, beneficiaries: project.beneficiary_count, operational_capacity: project.operational_capacity },
       kpis: {
-        customers: customers.count ?? null,
-        meters: meters.count ?? null,
-        ocr_readings: ocrReadings.count ?? null,
-        anomalies: anomalies.count ?? null,
-        low_confidence: lowConfidence.count ?? null,
+        customers: central ? null : customers.count ?? null,
+        meters: central ? null : meters.count ?? null,
+        ocr_readings: central ? null : ocrReadings.count ?? null,
+        anomalies: central ? null : anomalies.count ?? null,
+        low_confidence: central ? null : lowConfidence.count ?? null,
         production_m3_period: production,
         consumption_m3: consumption,
         water_balance_gap_m3: waterBalanceContext.water_balance_gap_m3,
@@ -148,8 +154,8 @@ export default {
         period_new_invoiced_amount: readOfficialNumber(report.period_new_invoiced_amount),
         approved_collected: approvedCollected,
         outstanding,
-        open_faults: faults.count ?? null,
-        open_interruptions: interruptions.count ?? null,
+        open_faults: central ? readOfficialNumber(report.open_fault_count) : faults.count ?? null,
+        open_interruptions: central ? readOfficialNumber(report.open_service_interruption_count) : interruptions.count ?? null,
       },
       data_quality: waterBalanceContext.data_quality,
       faults: faults.data || [], interruptions: interruptions.data || [], wells: wd,

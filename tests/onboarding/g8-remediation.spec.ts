@@ -21,7 +21,7 @@ const workOrder = {
   closed_at: '2026-12-05T20:59:59.000Z', created_at: '2026-11-30T18:00:00.000Z',
 };
 
-async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'project_manager' | 'platform_admin' = 'project_manager') {
+async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'project_manager' | 'platform_admin' | 'operations_maintenance' | 'central_governance' = 'project_manager') {
   await page.route('https://test.supabase.co/**', async route => {
     const url = new URL(route.request().url());
     const resource = url.pathname.split('/').pop();
@@ -34,12 +34,25 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
         must_change_password: false,
       } });
     }
-    if (resource === 'tenants') return route.fulfill({ json: { id: project.tenant_id, tenant_type: 'sub_tenant' } });
+    if (resource === 'tenants') return route.fulfill({json: role === 'central_governance'
+      ? (url.searchParams.has('parent_tenant_id') ? [{id:project.tenant_id}] : {id:project.tenant_id,tenant_type:'main_tenant'})
+      : {id:project.tenant_id,tenant_type:'sub_tenant'} });
+    if (resource === 'mizan_central_supervisory_report') return route.fulfill({json:[{
+      project_id:project.id, project_name:project.name_ar, design_capacity_m3_day:30, days:1,
+      district:'المسراخ', billed_consumption_m3:10, mttr_hours:null, period_closed:false,
+      operation:{production_m3:25,tank_storage_delta_m3:5,tank_storage_adjusted:true,water_balance_has_production:true,
+        recorded_consumption_m3:10,data_quality:{water_balance_is_comparable:true}},
+      assets:[{active:0,down:0,total:0},{active:0,down:0,total:0},{active:0,down:0,total:0}],
+    }]});
     if (resource === 'projects') return route.fulfill({ json: [project] });
     if (resource === 'tanks') return route.fulfill({ json: [{
       id: 'tank-pr-b', project_id: project.id, code: 'T-01', name_ar: 'الخزان الأول',
       capacity_m3: 100, current_level_m3: 40, full_water_height_m: 5, status: 'operational',
     }] });
+    if (resource === 'mizan_operations_dashboard') return route.fulfill({ json: {
+      water_balance_has_production:true, production_m3:45, tank_storage_delta_m3:5,
+      open_fault_count:1,open_service_interruption_count:1,open_maintenance_count:0,
+    } });
     if (resource === 'mizan_list_tank_level_readings') return route.fulfill({ json: [
       { id: 'reading-pr-b', observed_at: '2026-12-04T16:00:00Z', volume_m3: 40 },
     ] });
@@ -71,11 +84,11 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
   });
 }
 
-async function openFieldHome(page: Page) {
+async function openFieldHome(page: Page, role: Parameters<typeof routeFieldApi>[2] = 'project_manager') {
   await page.addInitScript(value => {
     localStorage.setItem('sb-test-auth-token', JSON.stringify(value));
   }, session);
-  await routeFieldApi(page);
+  await routeFieldApi(page,undefined,role);
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'لوحة القيادة', exact: true })).toBeVisible();
 }
@@ -120,7 +133,7 @@ test('G8 Realtime waits for authenticated bootstrap and unsubscribes on sign out
 
 test('G8 loss analysis uses measurement flags even when both numbers are zero', async ({ page }) => {
   await openFieldHome(page);
-  await page.getByRole('button', { name: 'تحليل الفاقد', exact: true }).click();
+  await page.getByRole('button', { name: 'تحليل الفاقد وميزان المياه', exact: true }).click();
   await expect(page.getByText('بيانات قياس ناقصة', { exact: true })).toBeVisible();
   await expect(page.getByText('متطابقة', { exact: true })).toHaveCount(0);
 });
@@ -128,6 +141,7 @@ test('G8 loss analysis uses measurement flags even when both numbers are zero', 
 test('G8 report details include the last second of the selected Aden business day', async ({ page }) => {
   await openFieldHome(page);
   await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
+  await expect(page.getByLabel('بداية الفترة')).toHaveAttribute('dir', 'ltr');
   await page.getByLabel('بداية الفترة').fill('2026-12-01');
   const details = page.waitForRequest(request => {
     const url = new URL(request.url());
@@ -159,8 +173,9 @@ test('G8 maintenance cards and printed memos display Arabic enum labels', async 
   });
   await page.getByRole('button', { name: 'مذكرة صيانة' }).click();
   const popup = await popupPromise;
-  await expect(popup.locator('body')).toContainText('النوع: تصحيحي');
-  await expect(popup.locator('body')).toContainText('الأولوية: متوسطة');
+  await expect(popup.getByRole('row', { name: /النوع.*تصحيحي/ })).toBeVisible();
+  await expect(popup.getByRole('row', { name: /الأولوية.*متوسطة/ })).toBeVisible();
+  await expect(popup.getByText('مشرف التشغيل والصيانة', { exact: true })).toBeVisible();
   await expect(popup.locator('body')).not.toContainText(/corrective|medium/);
 });
 
@@ -181,7 +196,7 @@ test('G8 platform administrator can inspect projects without entering operationa
 test('G8 dashboard uses the operational report balance instead of the invoice sample', async ({ page }) => {
   await openFieldHome(page);
   const balance = page.getByText('الرصيد المستحق الحالي', { exact: true }).locator('..');
-  await expect(balance).toContainText(new Intl.NumberFormat('ar-EG', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(1284.5));
+  await expect(balance).toContainText(new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(1284.5));
   await expect(page.getByText('INV-001')).toBeVisible();
 });
 
@@ -199,9 +214,12 @@ test('G8 dashboard and reports suppress unsynchronized gaps and separate gross a
   await openFieldHome(page);
   for (const destination of ['لوحة القيادة', 'التقارير والتحليلات']) {
     await page.getByRole('button', { name: destination, exact: true }).click();
+    const activeRoute = page.locator('nav button[aria-current="page"]');
+    await expect(activeRoute).toHaveCount(1);
+    await expect(activeRoute).toHaveText(destination);
     await expect(page.getByText(/تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك/)).toBeVisible();
-    await expect(page.getByText('إجمالي الفواتير شاملاً المتأخرات', { exact: true }).locator('..')).toContainText('١٬٨٠٠');
-    await expect(page.getByText('صافي الاستحقاقات الجديدة للفترة', { exact: true }).locator('..')).toContainText('١٬٢٥٠');
+    await expect(page.getByText('إجمالي الفواتير شاملاً المتأخرات', { exact: true }).locator('..')).toContainText('1,800');
+    await expect(page.getByText('صافي الاستحقاقات الجديدة للفترة', { exact: true }).locator('..')).toContainText('1,250');
   }
 });
 
@@ -211,7 +229,7 @@ test('G8 records a calibrated tank height and displays the governed history', as
   await page.getByRole('button', { name: 'البنية التحتية', exact: true }).click();
   await page.getByRole('button', { name: /الخزانات/ }).click();
   await page.getByRole('button', { name: 'سجل قياسات الخزان' }).click();
-  await expect(page.getByText(/٤٠ م³ ·/)).toBeVisible();
+  await expect(page.getByText(/40 م³ ·/)).toBeVisible();
   await page.getByLabel('طريقة القياس').selectOption('height');
   await page.getByLabel('قيمة القياس').fill('2');
   await page.getByLabel('وقت القياس المحلي').fill('2026-12-04T19:00');
@@ -259,4 +277,83 @@ test('G8 invoice print uses issuance identity and not the current customer proje
   await expect(printed.getByText('اسم المشترك الحالي')).toHaveCount(0);
   await expect(printed.getByText('SERIAL-HIST')).toBeVisible();
   await expect(printed.getByText('القيمة قبل التقريب (ر.ي)')).toBeVisible();
+});
+
+
+test('Wave 2 unifies the five infrastructure tabs and removes standalone production', async ({ page }) => {
+  await openFieldHome(page);
+  const navigation = page.getByRole('navigation');
+  await expect(navigation.getByRole('button', { name: 'إنتاج المياه', exact: true })).toHaveCount(0);
+  await navigation.getByRole('button', { name: 'البنية التحتية', exact: true }).click();
+  for (const label of ['الآبار', 'المضخات', 'الخزانات', 'عدادات الإنتاج والضخ', 'الأصول المساندة']) {
+    await expect(page.getByRole('button', { name: new RegExp(label) })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'عدادات الإنتاج والضخ', exact: true }).click();
+  await page.getByRole('button', { name: 'تسجيل عداد إنتاج', exact: true }).click();
+  await expect(page.getByLabel('رقم عداد الإنتاج', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(page.getByLabel('تاريخ التركيب *', { exact: true })).toHaveAttribute('dir', 'ltr');
+});
+
+test('Wave 3 tariff tiers show contiguous ranges and Western digits', async ({ page }) => {
+  await openFieldHome(page);
+  await page.route('https://test.supabase.co/rest/v1/tariffs?*', route => route.fulfill({ json: [{
+    id: 'wave3-tariff', name_ar: 'تعرفة الاختبار', customer_type: 'residential', is_active: true,
+  }] }));
+  await page.route('https://test.supabase.co/rest/v1/tariff_tiers?*', route => route.fulfill({ json: [{
+    id: 'wave3-open-tier', tariff_id: 'wave3-tariff', from_m3: 0, to_m3: null, price_per_m3: 80,
+  }] }));
+  await page.getByRole('button', { name: 'الفوترة والتحصيل', exact: true }).click();
+  await page.getByRole('button', { name: 'التعريفات' }).click();
+  await expect(page.getByText('أكثر من 0 م³')).toBeVisible();
+  await page.getByRole('button', { name: 'تعرفة جديدة' }).click();
+  for (const heading of ['من (م³)', 'إلى (م³)', 'السعر (ر.ي/م³)']) {
+    await expect(page.getByText(heading, { exact: true })).toBeVisible();
+  }
+  const add = page.getByRole('button', { name: 'شريحة', exact: true });
+  const end = page.getByLabel('إلى (م³) - الشريحة 1', { exact: true });
+  await expect(add).toBeDisabled();
+  await end.fill('12.5');
+  await add.click();
+  const start = page.getByLabel('من (م³) - الشريحة 2', { exact: true });
+  await expect(start).toHaveValue('12.5');
+  await end.fill('15');
+  await expect(start).toHaveValue('15');
+  await expect(add).toBeDisabled();
+});
+
+
+test('Wave 4 operations receives exactly three sidebar destinations and no financial dashboard data', async ({ page }) => {
+  const requests: string[] = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await openFieldHome(page,'operations_maintenance');
+  const nav = page.getByRole('navigation');
+  await expect(nav.getByRole('button')).toHaveText(['لوحة القيادة','البنية التحتية','التشغيل والصيانة']);
+  await nav.getByRole('button',{ name:'لوحة القيادة' }).click();
+  await expect(page.getByText('الإنتاج المقاس (P)')).toBeVisible();
+  await expect(page.getByText('حالة الخزانات')).toBeVisible();
+  await expect(page.getByText('أحدث الفواتير')).toHaveCount(0);
+  expect(requests).not.toContain('/rest/v1/invoices');
+  expect(requests).not.toContain('/rest/v1/payments');
+  await nav.getByRole('button',{ name:'البنية التحتية' }).click();
+  await page.getByRole('button',{name:/الأصول المساندة/}).click();
+  await expect(page.getByRole('button',{name:/إضافة أصل/})).toHaveCount(0);
+  await page.getByRole('button',{name:'قائمة المستخدم'}).click();
+  await page.getByRole('button',{name:'الإعدادات',exact:true}).click();
+  await expect(page.getByRole('button',{name:'معلومات الحساب'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'سجل التدقيق'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'حالة النظام'})).toHaveCount(0);
+});
+
+
+test('Wave 4 central governance compares only project rows and prints the scoped water balance', async ({page}) => {
+  await openFieldHome(page,'central_governance');
+  await expect(page.getByRole('heading',{name:'إدارة المشاريع'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'فتح مشروع تجريبي'})).toBeVisible();
+  await page.getByRole('button',{name:'التقارير والتحليلات',exact:true}).click();
+  await expect(page.getByText('استغلال الطاقة %')).toBeVisible();
+  await page.getByRole('button',{name:'ميزان المياه (IWA)',exact:true}).click();
+  const row = page.getByRole('row',{name:/مشروع تجريبي المسراخ/});
+  await expect(row).toContainText('متطابقة');
+  await expect(row.getByRole('cell',{name:'20',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'طباعة / PDF'})).toBeEnabled();
 });
