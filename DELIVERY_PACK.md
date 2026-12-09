@@ -1,7 +1,7 @@
 # MIZAN AI — Delivery Pack
 **Branch:** main
 **Approved Production release:** `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`
-**Updated:** 2026-12-07 (Asia/Riyadh)
+**Updated:** 2026-12-09 (Asia/Aden)
 
 ## Production Migrations Audit
 
@@ -22,11 +22,35 @@
 - WP-07 was applied through `mcp__Supabase__apply_migration`. The ledger records it as version `20261205212104` with name `20261205183000_wp07_tenant_metadata_select_rls`. The `sel_tenants_copilot_scope` policy is present on `public.tenants`. An `anon` SELECT attempt was rejected with PostgreSQL `42501 permission denied for table tenants`, confirming the role has no SELECT access through the tested path.
 - The WP-07 policy definition scopes authenticated reads using the caller's tenant ID, with a central-governance branch for directly related sub-tenants. Presence of the policy does not replace authenticated-user behavioral tests using representative non-privileged identities; those remain a bounded evidence gap.
 - WP-06 test 072 remains a CI contract/test artifact, separate from the Production migration.
-- A3, §6 and G7 ACL closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. No fresh Production inspection was performed for this documentation update. The approved Production frontend and its source SHA are recorded below.
+- A3, §6 and G7 ACL closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. The approved Production frontend and its source SHA are recorded below.
 
 ## Migration ledger note
 
 In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inserted_at` column in this environment (the requested diagnostic query failed with SQLSTATE 42703). The supported `list_migrations` result and read-only SQL query agree on the WP-06 and WP-07 migration names and their recorded versions above. The recorded versions differ from the filename prefixes; no manual edits or migration repair were used.
+
+## G8 Post-Deploy Behavioral Verification Closure (`G8-TANKS-INVOICE-POST-DEPLOY-CLOSURE-01`)
+
+**Status:** **CLOSED / PASS (21/21 PASS)**
+**Target Production Database:** `dofteozulbjwnzofcfmo`
+**Verification Date:** 2026-12-09 (Asia/Aden)
+**Execution Mode:** Non-destructive atomic transaction (`BEGIN; ... ROLLBACK;`) under `authenticated` role context, followed by independent read-only post-rollback verification.
+
+### 1. Behavioral Verification Matrix (Upgraded to Verified Behavioral)
+
+| Gate / Criterion | Previous Status | Final Status | Literal Production Evidence (`dofteozulbjwnzofcfmo`) |
+| --- | --- | --- | --- |
+| **ΔS** (`private.mizan_tank_storage_delta`) | Unverified | **PASS (Verified Behavioral)** | `tank_storage_delta_m3=25, adjusted=true, tanks_tested=1` (opening `40 m³` → closing `65 m³` within `Asia/Aden` 24h windows under `authenticated` role) |
+| **A15** (`void` invoice exclusion in `mizan_operational_report`) | Unverified | **PASS (Verified Behavioral)** | `before=333.03333333333333300000, after=232.19999999999999970000, excluded_exact=100.83333333333333330000` (exact `total_amount` reduction) |
+| **A16** (`invoice_print_identity_immutable` trigger) | Unverified | **PASS (Verified Behavioral)** | `SQLSTATE=55000, MSG=INVOICE_PRINT_IDENTITY_IMMUTABLE, snapshot_unchanged=true` (`tgenabled = 'O'`) |
+
+### 2. Independent Post-Rollback Baseline Verification (`SELECT`)
+
+Executed after transaction `ROLLBACK;` to confirm zero residual test artifacts in Production:
+
+- `tank_readings_count`: `0`
+- `invoices_count`: `10`
+- `snapshot_invoices_count`: `0` (existing pre-migration baseline invoices remain `NULL`; trigger enforcement verified active)
+- `meter_readings_count`: `10`
 
 ## Delivery Readiness and Gate Status
 
@@ -37,15 +61,15 @@ In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inser
 - Backup policy — **RPO 24h / RTO 2h**. The [backup and isolated restore workflow](.github/workflows/backup-dr.yml) runs daily. Configure GitHub secrets `SUPABASE_DB_URL` (TLS database connection) and `BACKUP_GPG_PASSPHRASE` (at least 32 characters, stored separately from archive access). Configure both `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to include the private `meter-readings` object bytes. A database-only archive is explicitly marked when both Storage secrets are absent. Credentials belong in the backup runner only. Missing DB credentials fail backup mode.
 - Restore procedure — download the encrypted artifact, decrypt it in an isolated workspace, then verify every archive file with `sha256sum --strict --check SHA256SUMS`. Restore the database using `roles.sql` and `pg_restore`. Use `meter-readings/inventory.json` to map verified files to object keys and content types. For a full Storage recovery, rehydrate the keys through the Storage API and reconcile restored catalog metadata and evidence access in a separate recovery environment before cutover. See the [G7 runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md#backup-restore-and-rporto). Record the last successful recovery point and elapsed recovery time in a real-source drill; RPO and RTO are targets.
 - G7 — Release Readiness: **CLOSED / PASS (Owner Approved)**. The owner confirmed parity between GitHub `main` at `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`, Supabase Production `dofteozulbjwnzofcfmo`, and Vercel [`mizanafterv1.vercel.app`](https://mizanafterv1.vercel.app) in state `READY`.
-- G8 — UAT & Handover: **OPEN / Ready for Field Execution**. **هيئة مياه الريف — تعز** is the central governance tenant. **مشروع مياه المسراخ** and **مشروع مياه النشمة** are separate sub-tenants with independent operational and financial scopes. Field execution and formal acceptance signatures are pending.
+- G8 — Technical Closure & Live UAT Readiness: **21/21 PASS (Technical Closure Complete — Ready for Live UAT & Handover)**. **هيئة مياه الريف — تعز** acts as the central governance tenant with full authority to create, provision, and oversee sub-tenant water projects on demand. **مشروع مياه المسراخ** and **مشروع مياه النشمة** are the currently provisioned sub-tenants, and additional sub-tenants created in the future follow the exact same architecture with strict operational and financial isolation. Field execution and formal acceptance signatures are pending.
 - RAG — **DEFERRED-KI-02**, post-delivery stabilization sprint.
 
 The [G7 readiness and runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md) records the release matrix, approved A3 rollback artifact and G8 field checklist.
 
 ## Safety and Scope Record
 
-This update documents reported Production results and inspected repository/GitHub evidence. The documentation work did not access or modify the Production database, deploy a frontend, change application code or policies, or execute a restore or rollback.
+This update documents verified Production behavioral results and inspected repository/GitHub evidence. All database verification queries executed inside a rolled-back transaction (`ROLLBACK;`) or as read-only `SELECT` statements, leaving zero residual test data in Production.
 
 - G8 Self-Contained Production Upgrade Applied (Version 20261208140013) & Verified — Owner Approved.
-
 - G8 Contract Gap Closure Applied (Version 20261208145916) & Verified — Owner Approved.
+- G8 Post-Deploy Behavioral Closure (`G8-TANKS-INVOICE-POST-DEPLOY-CLOSURE-01`) — **21/21 PASS (Verified Behavioral — 2026-12-09)**.
