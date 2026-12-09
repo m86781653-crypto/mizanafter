@@ -40,6 +40,8 @@ candidates as (
   union all select 'meter_readings',id,project_id,null,to_jsonb(r) from readings r
   union all select 'meters',id,project_id,meter_number,to_jsonb(m) from meters m
   union all select 'customers',id,project_id,customer_number,to_jsonb(c) from customers c
+  union all select 'private.customer_household_history',h.id,h.project_id,c.customer_number,to_jsonb(h)
+    from private.customer_household_history h join customers c on c.id=h.customer_id and c.project_id=h.project_id
   union all select 'tariffs',id,project_id,name_ar,to_jsonb(t) from tariffs t
   union all select 'tariff_tiers',t.id,a.project_id,null,to_jsonb(t) from tiers t join tariffs a on a.id=t.tariff_id
   union all select 'maintenance_work_orders',id,project_id,work_order_number,to_jsonb(w) from orders w
@@ -55,7 +57,7 @@ from candidates order by project_id,table_name,identifier,id;
 begin;
 set local lock_timeout='5s';
 set local statement_timeout='2min';
-lock table public.customers,public.meters,public.meter_readings,public.invoices,
+lock table public.customers,private.customer_household_history,public.meters,public.meter_readings,public.invoices,
   public.payments,public.tariffs,public.tariff_tiers,public.faults,public.maintenance_work_orders,
   public.service_interruptions,public.audit_logs,public.project_seq_counters in share row exclusive mode;
 
@@ -91,6 +93,8 @@ candidates as (
   union all select 'meter_readings',id,project_id,null,to_jsonb(r) from readings r
   union all select 'meters',id,project_id,meter_number,to_jsonb(m) from meters m
   union all select 'customers',id,project_id,customer_number,to_jsonb(c) from customers c
+  union all select 'private.customer_household_history',h.id,h.project_id,c.customer_number,to_jsonb(h)
+    from private.customer_household_history h join customers c on c.id=h.customer_id and c.project_id=h.project_id
   union all select 'tariffs',id,project_id,name_ar,to_jsonb(t) from tariffs t
   union all select 'tariff_tiers',t.id,a.project_id,null,to_jsonb(t) from tiers t join tariffs a on a.id=t.tariff_id
   union all select 'maintenance_work_orders',id,project_id,work_order_number,to_jsonb(w) from orders w
@@ -105,9 +109,12 @@ do $purge$
 declare
   approved_fingerprint constant text := ''; -- Paste the reviewed fingerprint here.
   actual_fingerprint text;
-  targets text[] := array['audit_logs','payments','invoices','meter_readings','meters','customers',
+  -- Public candidate labels stay unqualified. Private targets must be explicitly named.
+  targets constant text[] := array['audit_logs','payments','invoices','meter_readings','meters',
+    'private.customer_household_history','customers',
     'tariff_tiers','tariffs','maintenance_work_orders','service_interruptions','faults'];
   target text;
+  target_relation regclass;
   fk record;
   affected bigint;
   expected bigint;
@@ -145,7 +152,10 @@ begin
   -- installed dependencies. Refuse any unapproved child even for CASCADE/SET NULL.
   for fk in
     select f.conrelid::regclass child, f.confrelid::regclass parent,
-           n.nspname child_schema, child.relname child_table, parent.relname parent_table,
+           case when n.nspname='public' then child.relname::text
+                else format('%I.%I',n.nspname,child.relname) end child_target,
+           case when pn.nspname='public' then parent.relname::text
+                else format('%I.%I',pn.nspname,parent.relname) end parent_target,
            string_agg(format('c.%I=p.%I',ca.attname,pa.attname),' and ' order by k.ord) matching
     from pg_constraint f
       join pg_class child on child.oid=f.conrelid
@@ -155,8 +165,10 @@ begin
       cross join lateral unnest(f.conkey,f.confkey) with ordinality k(child_att,parent_att,ord)
       join pg_attribute ca on ca.attrelid=f.conrelid and ca.attnum=k.child_att
       join pg_attribute pa on pa.attrelid=f.confrelid and pa.attnum=k.parent_att
-    where f.contype='f' and pn.nspname='public' and parent.relname=any(targets)
-    group by f.oid,f.conrelid,f.confrelid,n.nspname,child.relname,parent.relname
+    where f.contype='f'
+      and (case when pn.nspname='public' then parent.relname::text
+                else format('%I.%I',pn.nspname,parent.relname) end)=any(targets)
+    group by f.oid,f.conrelid,f.confrelid,n.nspname,child.relname,pn.nspname,parent.relname
     order by f.conrelid,f.oid
   loop
     execute format('lock table %s in share row exclusive mode',fk.child);
@@ -167,7 +179,7 @@ begin
         select 1 from pg_temp.wave2_purge_candidates k
         where k.table_name=$3 and k.id::text=to_jsonb(c)->>''id''
       )))',fk.parent,fk.child,fk.matching)
-      into blocked using fk.parent_table,fk.child_schema='public',fk.child_table;
+      into blocked using fk.parent_target,fk.child_target=any(targets),fk.child_target;
     if blocked then raise exception 'PURGE_BLOCKED: unapproved % row references %',fk.child,fk.parent; end if;
   end loop;
 
@@ -178,7 +190,8 @@ begin
 
   foreach target in array targets loop
     select count(*) into expected from pg_temp.wave2_purge_candidates where table_name=target;
-    execute format('delete from public.%I x using pg_temp.wave2_purge_candidates d where d.table_name=$1 and d.id=x.id',target) using target;
+    target_relation := (case when strpos(target,'.')=0 then 'public.'||target else target end)::regclass;
+    execute format('delete from %s x using pg_temp.wave2_purge_candidates d where d.table_name=$1 and d.id=x.id',target_relation) using target;
     get diagnostics affected=row_count;
     if affected<>expected then
       raise exception 'PURGE_BLOCKED: % expected % direct deletions, got %',target,expected,affected;
