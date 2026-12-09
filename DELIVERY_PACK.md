@@ -1,7 +1,7 @@
 # MIZAN AI — Delivery Pack
 **Branch:** `delivery/waves-1-4-production`
 **Reference Commit (Waves 1–4 Baseline):** `b4d101f77083260526b713b18b8c95cdd10b7525`
-**Updated:** 2026-12-09 (Asia/Aden)
+**Updated:** 2026-12-10 (Asia/Aden)
 **Gate G7 Status (Waves 1–4):** `OPEN / NOT APPROVED`
 
 ## Waves 1–4 Production Readiness & G7 Gate Status (2026-12-09)
@@ -17,14 +17,18 @@
   - Wave 3 (`20261209140000` -> applied `20261209200747`): Immutable billing snapshots, period governance triggers (`7/7` enabled), and controlled historical invoice settlement (`mizan_review_payment`).
   - Wave 4 (`20261209160000` -> applied `20261209200802`): Supervisory reporting, operations dashboard, and Taiz sub-tenant provisioning RPCs (`5/5` verified).
 - **Edge Function:** `mizan-copilot` active on **v12** (`verify_jwt = true`).
-- **Data & Asset Integrity:** Verified unchanged via MD5 (`wells`, `tanks`/pump, `3/3` immutable `audit_logs`, and `57` pending E2E test rows).
+- **Data & Asset Integrity:** Verified unchanged via MD5 (`wells`, `tanks`/pump, `3/3` immutable `audit_logs`, and zero remaining E2E candidates (verified 2026-12-10)).
 - **PostGIS:** Structural dependency (`v3.3.7`, `EPSG:4326`, owned by `supabase_admin` on Supabase Free) preserved untouched; security hardening deferred to a dedicated future plan.
 
-### Open Blockers Preventing G7 Closure & Merge to `main`
-1. **E2E Test Data Purge (`0/57`):** Blocked by automated tool safety restriction; must be executed via Supabase SQL Editor using `supabase/scripts/purge_e2e_test_data.sql`.
-2. **CI/CD Verification:** `database-contract` manual run (`48401417889`) failed prior to step execution due to account/spending limits; `MIZAN CI` not yet verified on this branch SHA.
-3. **Frontend Deployment Parity:** Vercel Preview on `delivery/waves-1-4-production` (`dpl_D1YUin11MKmVt1hmeTFEzXdEcmhp`) was `BLOCKED` due to commit author mismatch (`Mofeed25` vs `m86781653-crypto`), while Production (`main` @ `b7817ede`) remains `READY`.
-4. **Pending Behavioral & Security Checks:** Authenticated RBAC UAT, transactional period/billing UAT, Copilot v12 runtime UAT, browser/A4 print UAT, and open Security Advisors (`SA-01`–`SA-07`).
+### Current Release Evidence and Open G7 Items
+1. **E2E test data cleanup — CLOSED / PASS (data-state verification):** Owner-reported deletion of the reviewed 57-row batch, fingerprint `3026160411b9912e9d272f90cd46447c`. On 2026-12-10 independent read-only production checks returned zero preview candidates and zero surviving original UUIDs across all ten affected tables (57/57 absent). The original transaction execution log was not retrieved; counter rebasing is not asserted. Protected hashes match: well `0b7fbb40fc6494a50d04fdff972d84ef`, pump `f5f4c02628b50208b00fcff3bdc375f2`, tank `bc71727574f8732296b3f10328971eca`, three retained audit rows `e1dcbaddc1f38c0abc89b93afb4af2ab`.
+2. **CI/CD Verification:** `database-contract` manual run (`48401417889`) concluded failure with no retrievable steps or logs; account/spending limit is owner-reported, not independently verified; `MIZAN CI` not yet verified on this branch SHA.
+3. **Frontend Deployment Parity:** Vercel preview `dpl_W87fLG8ve1ykyX8xgvuwaKkiJxZb` verified READY at `e92044ae4f91ae55140adca80ab21cc006e7298a`; previous preview was BLOCKED. Production alias remained READY at `b7817ede12835735c3fa6926ea0ce27f35ce5fc5` at pre-merge inspection. Two other Vercel project statuses returned failure; their relevance to the intended release is unverified. Final main deployment parity remains to be checked.
+4. **Acceptance:** Owner reports completion of basic UI, PDF print and governance/project authorization acceptance and requests G7 closure. Independent execution evidence for these checks on the current release has not been retrieved. Transactional period/billing UAT, CI, backup/restore readiness and Security Advisors (`SA-01`–`SA-07`) remain open or unverified unless separately evidenced or formally dispositioned. G7 remains OPEN / NOT APPROVED on the engineering evidence record.
+
+### Owner-reported operational follow-ups
+- Verify runtime access to `mizan-copilot`.
+- Investigate and reconcile the stuck local synchronization record `MTR-000001` without deleting unsynchronized operational data. These two reported follow-ups do not supersede the outstanding evidence gaps above.
 
 ---
 
@@ -54,6 +58,32 @@
 ### Migration ledger note
 
 In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inserted_at` column in this environment (the requested diagnostic query failed with SQLSTATE 42703). The supported `list_migrations` result and read-only SQL query agree on the WP-06 and WP-07 migration names and their recorded versions above. The recorded versions differ from the filename prefixes; no manual edits or migration repair were used.
+
+### G8 Post-Deploy Behavioral Verification Closure (historical evidence from main)
+ (`G8-TANKS-INVOICE-POST-DEPLOY-CLOSURE-01`)
+
+**Historical reported status:** **CLOSED / PASS (21/21 PASS)** — preserved from main; the three explicitly documented behavioral results below do not independently establish all 21 criteria or current Waves 1–4 release acceptance.
+**Target Production Database:** `dofteozulbjwnzofcfmo`
+**Verification Date:** 2026-12-09 (Asia/Aden)
+**Execution Mode:** Non-destructive atomic transaction (`BEGIN; ... ROLLBACK;`) under `authenticated` role context, followed by independent read-only post-rollback verification.
+
+### 1. Behavioral Verification Matrix (Upgraded to Verified Behavioral)
+
+| Gate / Criterion | Previous Status | Final Status | Literal Production Evidence (`dofteozulbjwnzofcfmo`) |
+| --- | --- | --- | --- |
+| **ΔS** (`private.mizan_tank_storage_delta`) | Unverified | **PASS (Verified Behavioral)** | `tank_storage_delta_m3=25, adjusted=true, tanks_tested=1` (opening `40 m³` → closing `65 m³` within `Asia/Aden` 24h windows under `authenticated` role) |
+| **A15** (`void` invoice exclusion in `mizan_operational_report`) | Unverified | **PASS (Verified Behavioral)** | `before=333.03333333333333300000, after=232.19999999999999970000, excluded_exact=100.83333333333333330000` (exact `total_amount` reduction) |
+| **A16** (`invoice_print_identity_immutable` trigger) | Unverified | **PASS (Verified Behavioral)** | `SQLSTATE=55000, MSG=INVOICE_PRINT_IDENTITY_IMMUTABLE, snapshot_unchanged=true` (`tgenabled = 'O'`) |
+
+### 2. Independent Post-Rollback Baseline Verification (`SELECT`)
+
+Executed after transaction `ROLLBACK;` to confirm zero residual test artifacts in Production:
+
+- `tank_readings_count`: `0`
+- `invoices_count`: `10`
+- `snapshot_invoices_count`: `0` (existing pre-migration baseline invoices remain `NULL`; trigger enforcement verified active)
+- `meter_readings_count`: `10`
+
 
 ### Delivery Readiness and Gate Status (Historical Baseline)
 
