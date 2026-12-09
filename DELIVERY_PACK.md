@@ -1,9 +1,36 @@
 # MIZAN AI — Delivery Pack
-**Branch:** main
-**Approved Production release:** `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`
-**Updated:** 2026-12-07 (Asia/Riyadh)
+**Branch:** `delivery/waves-1-4-production`
+**Reference Commit (Waves 1–4 Baseline):** `b4d101f77083260526b713b18b8c95cdd10b7525`
+**Updated:** 2026-12-09 (Asia/Aden)
+**Gate G7 Status (Waves 1–4):** `OPEN / NOT APPROVED`
 
-## Production Migrations Audit
+## Waves 1–4 Production Readiness & G7 Gate Status (2026-12-09)
+
+- **Target Environment:** Supabase Production (`dofteozulbjwnzofcfmo`)
+- **Delivery Branch:** `delivery/waves-1-4-production`
+- **Reference Commit:** `b4d101f77083260526b713b18b8c95cdd10b7525`
+- **Gate G7 Status:** `OPEN / NOT APPROVED`
+
+### Verified Implemented Components
+- **Database Migrations Applied (3/3):**
+  - Wave 2 (`20261209120000` -> applied `20261209193932`): Maintenance work order asset links (`tank_id`, `production_meter_id`) & project-scoped numbering (`mizan_next_project_code`).
+  - Wave 3 (`20261209140000` -> applied `20261209200747`): Immutable billing snapshots, period governance triggers (`7/7` enabled), and controlled historical invoice settlement (`mizan_review_payment`).
+  - Wave 4 (`20261209160000` -> applied `20261209200802`): Supervisory reporting, operations dashboard, and Taiz sub-tenant provisioning RPCs (`5/5` verified).
+- **Edge Function:** `mizan-copilot` active on **v12** (`verify_jwt = true`).
+- **Data & Asset Integrity:** Verified unchanged via MD5 (`wells`, `tanks`/pump, `3/3` immutable `audit_logs`, and `57` pending E2E test rows).
+- **PostGIS:** Structural dependency (`v3.3.7`, `EPSG:4326`, owned by `supabase_admin` on Supabase Free) preserved untouched; security hardening deferred to a dedicated future plan.
+
+### Open Blockers Preventing G7 Closure & Merge to `main`
+1. **E2E Test Data Purge (`0/57`):** Blocked by automated tool safety restriction; must be executed via Supabase SQL Editor using `supabase/scripts/purge_e2e_test_data.sql`.
+2. **CI/CD Verification:** `database-contract` manual run (`48401417889`) failed prior to step execution due to account/spending limits; `MIZAN CI` not yet verified on this branch SHA.
+3. **Frontend Deployment Parity:** Vercel Preview on `delivery/waves-1-4-production` (`dpl_D1YUin11MKmVt1hmeTFEzXdEcmhp`) was `BLOCKED` due to commit author mismatch (`Mofeed25` vs `m86781653-crypto`), while Production (`main` @ `b7817ede`) remains `READY`.
+4. **Pending Behavioral & Security Checks:** Authenticated RBAC UAT, transactional period/billing UAT, Copilot v12 runtime UAT, browser/A4 print UAT, and open Security Advisors (`SA-01`–`SA-07`).
+
+---
+
+## Historical Release Record (`main` @ `88ffb78267fb9c76c1ae87736d2e5a607b3f2821` — 2026-12-07)
+
+### Production Migrations Audit
 
 | Migration | Applied? | Verification | Impact |
 | --- | --- | --- | --- |
@@ -24,11 +51,11 @@
 - WP-06 test 072 remains a CI contract/test artifact, separate from the Production migration.
 - A3, §6 and G7 ACL closure evidence is recorded above as reported by the owner for Supabase project `dofteozulbjwnzofcfmo`. No fresh Production inspection was performed for this documentation update. The approved Production frontend and its source SHA are recorded below.
 
-## Migration ledger note
+### Migration ledger note
 
 In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inserted_at` column in this environment (the requested diagnostic query failed with SQLSTATE 42703). The supported `list_migrations` result and read-only SQL query agree on the WP-06 and WP-07 migration names and their recorded versions above. The recorded versions differ from the filename prefixes; no manual edits or migration repair were used.
 
-## Delivery Readiness and Gate Status
+### Delivery Readiness and Gate Status (Historical Baseline)
 
 - A3 Migration and §6 — **CLOSED / PASS** within the Production acceptance scope above.
 - Gate G — Portfolio / IWA: **Blocked / Out of Scope**.
@@ -36,16 +63,15 @@ In the historical WP-05/06/07 audit, the `schema_migrations` table had no `inser
 - PostGIS ownership by `supabase_admin` on Supabase Free is an **Owner-Accepted Platform-Managed Constraint** for `public.spatial_ref_sys` and `st_estimatedextent`. This disposition records the platform limit; it does not assert that extension ACLs were revoked.
 - Backup policy — **RPO 24h / RTO 2h**. The [backup and isolated restore workflow](.github/workflows/backup-dr.yml) runs daily. Configure GitHub secrets `SUPABASE_DB_URL` (TLS database connection) and `BACKUP_GPG_PASSPHRASE` (at least 32 characters, stored separately from archive access). Configure both `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to include the private `meter-readings` object bytes. A database-only archive is explicitly marked when both Storage secrets are absent. Credentials belong in the backup runner only. Missing DB credentials fail backup mode.
 - Restore procedure — download the encrypted artifact, decrypt it in an isolated workspace, then verify every archive file with `sha256sum --strict --check SHA256SUMS`. Restore the database using `roles.sql` and `pg_restore`. Use `meter-readings/inventory.json` to map verified files to object keys and content types. For a full Storage recovery, rehydrate the keys through the Storage API and reconcile restored catalog metadata and evidence access in a separate recovery environment before cutover. See the [G7 runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md#backup-restore-and-rporto). Record the last successful recovery point and elapsed recovery time in a real-source drill; RPO and RTO are targets.
-- G7 — Release Readiness: **CLOSED / PASS (Owner Approved)**. The owner confirmed parity between GitHub `main` at `88ffb78267fb9c76c1ae87736d2e5a607b3f2821`, Supabase Production `dofteozulbjwnzofcfmo`, and Vercel [`mizanafterv1.vercel.app`](https://mizanafterv1.vercel.app) in state `READY`.
+- G7 — Historical Baseline (`88ffb78267fb9c76c1ae87736d2e5a607b3f2821`): **CLOSED / PASS (Owner Approved)**. Superseded for Waves 1–4 by the open gate status at the top of this document.
 - G8 — UAT & Handover: **OPEN / Ready for Field Execution**. **هيئة مياه الريف — تعز** is the central governance tenant. **مشروع مياه المسراخ** and **مشروع مياه النشمة** are separate sub-tenants with independent operational and financial scopes. Field execution and formal acceptance signatures are pending.
 - RAG — **DEFERRED-KI-02**, post-delivery stabilization sprint.
 
 The [G7 readiness and runbook](docs/G7_RELEASE_READINESS_AND_RUNBOOK.md) records the release matrix, approved A3 rollback artifact and G8 field checklist.
 
-## Safety and Scope Record
+### Safety and Scope Record
 
 This update documents reported Production results and inspected repository/GitHub evidence. The documentation work did not access or modify the Production database, deploy a frontend, change application code or policies, or execute a restore or rollback.
 
 - G8 Self-Contained Production Upgrade Applied (Version 20261208140013) & Verified — Owner Approved.
-
 - G8 Contract Gap Closure Applied (Version 20261208145916) & Verified — Owner Approved.
