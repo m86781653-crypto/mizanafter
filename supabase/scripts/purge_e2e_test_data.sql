@@ -6,6 +6,7 @@
 -- blank to refuse any nonempty batch). Review your backup before approving.
 -- The owner must run in the intended project. Use an administrative SQL session.
 -- Apply 20261209120000_wave2_infrastructure.sql first for project-scoped receipt numbering.
+-- Audit logs, including issued work-order memos, are retained.
 -- No triggers, RLS or constraints are bypassed. A failure rolls back the batch.
 
 -- SECTION 1 — preview
@@ -32,8 +33,6 @@ orders as (select * from public.maintenance_work_orders w where description like
   (select 1 from faults f where f.id=w.fault_id and f.project_id=w.project_id)),
 interruptions as (select * from public.service_interruptions i where description like 'E2E TEST%' or exists
   (select 1 from faults f where f.project_id=i.project_id and (f.id=i.fault_id or f.interruption_id=i.id))),
-memos as (select a.* from public.audit_logs a join orders w on w.id=a.entity_id and w.project_id=a.project_id
-  where a.action='MAINTENANCE_MEMO_ISSUED' and a.entity_type='maintenance_work_order'),
 candidates as (
   select 'payments' table_name,id,project_id,receipt_number identifier,to_jsonb(p) row_data from payments p
   union all select 'invoices',id,project_id,invoice_number,to_jsonb(i) from invoices i
@@ -47,9 +46,8 @@ candidates as (
   union all select 'maintenance_work_orders',id,project_id,work_order_number,to_jsonb(w) from orders w
   union all select 'service_interruptions',id,project_id,interruption_number,to_jsonb(i) from interruptions i
   union all select 'faults',id,project_id,fault_number,to_jsonb(f) from faults f
-  union all select 'audit_logs',id,project_id,action,to_jsonb(a) from memos a
 )
-select table_name,id,project_id,identifier,
+select table_name,id,project_id,identifier,count(*) over () as candidate_count,
   md5((select jsonb_agg(jsonb_build_array(table_name,id,row_data) order by table_name,id)::text from candidates)) as review_fingerprint
 from candidates order by project_id,table_name,identifier,id;
 
@@ -59,7 +57,7 @@ set local lock_timeout='5s';
 set local statement_timeout='2min';
 lock table public.customers,private.customer_household_history,public.meters,public.meter_readings,public.invoices,
   public.payments,public.tariffs,public.tariff_tiers,public.faults,public.maintenance_work_orders,
-  public.service_interruptions,public.audit_logs,public.project_seq_counters in share row exclusive mode;
+  public.service_interruptions,public.project_seq_counters in share row exclusive mode;
 
 create temporary table wave2_purge_candidates on commit drop as
 with
@@ -85,8 +83,6 @@ orders as (select * from public.maintenance_work_orders w where description like
   (select 1 from faults f where f.id=w.fault_id and f.project_id=w.project_id)),
 interruptions as (select * from public.service_interruptions i where description like 'E2E TEST%' or exists
   (select 1 from faults f where f.project_id=i.project_id and (f.id=i.fault_id or f.interruption_id=i.id))),
-memos as (select a.* from public.audit_logs a join orders w on w.id=a.entity_id and w.project_id=a.project_id
-  where a.action='MAINTENANCE_MEMO_ISSUED' and a.entity_type='maintenance_work_order'),
 candidates as (
   select 'payments' table_name,id,project_id,receipt_number identifier,to_jsonb(p) row_data from payments p
   union all select 'invoices',id,project_id,invoice_number,to_jsonb(i) from invoices i
@@ -100,7 +96,6 @@ candidates as (
   union all select 'maintenance_work_orders',id,project_id,work_order_number,to_jsonb(w) from orders w
   union all select 'service_interruptions',id,project_id,interruption_number,to_jsonb(i) from interruptions i
   union all select 'faults',id,project_id,fault_number,to_jsonb(f) from faults f
-  union all select 'audit_logs',id,project_id,action,to_jsonb(a) from memos a
 )
 
 select * from candidates;
@@ -110,7 +105,7 @@ declare
   approved_fingerprint constant text := ''; -- Paste the reviewed fingerprint here.
   actual_fingerprint text;
   -- Public candidate labels stay unqualified. Private targets must be explicitly named.
-  targets constant text[] := array['audit_logs','payments','invoices','meter_readings','meters',
+  targets constant text[] := array['payments','invoices','meter_readings','meters',
     'private.customer_household_history','customers',
     'tariff_tiers','tariffs','maintenance_work_orders','service_interruptions','faults'];
   target text;
