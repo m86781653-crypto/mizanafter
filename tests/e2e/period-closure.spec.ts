@@ -92,6 +92,11 @@ test('report UI closes a period and opens the next from the frozen operational a
     p_invoice_id: invoice.id, p_amount: 10, p_client_payment_id: '00000000-0000-4000-8000-000000007814',
   });
   expect(payment.approval_status).toBe('pending');
+  const selfApproval = await request.post(`${root}/rest/v1/rpc/mizan_review_payment`, {
+    headers: collector, data: { p_payment_id: payment.id, p_decision: 'approved' },
+  });
+  expect(selfApproval.ok()).toBe(false);
+  expect((await selfApproval.json()).message).toBe('PAYMENT_APPROVAL_FORBIDDEN');
   expect((await report(next, tomorrow)).approved_collected_amount).toBe(0);
   expect((await rpc(manager, 'mizan_review_payment', { p_payment_id: payment.id, p_decision: 'approved' })).approval_status).toBe('approved');
   const approved = await report(next, tomorrow);

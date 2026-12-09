@@ -1,3 +1,5 @@
+import { WaterProductionPage } from './WaterProductionPage';
+import { AncillaryAssets } from './AncillaryAssets';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
@@ -6,11 +8,11 @@ import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
-import { formatNumber } from '@/lib/utils';
+import { formatDateTime, formatNumber } from '@/lib/utils';
 import { Plus, Droplets, Activity, Database, Gauge, Power, Cpu } from 'lucide-react';
 import type { Well, Pump, Tank } from '@/types';
 
-type Tab = 'wells' | 'pumps' | 'tanks';
+type Tab = 'wells' | 'pumps' | 'tanks' | 'production' | 'assets';
 
 export function InfrastructurePage() {
   const { currentProject } = useProject();
@@ -20,7 +22,7 @@ export function InfrastructurePage() {
   const [measurement, setMeasurement] = useState({ method: 'volume', value: '', observed: '', notes: '', id: '' });
   const [calibrationHeight, setCalibrationHeight] = useState('');
   const [levelHistory, setLevelHistory] = useState<{ id: string; observed_at: string; volume_m3: number }[]>([]);
-  const [tab, setTab] = useState<Tab>('wells');
+  const [tab, setTab] = useState<Tab>(profile?.role === 'operations_maintenance' ? 'production' : 'wells');
   const [wells, setWells] = useState<Well[]>([]);
   const [pumps, setPumps] = useState<Pump[]>([]);
   const [tanks, setTanks] = useState<Tank[]>([]);
@@ -88,7 +90,7 @@ export function InfrastructurePage() {
     return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
   },[fetchData]);
 
-  const openForm = () => { setForm({}); setFormError(null); setShowForm(true); };
+  const openForm = () => { setForm({ status: 'operational' }); setFormError(null); setShowForm(true); };
 
   const openLevels = async (tank: Tank) => {
     const isCurrent = beginWrite('tankHistory', tank.project_id);
@@ -170,23 +172,27 @@ export function InfrastructurePage() {
     setSaving(true);
     setFormError(null);
     const table = tabSnapshot === 'wells' ? 'wells' : tabSnapshot === 'pumps' ? 'pumps' : 'tanks';
-    const payload: Record<string, unknown> = { project_id: pid };
+    if (tabSnapshot === 'production' || tabSnapshot === 'assets') { setSaving(false); return; }
+    const payload: Record<string, unknown> = { project_id: pid, status: 'operational' };
     const fields = tabSnapshot === 'wells'
-      ? ['code', 'name_ar', 'depth_m', 'status', 'water_source', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m']
+      ? ['name_ar', 'depth_m', 'status', 'water_source', 'capacity_m3_h', 'operating_hours', 'water_level_m']
       : tabSnapshot === 'pumps'
-      ? ['code', 'well_id', 'manufacturer', 'model', 'serial_number', 'power_kw', 'flow_rate_m3_h', 'head_m', 'status']
-      : ['code', 'name_ar', 'capacity_m3', 'full_water_height_m', 'material', 'elevation_m', 'status'];
+      ? ['well_id', 'manufacturer', 'model', 'serial_number', 'power_kw', 'flow_rate_m3_h', 'head_m', 'status']
+      : ['name_ar', 'capacity_m3', 'full_water_height_m', 'material', 'status'];
 
     fields.forEach((f) => {
       if (formSnapshot[f] !== undefined && formSnapshot[f] !== '') {
-        const numericFields = ['depth_m', 'capacity_m3_h', 'daily_output_m3', 'operating_hours', 'water_level_m', 'power_kw', 'flow_rate_m3_h', 'head_m', 'capacity_m3', 'full_water_height_m', 'elevation_m'];
+        const numericFields = ['depth_m', 'capacity_m3_h', 'operating_hours', 'water_level_m', 'power_kw', 'flow_rate_m3_h', 'head_m', 'capacity_m3', 'full_water_height_m'];
         if (numericFields.includes(f)) payload[f] = parseFloat(formSnapshot[f]);
         else payload[f] = formSnapshot[f];
       }
     });
 
     if (tabSnapshot === 'wells') payload.pump_installed = formSnapshot.pump_installed === 'true';
-    if (!payload.code) { setSaving(false); setFormError('الرمز مطلوب'); return; }
+    if ((tabSnapshot === 'pumps' && !payload.well_id) ||
+        (tabSnapshot === 'tanks' && (!formSnapshot.name_ar?.trim() || !(Number(payload.capacity_m3) > 0)))) {
+      setSaving(false); setFormError('أكمل الحقول المطلوبة.'); return;
+    }
 
     try {
       const { data, error: insertError } = await supabase.from(table).insert(payload).select().single();
@@ -210,6 +216,8 @@ export function InfrastructurePage() {
     { id: 'wells' as Tab, label: 'الآبار', icon: Droplets, count: wells.length },
     { id: 'pumps' as Tab, label: 'المضخات', icon: Activity, count: pumps.length },
     { id: 'tanks' as Tab, label: 'الخزانات', icon: Database, count: tanks.length },
+    { id: 'production' as Tab, label: 'عدادات الإنتاج والضخ', icon: Gauge, count: null },
+    { id: 'assets' as Tab, label: 'الأصول المساندة', icon: Cpu, count: null },
   ];
 
   return (
@@ -219,9 +227,9 @@ export function InfrastructurePage() {
           <h1 className="text-2xl font-bold text-neutral-900">البنية التحتية المائية</h1>
           <p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar}</p>
         </div>
-        <button onClick={openForm} className="btn-primary">
+        {profile?.role === 'project_manager' && tab !== 'production' && tab !== 'assets' && <button onClick={openForm} className="btn-primary">
           <Plus size={18} /> إضافة {tab === 'wells' ? 'بئر' : tab === 'pumps' ? 'مضخة' : 'خزان'}
-        </button>
+        </button>}
       </div>
 
       <div className="flex gap-1 bg-neutral-100 p-1 rounded-xl w-fit">
@@ -247,6 +255,8 @@ export function InfrastructurePage() {
       {!loading && error && <ErrorState message={error} onRetry={fetchData} />}
 
       {/* Wells */}
+      {tab === 'production' && <WaterProductionPage />}
+      {tab === 'assets' && <AncillaryAssets key={currentProject.id} projectId={currentProject.id} canCreate={profile?.role === 'project_manager'} />}
       {!loading && !error && tab === 'wells' && (
         wells.length === 0 ? (
           <div className="card"><EmptyState icon={Droplets} title="لا توجد آبار مسجلة" description="أضف بئراً لبدء تتبع إنتاج المياه" action={{ label: 'إضافة بئر', onClick: openForm }} /></div>
@@ -258,12 +268,11 @@ export function InfrastructurePage() {
                   <div className="p-2.5 rounded-xl bg-primary-50 text-primary-700"><Droplets size={22} /></div>
                   <Badge status={w.status} label={w.status === 'operational' ? 'يعمل' : 'متوقف'} />
                 </div>
-                <h3 className="font-bold text-neutral-900">{w.code}</h3>
+                <h3 className="font-bold text-neutral-900">{w.code}</h3><p className="text-sm">تاريخ ووقت الإضافة {formatDateTime(w.created_at)}</p>
                 {w.name_ar && <p className="text-sm text-neutral-500 mb-3">{w.name_ar}</p>}
                 <div className="grid grid-cols-2 gap-3 text-sm mt-3">
                   <div><p className="text-xs text-neutral-400">العمق</p><p className="font-semibold text-neutral-700">{formatNumber(w.depth_m)} م</p></div>
-                  <div><p className="text-xs text-neutral-400">القدرة</p><p className="font-semibold text-neutral-700">{formatNumber(w.capacity_m3_h)} م³/س</p></div>
-                  <div><p className="text-xs text-neutral-400">الإنتاج اليومي</p><p className="font-semibold text-primary-600">{formatNumber(w.daily_output_m3)} م³</p></div>
+                  <div><p className="text-xs text-neutral-400">القدرة</p><p className="font-semibold text-neutral-700">{formatNumber(w.capacity_m3_h)} م³/ساعة</p></div>
                   <div><p className="text-xs text-neutral-400">ساعات التشغيل</p><p className="font-semibold text-neutral-700">{formatNumber(w.operating_hours)} س</p></div>
                 </div>
                 {w.water_level_m != null && (
@@ -290,7 +299,7 @@ export function InfrastructurePage() {
                   <th className="px-4 py-3 font-medium">المصنع</th>
                   <th className="px-4 py-3 font-medium">الموديل</th>
                   <th className="px-4 py-3 font-medium">القدرة (kW)</th>
-                  <th className="px-4 py-3 font-medium">التدفق (م³/س)</th>
+                  <th className="px-4 py-3 font-medium">التدفق (م³/ساعة)</th>
                   <th className="px-4 py-3 font-medium">ساعات التشغيل</th>
                   <th className="px-4 py-3 font-medium">الكفاءة</th>
                   <th className="px-4 py-3 font-medium">الحالة</th>
@@ -299,7 +308,7 @@ export function InfrastructurePage() {
               <tbody className="divide-y divide-neutral-100">
                 {pumps.map((p) => (
                   <tr key={p.id} className="hover:bg-neutral-50 transition-smooth">
-                    <td className="px-4 py-3 font-medium text-neutral-800">{p.code}</td>
+                    <td className="px-4 py-3 font-medium text-neutral-800">{p.code}<div className="text-xs">تاريخ ووقت الإضافة {formatDateTime(p.created_at)}</div></td>
                     <td className="px-4 py-3 text-neutral-600">{p.manufacturer || '—'}</td>
                     <td className="px-4 py-3 text-neutral-600">{p.model || '—'}</td>
                     <td className="px-4 py-3 text-neutral-600">{formatNumber(p.power_kw)}</td>
@@ -315,7 +324,7 @@ export function InfrastructurePage() {
                         </div>
                       ) : '—'}
                     </td>
-                    <td className="px-4 py-3"><Badge status={p.status} label={p.status === 'operational' ? 'يعمل' : 'متوقف'} /></td>
+                    <td className="px-4 py-3"><Badge status={p.status} label={p.status === 'operational' ? 'تعمل' : 'متوقف'} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -338,7 +347,7 @@ export function InfrastructurePage() {
                     <div className="p-2.5 rounded-xl bg-accent-50 text-accent-700"><Database size={22} /></div>
                     <Badge status={t.status} label={t.status === 'operational' ? 'يعمل' : 'متوقف'} />
                   </div>
-                  <h3 className="font-bold text-neutral-900">{t.code}</h3>
+                  <h3 className="font-bold text-neutral-900">{t.code}</h3><p className="text-sm">تاريخ ووقت الإضافة {formatDateTime(t.created_at)}</p>
                   {t.name_ar && <p className="text-sm text-neutral-500 mb-3">{t.name_ar}</p>}
                   <div className="space-y-2 text-sm">
                     <div className="flex justify-between"><span className="text-neutral-400">السعة</span><span className="font-semibold text-neutral-700">{formatNumber(t.capacity_m3)} م³</span></div>
@@ -381,13 +390,13 @@ export function InfrastructurePage() {
               </select>
             </label>
             <label className="block">قيمة القياس<input className="input-field" required min="0" step="any" type="number" value={measurement.value} onChange={event => setMeasurement({ ...measurement, value: event.target.value })} /></label>
-            <label className="block">وقت القياس المحلي<input className="input-field" required type="datetime-local" value={measurement.observed} onChange={event => setMeasurement({ ...measurement, observed: event.target.value })} /></label>
+            <label className="block">وقت القياس المحلي<input className="input-field" required dir="ltr" lang="en-US" type="datetime-local" value={measurement.observed} onChange={event => setMeasurement({ ...measurement, observed: event.target.value })} /></label>
             <label className="block">ملاحظات<input className="input-field" maxLength={1000} value={measurement.notes} onChange={event => setMeasurement({ ...measurement, notes: event.target.value })} /></label>
             <button className="btn-primary" disabled={saving}>حفظ قياس الخزان</button>
           </form>}
           {formError && <p role="alert" className="text-error-700">{formError}</p>}
           {levelHistory.length > 0 && <ul className="divide-y">{levelHistory.map(reading => (
-            <li key={reading.id} className="py-2">{formatNumber(reading.volume_m3)} م³ · {new Date(reading.observed_at).toLocaleString('ar-YE')}</li>
+            <li key={reading.id} className="py-2">{formatNumber(reading.volume_m3)} م³ · {formatDateTime(reading.observed_at)}</li>
           ))}</ul>}
         </div>}
       </Modal>
@@ -397,13 +406,13 @@ export function InfrastructurePage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {tab === 'wells' && (
             <>
-              <FormInput label="رمز البئر *" field="code" form={form} setForm={setForm} placeholder="W-001" />
-              <FormInput label="الاسم" field="name_ar" form={form} setForm={setForm} placeholder="بئر الخالد الرئيسي" />
+              <label>الرمز<input className="input-field" readOnly value="يُولّد عند الحفظ" /></label>
+              <label>تاريخ ووقت الإضافة<input className="input-field" readOnly value="يُسجّل عند الحفظ" /></label>
+              <FormInput label="الاسم" field="name_ar" form={form} setForm={setForm} placeholder="البئر الرئيسي *" />
               <FormInput label="العمق (م)" field="depth_m" form={form} setForm={setForm} type="number" />
               <FormSelect label="الحالة" field="status" form={form} setForm={setForm} options={[{ v: 'operational', l: 'يعمل' }, { v: 'stopped', l: 'متوقف' }, { v: 'maintenance', l: 'صيانة' }]} />
-              <FormInput label="مصدر المياه" field="water_source" form={form} setForm={setForm} placeholder="groundwater" />
-              <FormInput label="القدرة (م³/س)" field="capacity_m3_h" form={form} setForm={setForm} type="number" />
-              <FormInput label="الإنتاج اليومي (م³)" field="daily_output_m3" form={form} setForm={setForm} type="number" />
+              <FormInput label="مصدر المياه" field="water_source" form={form} setForm={setForm} placeholder="مياه جوفية" />
+              <FormInput label="القدرة (م³/ساعة)" field="capacity_m3_h" form={form} setForm={setForm} type="number" />
               <FormInput label="ساعات التشغيل" field="operating_hours" form={form} setForm={setForm} type="number" />
               <FormInput label="مستوى المياه (م)" field="water_level_m" form={form} setForm={setForm} type="number" />
               <FormCheckbox label="مركب عليه مضخة" field="pump_installed" form={form} setForm={setForm} />
@@ -411,25 +420,26 @@ export function InfrastructurePage() {
           )}
           {tab === 'pumps' && (
             <>
-              <FormInput label="رمز المضخة *" field="code" form={form} setForm={setForm} placeholder="P-001" />
-              <FormSelect label="البئر المرتبط" field="well_id" form={form} setForm={setForm} options={wells.map((w) => ({ v: w.id, l: w.code }))} />
+              <label>الرمز<input className="input-field" readOnly value="يُولّد عند الحفظ" /></label>
+              <label>تاريخ ووقت الإضافة<input className="input-field" readOnly value="يُسجّل عند الحفظ" /></label>
+              <FormSelect label="البئر المرتبط *" field="well_id" form={form} setForm={setForm} options={wells.map((w) => ({ v: w.id, l: w.code }))} />
               <FormInput label="المصنع" field="manufacturer" form={form} setForm={setForm} placeholder="Grundfos" />
               <FormInput label="الموديل" field="model" form={form} setForm={setForm} placeholder="SP30-10" />
               <FormInput label="الرقم التسلسلي" field="serial_number" form={form} setForm={setForm} />
               <FormInput label="القدرة (kW)" field="power_kw" form={form} setForm={setForm} type="number" />
-              <FormInput label="التدفق (م³/س)" field="flow_rate_m3_h" form={form} setForm={setForm} type="number" />
-              <FormInput label="الارتفاع (م)" field="head_m" form={form} setForm={setForm} type="number" />
-              <FormSelect label="الحالة" field="status" form={form} setForm={setForm} options={[{ v: 'operational', l: 'يعمل' }, { v: 'stopped', l: 'متوقف' }, { v: 'maintenance', l: 'صيانة' }]} />
+              <FormInput label="التدفق (م³/ساعة)" field="flow_rate_m3_h" form={form} setForm={setForm} type="number" />
+              <FormInput label="الرفع الديناميكي الكلي (م)" field="head_m" form={form} setForm={setForm} type="number" />
+              <FormSelect label="الحالة" field="status" form={form} setForm={setForm} options={[{ v: 'operational', l: 'تعمل' }, { v: 'stopped', l: 'متوقف' }, { v: 'maintenance', l: 'صيانة' }]} />
             </>
           )}
           {tab === 'tanks' && (
             <>
-              <FormInput label="رمز الخزان *" field="code" form={form} setForm={setForm} placeholder="T-001" />
-              <FormInput label="الاسم" field="name_ar" form={form} setForm={setForm} placeholder="خزان الخالد" />
-              <FormInput label="السعة (م³)" field="capacity_m3" form={form} setForm={setForm} type="number" />
-              <FormInput label="ارتفاع الماء عند الامتلاء لخزان ثابت المقطع (م)" field="full_water_height_m" form={form} setForm={setForm} type="number" />
-              <FormInput label="الخامة" field="material" form={form} setForm={setForm} placeholder="concrete" />
-              <FormInput label="الارتفاع (م)" field="elevation_m" form={form} setForm={setForm} type="number" />
+              <label>الرمز<input className="input-field" readOnly value="يُولّد عند الحفظ" /></label>
+              <label>تاريخ ووقت الإضافة<input className="input-field" readOnly value="يُسجّل عند الحفظ" /></label>
+              <FormInput label="الاسم *" field="name_ar" form={form} setForm={setForm} placeholder="الخزان الرئيسي" />
+              <FormInput label="السعة (م³) *" field="capacity_m3" form={form} setForm={setForm} type="number" />
+              <FormInput label="الارتفاع الفعّال للماء عند الامتلاء (م)" field="full_water_height_m" form={form} setForm={setForm} type="number" />
+              <label>الخامة<select className="input-field" value={form.material ?? ''} onChange={e => setForm({...form, material:e.target.value})}><option value="">—</option>{['خرسانة مسلحة','حجر مبني','حديد مجلفن','بولي إيثيلين / فيبرجلاس'].map(material => <option key={material}>{material}</option>)}</select></label>
               <FormSelect label="الحالة" field="status" form={form} setForm={setForm} options={[{ v: 'operational', l: 'يعمل' }, { v: 'stopped', l: 'متوقف' }, { v: 'maintenance', l: 'صيانة' }]} />
             </>
           )}
@@ -441,7 +451,7 @@ export function InfrastructurePage() {
         )}
         <div className="flex gap-3 mt-6">
           <button onClick={() => setShowForm(false)} className="btn-secondary flex-1">إلغاء</button>
-          <button onClick={handleSave} disabled={saving || !form.code} className="btn-primary flex-1">{saving ? 'جاري الحفظ...' : 'حفظ'}</button>
+          <button onClick={handleSave} disabled={saving} className="btn-primary flex-1">{saving ? 'جاري الحفظ...' : 'حفظ'}</button>
         </div>
       </Modal>
     </div>

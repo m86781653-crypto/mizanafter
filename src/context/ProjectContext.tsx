@@ -8,12 +8,14 @@ interface ProjectContextValue {
   projects: Project[];
   setCurrentProjectId: (id: string | null) => void;
   loading: boolean;
+  refreshProjects: () => void;
   isCentralTenant: boolean;
 }
 const ProjectContext = createContext<ProjectContextValue | undefined>(undefined);
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
+  const [revision,setRevision] = useState(0);
   const [projects,setProjects] = useState<Project[]>([]);
   const [currentProject,setCurrentProject] = useState<Project|null>(null);
   const [loading,setLoading] = useState(true);
@@ -33,10 +35,16 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       setIsCentralTenant(central);
       let list: Project[] = [];
       if (central) {
-        const { data, error } = await supabase
-          .from('projects')
-          .select('*')
-          .order('name_ar');
+        let query = supabase.from('projects').select('*').order('name_ar');
+        if (profile.role === 'central_governance') {
+          const children = await supabase.from('tenants').select('id')
+            .eq('tenant_type','sub_tenant').eq('parent_tenant_id',profile.tenant_id!);
+          if (!alive) return;
+          const ids = children.data?.map(child => child.id) ?? [];
+          if (!ids.length) { setProjects([]); setCurrentProject(null); setLoading(false); return; }
+          query = query.in('tenant_id',ids);
+        }
+        const { data, error } = await query;
         if (error) {
           console.error('Failed to load central governance projects:', error.message);
           setProjects([]);
@@ -72,7 +80,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       setLoading(false);
     })();
     return () => { alive = false; };
-  }, [profile]);
+  }, [profile,revision]);
 
   useEffect(() => { setCurrentProject(projects.find(x => x.id === projectId) || null); }, [projectId,projects]);
 
@@ -83,6 +91,6 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     if (id) localStorage.setItem('mizan_current_project_id',id); else localStorage.removeItem('mizan_current_project_id');
   };
 
-  return <ProjectContext.Provider value={{currentProject,projects,setCurrentProjectId,loading,isCentralTenant}}>{children}</ProjectContext.Provider>;
+  return <ProjectContext.Provider value={{currentProject,projects,setCurrentProjectId,loading,isCentralTenant,refreshProjects:()=>setRevision(current=>current+1)}}>{children}</ProjectContext.Provider>;
 }
 export function useProject(){const ctx=useContext(ProjectContext);if(!ctx)throw new Error('useProject must be used within ProjectProvider');return ctx;}

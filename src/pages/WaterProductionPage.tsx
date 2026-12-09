@@ -5,7 +5,7 @@ import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
 import { MeterCamera } from '@/components/MeterCamera';
 import { Modal } from '@/components/ui/Modal';
-import { formatNumber } from '@/lib/utils';
+import { formatDateTime, formatNumber } from '@/lib/utils';
 import { reconcileAfterRPCError } from '@/lib/water-production-reconcile';
 import type { Pump, Well } from '@/types';
 
@@ -85,7 +85,7 @@ export function WaterProductionPage() {
     cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
   });
   const [showMeterForm, setShowMeterForm] = useState(false);
-  const [meterForm, setMeterForm] = useState({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
+  const [meterForm, setMeterForm] = useState({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
 
   const isProjectManager = profile?.role === 'project_manager';
   const selectedMeter = meters.find((m) => m.id === selectedMeterId) ?? null;
@@ -120,7 +120,7 @@ export function WaterProductionPage() {
     setOcrConfidence(null);
     setPhase('start');
     setShowMeterForm(false);
-    setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
+    setMeterForm({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
     setError(null);
     setReadiness('idle');
     setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });
@@ -470,8 +470,13 @@ export function WaterProductionPage() {
     const projectId = currentProject.id;
     const meterInput = { ...meterForm };
     const isCurrent = beginWrite('registerProductionMeter', projectId);
-    if (!meterInput.well_id || !meterInput.pump_id || !meterInput.meter_number.trim() || !meterInput.serial_number.trim()) {
-      setError('البئر والمضخة ورقم عداد الإنتاج والرقم التسلسلي الفعلي مطلوبة.');
+    if (!meterInput.well_id || !meterInput.pump_id || !meterInput.installed_at || !meterInput.serial_number.trim()) {
+      setError('البئر والمضخة وتاريخ التركيب والرقم التسلسلي الفعلي مطلوبة.');
+      return;
+    }
+    const initialReading = Number(meterInput.initial_reading);
+    if (!meterInput.initial_reading.trim() || !Number.isFinite(initialReading) || initialReading < 0) {
+      setError('أدخل قراءة ابتدائية صالحة.');
       return;
     }
     setSaving(true);
@@ -481,16 +486,16 @@ export function WaterProductionPage() {
         p_project_id: projectId,
         p_well_id: meterInput.well_id,
         p_pump_id: meterInput.pump_id,
-        p_meter_number: meterInput.meter_number.trim(),
+        p_meter_number: null,
         p_serial_number: meterInput.serial_number.trim() || null,
-        p_initial_reading: Number(meterInput.initial_reading || 0),
-        p_installed_at: null,
+        p_initial_reading: initialReading,
+        p_installed_at: meterInput.installed_at,
         p_notes: null,
       });
       if (rpcError) throw rpcError;
       if (isCurrent()) {
         setShowMeterForm(false);
-        setMeterForm({ well_id: '', pump_id: '', meter_number: '', serial_number: '', initial_reading: '' });
+        setMeterForm({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
         await load();
         setSelectedMeterId(data);
       }
@@ -538,7 +543,7 @@ export function WaterProductionPage() {
     >
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-900">إنتاج المياه وتشغيل المضخات</h1>
+          <h2 className="text-xl font-bold text-neutral-900">إنتاج المياه وتشغيل المضخات</h2>
           <p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar} · توثيق الإنتاج من عداد المضخة</p>
         </div>
         {isProjectManager && (
@@ -576,7 +581,7 @@ export function WaterProductionPage() {
               <div className="flex items-center justify-between gap-4 flex-wrap mb-5">
                 <div>
                   <div className="flex items-center gap-2"><Clock3 size={18} className="text-warning-700" /><h2 className="font-bold">المضخة في دورة تشغيل</h2></div>
-                  <p className="text-sm text-neutral-500 mt-1">بدأت {new Date(activeCycle.started_at).toLocaleString('ar-YE')}</p>
+                  <p className="text-sm text-neutral-500 mt-1">بدأت {formatDateTime(activeCycle.started_at)}</p>
                 </div>
                 <span className="text-sm font-semibold text-warning-700">{cycleDuration}</span>
               </div>
@@ -610,7 +615,7 @@ export function WaterProductionPage() {
           <section className="card overflow-hidden">
             <div className="p-5 border-b"><h2 className="font-bold">آخر دورات التشغيل</h2></div>
             <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-neutral-50 text-xs text-neutral-400"><tr><th className="px-4 py-3 text-right">البداية</th><th className="px-4 py-3 text-right">النهاية</th><th className="px-4 py-3 text-right">الإنتاج</th><th className="px-4 py-3 text-right">الحالة</th><th className="px-4 py-3"></th></tr></thead><tbody className="divide-y">
-              {cycles.map((c) => <tr key={c.id}><td className="px-4 py-3">{new Date(c.started_at).toLocaleString('ar-YE')}</td><td className="px-4 py-3">{c.stopped_at ? new Date(c.stopped_at).toLocaleString('ar-YE') : '—'}</td><td className="px-4 py-3 font-semibold">{c.production_m3 != null ? `${formatNumber(c.production_m3)} م³` : '—'}</td><td className="px-4 py-3">{c.status === 'completed' ? <span className="text-success-700 flex items-center gap-1"><CheckCircle2 size={15}/> مكتملة</span> : 'قيد التشغيل'}</td><td className="px-4 py-3">{c.status === 'running' && <button className="btn-secondary text-xs" onClick={() => openStop(c)}>إيقاف</button>}</td></tr>)}
+              {cycles.map((c) => <tr key={c.id}><td className="px-4 py-3">{formatDateTime(c.started_at)}</td><td className="px-4 py-3">{c.stopped_at ? formatDateTime(c.stopped_at) : '—'}</td><td className="px-4 py-3 font-semibold">{c.production_m3 != null ? `${formatNumber(c.production_m3)} م³` : '—'}</td><td className="px-4 py-3">{c.status === 'completed' ? <span className="text-success-700 flex items-center gap-1"><CheckCircle2 size={15}/> مكتملة</span> : 'قيد التشغيل'}</td><td className="px-4 py-3">{c.status === 'running' && <button className="btn-secondary text-xs" onClick={() => openStop(c)}>إيقاف</button>}</td></tr>)}
             </tbody></table></div>
           </section>
         </>
@@ -620,9 +625,10 @@ export function WaterProductionPage() {
         <div className="space-y-4">
           <div><label className="label-field">البئر *</label><select className="input-field" value={meterForm.well_id} onChange={(e) => setMeterForm((f) => ({ ...f, well_id: e.target.value, pump_id: '' }))}><option value="">اختر البئر</option>{wells.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name_ar || ''}</option>)}</select></div>
           <div><label className="label-field">المضخة *</label><select className="input-field" value={meterForm.pump_id} onChange={(e) => setMeterForm((f) => ({ ...f, pump_id: e.target.value }))}><option value="">اختر المضخة</option>{pumps.filter((p) => p.well_id === meterForm.well_id).map((p) => <option key={p.id} value={p.id}>{p.code}</option>)}</select></div>
-          <div><label className="label-field">رقم عداد الإنتاج *</label><input className="input-field" value={meterForm.meter_number} onChange={(e) => setMeterForm((f) => ({ ...f, meter_number: e.target.value }))} /></div>
+          <label>رقم عداد الإنتاج<input className="input-field" readOnly value="يُولّد عند الحفظ (PM)" /></label>
+          <label>تاريخ التركيب *<input className="input-field" dir="ltr" lang="en-US" type="date" required value={meterForm.installed_at} onChange={e => setMeterForm({...meterForm, installed_at:e.target.value})} /></label>
           <div><label className="label-field">الرقم التسلسلي الفعلي *</label><input className="input-field" value={meterForm.serial_number} onChange={(e) => setMeterForm((f) => ({ ...f, serial_number: e.target.value }))} /></div>
-          <div><label className="label-field">القراءة الابتدائية *</label><input className="input-field" value={meterForm.initial_reading} onChange={(e) => setMeterForm((f) => ({ ...f, initial_reading: e.target.value }))} inputMode="decimal" /></div>
+          <div><label className="label-field">القراءة الابتدائية *</label><input className="input-field" type="number" min="0" step="any" required value={meterForm.initial_reading} onChange={(e) => setMeterForm((f) => ({ ...f, initial_reading: e.target.value }))} inputMode="decimal" /></div>
           <button className="btn-primary w-full" disabled={saving} onClick={() => void registerMeter()}>{saving ? 'جارٍ الحفظ...' : 'حفظ عداد الإنتاج'}</button>
         </div>
       </Modal>

@@ -24,19 +24,19 @@ SELECT ok(
 WITH inserted AS (
   INSERT INTO public.wells(id,project_id,name_ar) VALUES ('00000000-0000-4000-8000-000000000909','00000000-0000-4000-8000-000000000903','DBV numbering well') RETURNING code
 )
-SELECT ok((SELECT code ~ '^WELL-[0-9]{6}$' FROM inserted), 'well number is generated with the established WELL prefix and six-digit sequence');
+SELECT ok((SELECT code ~ '^W-[0-9]{3,}$' FROM inserted), 'well number is generated with the W prefix and at least three digits');
 WITH inserted AS (
   INSERT INTO public.pumps(id,project_id,well_id) VALUES ('00000000-0000-4000-8000-000000000910','00000000-0000-4000-8000-000000000903','00000000-0000-4000-8000-000000000905') RETURNING code
 )
-SELECT ok((SELECT code ~ '^PUMP-[0-9]{6}$' FROM inserted), 'pump number is generated with the established PUMP prefix and six-digit sequence');
+SELECT ok((SELECT code ~ '^P-[0-9]{3,}$' FROM inserted), 'pump number is generated with the P prefix and at least three digits');
 WITH inserted AS (
   INSERT INTO public.tanks(id,project_id,name_ar) VALUES ('00000000-0000-4000-8000-000000000911','00000000-0000-4000-8000-000000000903','DBV numbering tank') RETURNING code
 )
-SELECT ok((SELECT code ~ '^TANK-[0-9]{6}$' FROM inserted), 'tank number is generated with the established TANK prefix and six-digit sequence');
+SELECT ok((SELECT code ~ '^T-[0-9]{3,}$' FROM inserted), 'tank number is generated with the T prefix and at least three digits');
 WITH inserted AS (
   INSERT INTO public.assets(id,project_id,asset_code,name_ar) VALUES ('00000000-0000-4000-8000-000000000912','00000000-0000-4000-8000-000000000903',null,'DBV numbering asset') RETURNING asset_code
 )
-SELECT ok((SELECT asset_code ~ '^AST-[0-9]{6}$' FROM inserted), 'asset number is generated with the established AST prefix and six-digit sequence');
+SELECT ok((SELECT asset_code ~ '^AST-[0-9]{3,}$' FROM inserted), 'asset number is generated with the AST prefix and at least three digits');
 WITH inserted AS (
   INSERT INTO public.customers(id,project_id,customer_number,name_ar) VALUES ('00000000-0000-4000-8000-000000000913','00000000-0000-4000-8000-000000000903',null,'DBV numbering customer') RETURNING customer_number
 )

@@ -20,7 +20,6 @@ type MeterWithCustomer = Meter & { customers: Customer };
 type RosterCache = {
   meters: MeterWithCustomer[];
   readings: MeterReading[];
-  tenantName: string;
 };
 
 const cacheKey = (projectId: string) => `field-roster:${projectId}`;
@@ -36,7 +35,6 @@ export function ReadingsPage() {
   const realtimeToken = authLoading ? undefined : session?.access_token;
   const [meters, setMeters] = useState<MeterWithCustomer[]>([]);
   const [readings, setReadings] = useState<MeterReading[]>([]);
-  const [tenantName, setTenantName] = useState('');
   const [selectedMeter, setSelectedMeter] = useState<MeterWithCustomer | null>(null);
   const [search, setSearch] = useState('');
   const [showResults, setShowResults] = useState(false);
@@ -132,7 +130,6 @@ export function ReadingsPage() {
       if (cached?.data) {
         setMeters(cached.data.meters);
         setReadings(cached.data.readings);
-        setTenantName(cached.data.tenantName);
         setLoading(false);
         return;
       }
@@ -144,10 +141,9 @@ export function ReadingsPage() {
     }
 
     try {
-      const [meterResult, readingResult, tenantResult] = await Promise.all([
+      const [meterResult, readingResult] = await Promise.all([
         supabase.from('meters').select('*, customers!fk_meters_project_customer!inner(*)').eq('project_id', pid).eq('status', 'active').order('meter_number'),
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(100),
-        supabase.from('tenants').select('name_ar').eq('id', currentProject.tenant_id).maybeSingle(),
       ]);
       if (generation !== rosterLoadGeneration.current) return;
       if (meterResult.error) throw meterResult.error;
@@ -155,11 +151,9 @@ export function ReadingsPage() {
       const roster = {
         meters: (meterResult.data || []) as MeterWithCustomer[],
         readings: (readingResult.data || []) as MeterReading[],
-        tenantName: tenantResult.data?.name_ar || currentProject.name_ar,
       };
       setMeters(roster.meters);
       setReadings(roster.readings);
-      setTenantName(roster.tenantName);
       await saveFieldCache(cacheKey(pid), roster);
     } catch (err) {
       const cached = await readFieldCache<RosterCache>(cacheKey(pid));
@@ -167,7 +161,6 @@ export function ReadingsPage() {
       if (cached?.data) {
         setMeters(cached.data.meters);
         setReadings(cached.data.readings);
-        setTenantName(cached.data.tenantName);
         toast.info('تم فتح آخر نسخة ميدانية محفوظة على الجهاز.');
       } else {
         setPageError(err instanceof Error ? err.message : 'فشل تحميل بيانات القراءة');
@@ -180,7 +173,6 @@ export function ReadingsPage() {
   useEffect(() => {
     setMeters([]);
     setReadings([]);
-    setTenantName('');
     setSelectedMeter(null);
     setSearch('');
     setShowResults(false);
@@ -399,7 +391,7 @@ export function ReadingsPage() {
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-neutral-900">قراءة العدادات</h1>
-          <p className="text-sm text-neutral-500 mt-1">{tenantName || currentProject.name_ar} · {currentProject.name_ar}</p>
+          <p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar}</p>
         </div>
         <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium ${online ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
           {online ? <><Cloud size={16}/> متصل</> : <><CloudOff size={16}/> وضع العمل دون اتصال</>}

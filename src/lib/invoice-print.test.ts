@@ -16,8 +16,8 @@ test('legacy print keeps the stored due date and flags unavailable historical id
 
 test('historical print escapes snapshot identity and includes authoritative tier details', () => {
   const html = renderInvoicePrint({ ...invoice, print_identity_snapshot: {
-    issuer_snapshot: { authority: 'هيئة', project: 'مشروع', organization: null, phone: null, email: null, address: null },
-    customer_snapshot: { name: '<img src=x>', number: 'C-1', classification: 'residential', household_members: 5 },
+    issuer_snapshot: { authority: 'هيئة', project: 'مشروع', district: 'مديرية ٣', organization: null, phone: null, email: null, address: null },
+    customer_snapshot: { name: '<img src=x>', number: 'C-١', address: 'حي ۲', classification: 'residential', household_members: 5 },
     meter_snapshot: { operational_number: 'M-1', physical_serial: 'SERIAL-1' },
     tariff_snapshot: [{
       tariff_name: 'تعرفة', tariff_version: 2, start_date: '2026-01-01', end_date: '2026-01-02',
@@ -29,6 +29,12 @@ test('historical print escapes snapshot identity and includes authoritative tier
   expect(html).toContain('&lt;img src=x&gt;');
   expect(html).not.toContain('<img src=x>');
   expect(html).toContain('SERIAL-1');
+  expect(html).toContain('هيئة مياه الريف — محافظة تعز');
+  expect(html).toContain('فاتورة استهلاك مياه');
+  expect(html).toContain('مديرية 3');
+  expect(html).toContain('حي 2');
+  expect(html).toContain('أكثر من 10 م³');
+  expect(html).not.toMatch(/[٠-٩۰-۹]/);
   expect(html).toContain('القيمة قبل التقريب');
   expect(html).toContain('2026-02-03');
   expect(html).toContain('size:A4 portrait');

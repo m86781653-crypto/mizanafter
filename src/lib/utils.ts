@@ -1,38 +1,35 @@
 export function formatNumber(n: number | null | undefined): string {
   if (n === null || n === undefined || isNaN(n)) return '—';
-  return new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(n);
+  return new Intl.NumberFormat('en-US', { numberingSystem: 'latn', maximumFractionDigits: 2 }).format(n);
 }
 
 export function formatCurrency(n: number | null | undefined): string {
   if (n === null || n === undefined || isNaN(n)) return '—';
-  return new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 0 }).format(n) + ' ر.ي';
+  return new Intl.NumberFormat('en-US', { numberingSystem: 'latn', maximumFractionDigits: 0 }).format(n) + ' ر.ي';
 }
 
-export function formatDate(d: string | null | undefined): string {
-  if (!d) return '—';
-  try {
-    return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(d));
-  } catch {
-    return '—';
-  }
+const displayDate = new Intl.DateTimeFormat('en-US', {
+  numberingSystem: 'latn', timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const displayTime = new Intl.DateTimeFormat('en-US', {
+  numberingSystem: 'latn', timeZone: 'Asia/Aden', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  const parts = displayDate.formatToParts(date);
+  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
 }
 
-export function formatDateShort(d: string | null | undefined): string {
-  if (!d) return '—';
-  try {
-    return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d));
-  } catch {
-    return '—';
-  }
-}
+export const formatDateShort = formatDate;
 
-export function formatDateTime(d: string | null | undefined): string {
-  if (!d) return '—';
-  try {
-    return new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(d));
-  } catch {
-    return '—';
-  }
+export function formatDateTime(value: string | null | undefined): string {
+  const day = formatDate(value);
+  if (!value || day === '—' || /^\d{4}-\d{2}-\d{2}$/.test(value)) return day;
+  return `${day} ${displayTime.format(new Date(value))}`;
 }
 
 export function formatRelativeTime(d: string | null | undefined): string {

@@ -475,7 +475,8 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // B — full application cycle through the real UI, OCR, Storage and authenticated RPCs.
   await loginUi(page, users.alpha);
   await recordPreTimeoutCheckpoint('AFTER_LOGIN', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
-  await page.getByRole('button', { name: 'إنتاج المياه' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'البنية التحتية', exact: true }).click();
+  await page.getByRole('button', { name: 'عدادات الإنتاج والضخ', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
   await recordPreTimeoutCheckpoint('AFTER_WATER_PRODUCTION_PAGE', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
   await expect(page.getByTestId('water-production-readiness')).toHaveAttribute('data-readiness', /^(ready|empty|error)$/);
@@ -494,7 +495,8 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const realtimePage = await page.context().newPage();
   await realtimePage.goto('/');
   await realtimePage.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
-  await realtimePage.getByRole('button', { name: 'إنتاج المياه' }).click();
+  await realtimePage.getByRole('navigation').getByRole('button', { name: 'البنية التحتية', exact: true }).click();
+  await realtimePage.getByRole('button', { name: 'عدادات الإنتاج والضخ', exact: true }).click();
   await expect(realtimePage.getByRole('heading', { name: 'إنتاج المياه وتشغيل المضخات' })).toBeVisible({ timeout: 45_000 });
   await realtimePage.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(realtimePage.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
@@ -558,7 +560,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await page.getByRole('button', { name: /تسجيل إيقاف المضخة وحساب الإنتاج/ }).click();
   cycleManualActionCount += 1;
   await expect(page.getByText('آخر دورات التشغيل')).toBeVisible();
-  const productionLabel = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 }).format(125) + ' م³';
+  const productionLabel = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(125) + ' م³';
   await expect(page.locator('body')).toContainText(productionLabel, { timeout: 45_000 }); // A-AUTO-03.
 
   const cycles = await restGet(request, alphaToken, `pump_operation_cycles?project_id=eq.${ids.alphaProject}&select=id,status,production_m3,started_at,stopped_at,started_by,stopped_by&order=started_at.desc`);
@@ -587,7 +589,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // D — On-Load dashboard check and Realtime observation; neither failure triggers app-code changes.
   await page.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(page.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
-  const dashboardProduction = page.getByText('إنتاج المياه اليومي', { exact: true }).locator('..');
+  const dashboardProduction = page.getByText('الإنتاج المقاس (P)', { exact: true }).locator('..');
   await expect(dashboardProduction.getByText(productionLabel, { exact: true })).toBeVisible();
 
   await page.waitForTimeout(5_000);
@@ -607,21 +609,16 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   const centralContext = await browser.newContext();
   const centralPage = await centralContext.newPage();
   await loginUi(centralPage, users.central);
-  await expect(centralPage.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 45_000 });
-  await expect(centralPage.locator('body')).toContainText(/A3 Project Alpha|A3 Project Beta/, { timeout: 30_000 });
-  const summary = centralPage.getByRole('region', { name: 'ملخص إشرافي للمشاريع التابعة' });
-  await expect(summary).toContainText('A3 Project Alpha');
-  await expect(summary).toContainText('A3 Project Beta');
-  await expect(summary).not.toContainText('A3 Out Of Scope');
-  await expect(summary.getByText('أوامر الصيانة المفتوحة')).toBeVisible();
-
-  const currentProjectButton = centralPage.getByRole('button').filter({ hasText: /A3 Project Alpha|A3 Project Beta/ }).first();
-  await currentProjectButton.click();
-  await centralPage.getByRole('button', { name: 'A3 Project Beta' }).click();
+  await expect(centralPage.getByRole('heading', { name: 'إدارة المشاريع' })).toBeVisible({ timeout: 45_000 });
+  const portfolio = centralPage.getByRole('table');
+  await expect(portfolio).toContainText('A3 Project Alpha');
+  await expect(portfolio).toContainText('A3 Project Beta');
+  await expect(portfolio).not.toContainText('A3 Out Of Scope');
+  await expect(centralPage.getByText('المشاريع النشطة')).toBeVisible();
+  await centralPage.getByRole('button',{name:'فتح A3 Project Beta'}).click();
   await expect(centralPage.getByRole('heading', { name: 'لوحة قيادة A3 Project Beta' })).toBeVisible({ timeout: 30_000 });
-
-  await centralPage.getByRole('button').filter({ hasText: 'A3 Project Beta' }).first().click();
-  await centralPage.getByRole('button', { name: 'A3 Project Alpha' }).click();
+  await centralPage.getByRole('button',{name:'المشاريع',exact:true}).click();
+  await centralPage.getByRole('button',{name:'فتح A3 Project Alpha'}).click();
   await expect(centralPage.getByRole('heading', { name: 'لوحة قيادة A3 Project Alpha' })).toBeVisible({ timeout: 30_000 });
   await centralContext.close();
 

@@ -702,6 +702,9 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: supabase test db supabase/tests/083_g8_tank_storage_invoice_contract.test.sql
 
+      - name: Run Wave 4 supervisory reporting contract
+        run: supabase test db supabase/tests/084_wave4_supervisory_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash
