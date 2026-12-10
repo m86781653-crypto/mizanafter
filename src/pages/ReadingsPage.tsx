@@ -22,6 +22,13 @@ type RosterCache = {
   readings: MeterReading[];
 };
 
+// Catalog grants plus the legacy super_admin alias. The governance migration
+// removes the earlier project_manager grant when it rebuilds the role.
+const meterExceptionRoles: readonly string[] = [
+  'platform_admin', 'super_admin', 'tenant_manager', 'operations_officer',
+  'operations_maintenance', 'data_exception_officer',
+];
+
 const cacheKey = (projectId: string) => `field-roster:${projectId}`;
 
 function normalizeSearch(value: string) {
@@ -30,9 +37,10 @@ function normalizeSearch(value: string) {
 
 export function ReadingsPage() {
   const { currentProject } = useProject();
-  const { profile, user, session, loading: authLoading, hasPermission, permissionsLoaded } = useAuth();
-  const canCapture = hasPermission('meter.capture');
-  const canException = hasPermission('meter.exception');
+  const { profile, user, session, loading: authLoading } = useAuth();
+  const role = profile?.role;
+  const canCapture = role === 'meter_reader';
+  const canException = role !== undefined && meterExceptionRoles.includes(role);
   const realtimeUserId = authLoading ? undefined : user?.id;
   const realtimeToken = authLoading ? undefined : session?.access_token;
   const [meters, setMeters] = useState<MeterWithCustomer[]>([]);
@@ -95,9 +103,9 @@ export function ReadingsPage() {
   }, [refreshQueue]);
 
   useEffect(() => {
-    if (!user?.id || !permissionsLoaded) return;
+    if (!user?.id) return;
     return startMeterReadingSync();
-  }, [user?.id, permissionsLoaded]);
+  }, [user?.id]);
 
   useEffect(() => {
     queueRefreshGeneration.current += 1;
@@ -439,7 +447,7 @@ export function ReadingsPage() {
       <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">غير مكتملة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)} · تتطلب مراجعة: {formatNumber(conflictQueueCount)}</p></div>
-          <button className="btn-secondary text-sm" disabled={!permissionsLoaded || !online || queueRefreshing || retryableQueueCount === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
+          <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || retryableQueueCount === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
         </div>
         {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}
         {queueSyncError && <div role="alert" className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueSyncError}</div>}
@@ -464,6 +472,15 @@ export function ReadingsPage() {
       {!canCapture && <p role="status" className="rounded-lg bg-warning-50 p-3 text-warning-900">
         وضع الاطلاع فقط — تسجيل القراءات محصور في قارئ العدادات
       </p>}
+
+      {canException && !canCapture && <section className="card p-4 space-y-2">
+        <button type="button" className="btn-secondary" disabled aria-describedby="manual-exception-capture-required">
+          الانتقال إلى الإدخال اليدوي الاستثنائي
+        </button>
+        <p id="manual-exception-capture-required" className="text-sm text-neutral-600">
+          يتطلب تسجيل قراءة يدوية جديدة صلاحية التقاط القراءات وصلاحية الاستثناء معاً.
+        </p>
+      </section>}
 
       {pageError && <ErrorState message={pageError} onRetry={load} />}
       {!pageError && canCapture && <section className="card p-5">

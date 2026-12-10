@@ -202,7 +202,6 @@ function encodeJwtPart(value: Record<string, unknown>): string {
 }
 
 async function setTestUser(userId: string): Promise<void> {
-  localStorage.setItem(`mizan_permissions_${userId}`,JSON.stringify(['meter.capture','meter.exception']));
   const now = Math.floor(Date.now() / 1000);
   const accessToken = [
     encodeJwtPart({ alg: 'HS256', typ: 'JWT' }),

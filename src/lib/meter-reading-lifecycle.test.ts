@@ -25,12 +25,9 @@ type FakeQueueItem = {
   [key: string]: unknown;
 };
 
-const originalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
 const originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
 afterEach(() => {
-  if (originalStorageDescriptor) Object.defineProperty(globalThis, "localStorage", originalStorageDescriptor);
-  else Reflect.deleteProperty(globalThis, "localStorage");
   if (originalNavigatorDescriptor) Object.defineProperty(globalThis, "navigator", originalNavigatorDescriptor);
   else Reflect.deleteProperty(globalThis, "navigator");
 });
@@ -150,9 +147,6 @@ mock.module("@supabase/supabase-js", () => ({
 const syncModulePromise = import("./mirrorSync");
 
 function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-rejection") {
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true, value: { getItem: (key: string) => key === "mizan_permissions_owner-1" ? '["meter.capture"]' : null },
-  });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true } });
   const clientId = "stable-capture-id";
   fakeSyncState.queue = [{
@@ -255,7 +249,7 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.rpcCalls).toHaveLength(5);
   });
 
-  test("no capture permission or invalid stored evidence rejects before upload or RPC", async () => {
+  test("invalid stored evidence rejects before upload or RPC", async () => {
     const { syncPendingReadings } = await syncModulePromise;
     resetFakeSync("definitive-rejection");
     fakeSyncState.blobs.set("stable-capture-id", new Blob(["bad"], { type: "image/jpg" }));
@@ -264,12 +258,6 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.uploadAttempts).toEqual([]);
     expect(fakeSyncState.rpcCalls).toEqual([]);
 
-    resetFakeSync("definitive-rejection");
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: () => null } });
-    await syncPendingReadings(true);
-    expect(fakeSyncState.queue[0]).toMatchObject({ status: "rejected", lastError: expect.stringContaining("غير مصرح") });
-    expect(fakeSyncState.uploadAttempts).toEqual([]);
-    expect(fakeSyncState.rpcCalls).toEqual([]);
   });
 
   test("401 refreshes once, then either synchronizes or rejects", async () => {
@@ -342,7 +330,7 @@ describe("meter reading lifecycle contracts", () => {
     const page = await readPageSource();
     const schedulerCall = page.indexOf("return startMeterReadingSync();");
     const effectStart = page.lastIndexOf("useEffect(() => {", schedulerCall);
-    const effectEnd = page.indexOf("}, [user?.id, permissionsLoaded]);", effectStart);
+    const effectEnd = page.indexOf("}, [user?.id]);", effectStart);
     expect(effectStart).toBeGreaterThanOrEqual(0);
     expect(effectEnd).toBeGreaterThan(effectStart);
     const syncSource = await readSyncSource();
@@ -377,6 +365,16 @@ describe("meter reading lifecycle contracts", () => {
     expect(capture).toContain("setFormError(err instanceof Error ? err.message : 'تعذر تحليل صورة العداد')");
     expect(capture).toContain("finally");
     expect(capture).toContain("setOcrProcessing(false)");
+  });
+
+  test("the capture and save handlers guard the role and manual exception before persistence", async () => {
+    const source = await readPageSource();
+    expect(source).toContain("const canCapture = role === 'meter_reader'");
+    expect(section(source, "const handleCapture = async", "const save = async"))
+      .toContain("if (!canCapture || !selectedMeter) return;");
+    const save = section(source, "const save = async", "const reviewReading = async");
+    expect(save).toContain("if (!canCapture || (manualEntry && !canException)");
+    expect(save.indexOf("if (!canCapture")).toBeLessThan(save.indexOf("await addPendingReading"));
   });
 
   test("save validates photo, value, confidence, identity, and monotonic reading before persistence", async () => {

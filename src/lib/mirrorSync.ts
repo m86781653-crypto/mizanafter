@@ -1,7 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { validateEvidenceImage } from "./evidenceValidation";
-import { readCachedPermissions } from "./permissionCache";
 import { idbAddQueue, idbAddQueueWithPhoto, idbDeleteQueuePhotoIfOwned, idbGetAllOwnedQueue, idbGetStrict, idbPutQueueIfOwned, requestPersistentStorage, STORE_BLOBS } from "./mirrorOfflineDb";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -59,8 +58,6 @@ function errorMessage(error: unknown): string {
 
 
 const MAX_ATTEMPTS = 5;
-const CAPTURE_FORBIDDEN = "غير مصرح لك بإرسال القراءات — الصلاحية محصورة في قارئ العدادات";
-const EXCEPTION_FORBIDDEN = "غير مصرح لك بإرسال قراءة يدوية استثنائية";
 
 function errorStatus(error: unknown): number | undefined {
   if (typeof error !== "object" || error === null) return;
@@ -84,14 +81,6 @@ export function classifyError(error: unknown): "retryable" | "rejected" {
       /row[- ]level security|access denied|permission denied/.test(message) ||
       (message.includes("invalid") && message.includes("reading"))) return "rejected";
   return "retryable";
-}
-
-function assertCachedCapturePermission(ownerUserId: string, source: PendingReading["readingSource"]) {
-  const permissions = readCachedPermissions(ownerUserId);
-  if (!permissions?.includes("meter.capture")) throw new RejectedReading(CAPTURE_FORBIDDEN);
-  if (source === "MANUAL" && !permissions.includes("meter.exception")) {
-    throw new RejectedReading(EXCEPTION_FORBIDDEN);
-  }
 }
 
 async function currentSessionUserId(): Promise<string> {
@@ -138,7 +127,6 @@ export async function addPendingReading(
   }
   const ownerUserId = await currentSessionUserId();
   if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) throw new RejectedReading("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
-  assertCachedCapturePermission(ownerUserId, input.readingSource);
   await requestPersistentStorage();
   await assertCurrentSessionOwner(ownerUserId);
   const businessDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Aden" }).format(new Date(input.readingDate));
@@ -159,7 +147,6 @@ export async function addPendingReading(
     photoType: photo?.type,
   };
   await assertCurrentSessionOwner(ownerUserId);
-  assertCachedCapturePermission(ownerUserId, input.readingSource);
   if (photo) await idbAddQueueWithPhoto(item as PendingReading & {ownerUserId:string}, photo);
   else await idbAddQueue(item as PendingReading & {ownerUserId:string});
   notify();
@@ -189,7 +176,6 @@ async function uploadEvidence(item: PendingReading, blob: Blob, client: UserBoun
 }
 
 async function sendReading(item: PendingReading, ownerUserId: string, blob: Blob | null) {
-  assertCachedCapturePermission(ownerUserId, item.readingSource);
   const client = await createUserBoundClient(ownerUserId);
   let imagePath: string | null = null;
   if (blob) {
@@ -198,7 +184,6 @@ async function sendReading(item: PendingReading, ownerUserId: string, blob: Blob
     imagePath = await uploadEvidence(item, blob, client, ownerUserId);
   }
   await assertCurrentSessionOwner(ownerUserId);
-  assertCachedCapturePermission(ownerUserId, item.readingSource);
   const { error, status } = await client.rpc("mrx_capture_meter_reading", {
     p_meter_id: item.meterId,
     p_reading_value: item.current,
@@ -220,7 +205,6 @@ async function sendReading(item: PendingReading, ownerUserId: string, blob: Blob
 
 async function syncOne(item: PendingReading, ownerUserId: string) {
   if (item.ownerUserId !== ownerUserId) throw new RejectedReading("OWNER_MISMATCH");
-  assertCachedCapturePermission(ownerUserId, item.readingSource);
   if (item.attempts >= MAX_ATTEMPTS) throw new RejectedReading(item.lastError ?? "MAX_ATTEMPTS");
   const blob = item.hasPhoto ? await idbGetStrict<Blob>(STORE_BLOBS, item.clientId) : undefined;
   if ((item.hasPhoto || item.readingSource === "OCR") && !blob) {
