@@ -105,3 +105,6 @@ This update documents reported Production results and inspected repository/GitHu
 
 - G8 Self-Contained Production Upgrade Applied (Version 20261208140013) & Verified — Owner Approved.
 - G8 Contract Gap Closure Applied (Version 20261208145916) & Verified — Owner Approved.
+
+- - OPS-FU-02 frontend role-based authorization & sync fix deployed (2026-12-10).
+  - 
