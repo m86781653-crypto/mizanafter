@@ -1,3 +1,4 @@
+import { idbDeleteOwnedQueueWithPhoto } from '../../src/lib/mirrorOfflineDb';
 import { addPendingReading, getPendingReadings, startMeterReadingSync, syncPendingReadings } from '../../src/lib/mirrorSync';
 import { supabase } from '../../src/lib/supabase';
 import { queueMRXCapture, listPendingMRXCaptures, syncMRXCapture, type MRXCapture } from '../../src/lib/mrxOfflineQueue';
@@ -277,6 +278,7 @@ declare global {
       sync: typeof syncPendingReadings;
       startSync: typeof startMeterReadingSync;
       hasPhoto: typeof hasPhoto;
+      deleteOwned: typeof idbDeleteOwnedQueueWithPhoto;
       setTestUser: typeof setTestUser;
       seedLegacyUnownedReading: typeof seedLegacyUnownedReading;
       readAllPendingReadings: typeof readAllPendingReadings;
@@ -298,6 +300,7 @@ window.mrxTest = {
   sync: syncPendingReadings,
   startSync: startMeterReadingSync,
   hasPhoto,
+  deleteOwned: idbDeleteOwnedQueueWithPhoto,
   setTestUser,
   seedLegacyUnownedReading,
   readAllPendingReadings,

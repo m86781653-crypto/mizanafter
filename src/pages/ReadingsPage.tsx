@@ -11,8 +11,8 @@ import { StatCard } from '@/components/ui/StatCard';
 import { MeterCamera } from '@/components/MeterCamera';
 import { recognizeMeterImage } from '@/lib/meter-ocr';
 import { addPendingReading, getPendingReadings, startMeterReadingSync, subscribeToMeterQueue, syncPendingReadings, type PendingReading } from '@/lib/mirrorSync';
-import { readFieldCache, saveFieldCache } from '@/lib/mirrorOfflineDb';
-import { formatNumber, formatRelativeTime, readingStatusLabels, syncStatusLabels } from '@/lib/utils';
+import { idbDeleteOwnedQueueWithPhoto, readFieldCache, saveFieldCache } from '@/lib/mirrorOfflineDb';
+import { formatDateTime, formatNumber, formatRelativeTime, readingStatusLabels, syncStatusLabels } from '@/lib/utils';
 import type { Customer, Meter, MeterReading } from '@/types';
 import { toast } from 'sonner';
 
@@ -21,6 +21,13 @@ type RosterCache = {
   meters: MeterWithCustomer[];
   readings: MeterReading[];
 };
+
+// Catalog grants plus the legacy super_admin alias. The governance migration
+// removes the earlier project_manager grant when it rebuilds the role.
+const meterExceptionRoles: readonly string[] = [
+  'platform_admin', 'super_admin', 'tenant_manager', 'operations_officer',
+  'operations_maintenance', 'data_exception_officer',
+];
 
 const cacheKey = (projectId: string) => `field-roster:${projectId}`;
 
@@ -31,6 +38,9 @@ function normalizeSearch(value: string) {
 export function ReadingsPage() {
   const { currentProject } = useProject();
   const { profile, user, session, loading: authLoading } = useAuth();
+  const role = profile?.role;
+  const canCapture = role === 'meter_reader';
+  const canException = role !== undefined && meterExceptionRoles.includes(role);
   const realtimeUserId = authLoading ? undefined : user?.id;
   const realtimeToken = authLoading ? undefined : session?.access_token;
   const [meters, setMeters] = useState<MeterWithCustomer[]>([]);
@@ -93,6 +103,7 @@ export function ReadingsPage() {
   }, [refreshQueue]);
 
   useEffect(() => {
+    if (!user?.id) return;
     return startMeterReadingSync();
   }, [user?.id]);
 
@@ -242,7 +253,7 @@ export function ReadingsPage() {
   };
 
   const handleCapture = async (file: File, previewUrl: string) => {
-    if (!selectedMeter) return;
+    if (!canCapture || !selectedMeter) return;
     setCapturedPhoto({ file, previewUrl });
     setForm((f) => ({ ...f, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' }));
     setFormError(null);
@@ -279,7 +290,7 @@ export function ReadingsPage() {
   };
 
   const save = async () => {
-    if (!selectedMeter || !currentProject || !profile || !user?.id) return;
+    if (!canCapture || (manualEntry && !canException) || !selectedMeter || !currentProject || !profile || !user?.id) return;
     setFormError(null);
     if (alreadyReadToday) { setFormError('لا يمكن تسجيل أكثر من قراءة لنفس العداد في نفس التاريخ.'); return; }
     if (!capturedPhoto) { setFormError('تصوير العداد مطلوب قبل الحفظ.'); return; }
@@ -335,6 +346,8 @@ export function ReadingsPage() {
         if (latest?.status === 'synced') {
           toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
           void load();
+        } else if (latest?.status === 'rejected') {
+          toast.warning('توقفت مزامنة القراءة. يمكنك تصديرها أو حذفها من قسم القراءات المرفوضة.');
         } else {
           const detail = latest?.lastError ? ` التفاصيل: ${latest.lastError}` : '';
           toast.warning(`حُفظت القراءة والصورة محلياً، لكن لم يتأكد اكتمال المزامنة. ستبقى محفوظة لإعادة المحاولة.${detail}`);
@@ -377,14 +390,41 @@ export function ReadingsPage() {
   };
 
   const consumption = selectedMeter && form.reading_value ? Math.max(Number(form.reading_value) - Number(selectedMeter.last_reading), 0) : 0;
-  const unresolvedQueue = queuedReadings.filter((item) => item.status !== 'synced');
+  const ownedQueue = queuedReadings.filter(item => user?.id && item.ownerUserId === user.id && item.projectId === currentProject?.id);
+  const rejectedQueue = ownedQueue.filter(item => item.status === 'rejected');
+  const unresolvedQueue = ownedQueue.filter(item => item.status !== 'synced' && item.status !== 'rejected');
   const failedQueueCount = unresolvedQueue.filter((item) => item.status === 'failed').length;
   const conflictQueueCount = unresolvedQueue.filter((item) => item.status === 'conflict').length;
   const retryableQueueCount = unresolvedQueue.filter((item) => item.status === 'pending' || item.status === 'failed').length;
 
+  const exportRejected = (item: PendingReading) => {
+    if (item.status !== 'rejected' || !user?.id || item.ownerUserId !== user.id) return;
+    const { meterNumber, current, readingDate, readingSource } = item;
+    const url = URL.createObjectURL(new Blob([
+      JSON.stringify({ meterNumber, current, readingDate, readingSource }, null, 2),
+    ], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'mizan-rejected-reading.json';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
+
+  const deleteRejected = async (item: PendingReading) => {
+    if (item.status !== 'rejected' || !user?.id || item.ownerUserId !== user.id ||
+        !window.confirm('هل تريد حذف هذه القراءة وصورتها من هذا الجهاز؟')) return;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user.id !== item.ownerUserId) return;
+      await idbDeleteOwnedQueueWithPhoto(item.clientId, item.ownerUserId);
+      await refreshQueue();
+    } catch {
+      setQueueSyncError('تعذّر حذف القراءة وصورتها من الجهاز.');
+    }
+  };
+
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
   if (loading) return <LoadingSpinner label="جاري تجهيز سجل القراءة الميداني..." />;
-  if (pageError) return <ErrorState message={pageError} onRetry={load} />;
 
   return (
     <div className="space-y-6 animate-fade-in" dir="rtl">
@@ -416,7 +456,34 @@ export function ReadingsPage() {
         {unresolvedQueue.length > 5 && <p className="text-xs text-neutral-500">تُعرض أول 5 قراءات من أصل {formatNumber(unresolvedQueue.length)} قراءة غير متزامنة.</p>}
       </section>
 
-      <section className="card p-5">
+      {rejectedQueue.length > 0 && <section className="card p-4 space-y-3" aria-label="القراءات المرفوضة">
+        <h2 className="font-bold">القراءات المرفوضة</h2>
+        <ul className="space-y-2">{rejectedQueue.map(item => <li key={item.clientId} className="rounded-lg border p-3">
+          <p className="font-medium">العداد {item.meterNumber}</p>
+          <p className="text-sm text-error-700">{item.lastError || 'رُفضت مزامنة القراءة.'}</p>
+          <time className="text-sm" dateTime={item.readingDate}>{formatDateTime(item.readingDate)}</time>
+          <div className="flex flex-wrap gap-2 mt-2">
+            <button className="btn-secondary" onClick={() => exportRejected(item)}>تصدير JSON</button>
+            <button className="btn-secondary text-error-700" onClick={() => void deleteRejected(item)}>حذف السجل</button>
+          </div>
+        </li>)}</ul>
+      </section>}
+
+      {!canCapture && <p role="status" className="rounded-lg bg-warning-50 p-3 text-warning-900">
+        وضع الاطلاع فقط — تسجيل القراءات محصور في قارئ العدادات
+      </p>}
+
+      {canException && !canCapture && <section className="card p-4 space-y-2">
+        <button type="button" className="btn-secondary" disabled aria-describedby="manual-exception-capture-required">
+          الانتقال إلى الإدخال اليدوي الاستثنائي
+        </button>
+        <p id="manual-exception-capture-required" className="text-sm text-neutral-600">
+          يتطلب تسجيل قراءة يدوية جديدة صلاحية التقاط القراءات وصلاحية الاستثناء معاً.
+        </p>
+      </section>}
+
+      {pageError && <ErrorState message={pageError} onRetry={load} />}
+      {!pageError && canCapture && <section className="card p-5">
         <div className="flex items-center gap-2 mb-4"><Search size={19} className="text-primary-700"/><h2 className="font-bold text-neutral-900">اختر المشترك</h2></div>
         <div className="relative">
           <input
@@ -440,9 +507,9 @@ export function ReadingsPage() {
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
-      {selectedMeter && (
+      {!pageError && canCapture && selectedMeter && (
         <section className="card p-5 space-y-5">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 bg-neutral-50 rounded-xl p-4">
             <div><p className="text-xs text-neutral-400">المشترك</p><p className="font-bold">{selectedMeter.customers.name_ar}</p></div>
@@ -469,12 +536,12 @@ export function ReadingsPage() {
           <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر OCR وكيف تحققت من هوية العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
-          {ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
+          {canException && ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
           {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">يتطلب هذا المسار صلاحية meter.exception وتوثيق السبب. لا يسمح بتسجيل قراءة أقل من القراءة السابقة؛ تعارض انخفاض القراءة ينتظر إجراءً معتمداً منفصلاً.</div>}
 
           <div className="flex gap-3">
             <button className="btn-secondary flex-1" onClick={() => setSelectedMeter(null)}>إلغاء</button>
-            <button className="btn-primary flex-1" disabled={saving || ocrProcessing || alreadyReadToday || !form.reading_value || !capturedPhoto} onClick={save}>
+            <button className="btn-primary flex-1" disabled={saving || ocrProcessing || alreadyReadToday || !form.reading_value || !capturedPhoto || (manualEntry && !canException)} onClick={save}>
               {saving ? <><Loader2 size={17} className="animate-spin"/> جاري الحفظ...</> : <><Save size={17}/> حفظ القراءة</>}
             </button>
           </div>
@@ -485,7 +552,7 @@ export function ReadingsPage() {
         </section>
       )}
 
-      <section>
+      {!pageError && <section>
         <h2 className="text-lg font-bold mb-3">آخر القراءات</h2>
         {readings.length === 0 ? <div className="card"><EmptyState icon={Gauge} title="لا توجد قراءات مسجلة"/></div> :
           <div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b">
@@ -519,7 +586,7 @@ export function ReadingsPage() {
 </td><td className="px-4 py-3 text-xs text-neutral-400">{formatRelativeTime(r.reading_date)}</td></tr>;
             })}
           </tbody></table></div>}
-      </section>
+      </section>}
     </div>
   );
 }

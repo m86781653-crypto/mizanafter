@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { classifyVerificationError, verificationFailureMessage } from "./meter-reading-lifecycle";
 import "./water-production-reconcile.test";
+import { EVIDENCE_IMAGE_MAX_BYTES, validateEvidenceImage } from "./evidenceValidation";
 
 async function readPageSource() {
   return Bun.file(new URL("../pages/ReadingsPage.tsx", import.meta.url)).text();
@@ -42,7 +43,10 @@ const fakeSyncState: {
   rpcResponseLost: boolean;
   loseUploadResponse: boolean;
   loseRpcResponse: boolean;
-  rejectRpcDefinitively: boolean;
+  rpcStatus: number | null;
+  refreshes: number;
+  refreshFails: boolean;
+  recoverAfterRefresh: boolean;
 } = {
   queue: [],
   blobs: new Map(),
@@ -54,7 +58,7 @@ const fakeSyncState: {
   rpcResponseLost: false,
   loseUploadResponse: false,
   loseRpcResponse: false,
-  rejectRpcDefinitively: false,
+  rpcStatus: null, refreshes: 0, refreshFails: false, recoverAfterRefresh: false,
 };
 
 mock.module("./mirrorOfflineDb", () => ({
@@ -89,6 +93,11 @@ mock.module("@/lib/supabase", () => ({
         data: { session: { user: { id: "owner-1" }, access_token: "test-access-token" } },
         error: null,
       }),
+      refreshSession: async () => {
+        fakeSyncState.refreshes++;
+        return fakeSyncState.refreshFails ? { data: { session: null }, error: new Error("expired") }
+          : { data: { session: { user: { id: "owner-1" } } }, error: null };
+      },
       getUser: async (jwt?: string) => ({
         data: { user: { id: jwt === "test-access-token" ? "owner-1" : "owner-1" } },
         error: null,
@@ -119,7 +128,9 @@ mock.module("@supabase/supabase-js", () => ({
     rpc: async (_name: string, args: Record<string, unknown>) => {
       const captureId = String(args.p_client_capture_id);
       fakeSyncState.rpcCalls.push(captureId);
-      if (fakeSyncState.rejectRpcDefinitively) return { data: null, error: { message: "METER_NOT_ACTIVE" } };
+      if (fakeSyncState.rpcStatus && !(fakeSyncState.refreshes && fakeSyncState.recoverAfterRefresh)) {
+        return { data: null, error: { message: "test RPC rejection" }, status: fakeSyncState.rpcStatus };
+      }
       const existing = fakeSyncState.serverRows.get(captureId);
       if (existing) return { data: existing, error: null };
       const row = { id: `server-row-${fakeSyncState.serverRows.size + 1}`, client_capture_id: captureId };
@@ -168,7 +179,10 @@ function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-reje
   fakeSyncState.rpcResponseLost = false;
   fakeSyncState.loseUploadResponse = mode === "upload-timeout";
   fakeSyncState.loseRpcResponse = mode === "rpc-timeout";
-  fakeSyncState.rejectRpcDefinitively = mode === "definitive-rejection";
+  fakeSyncState.rpcStatus = mode === "definitive-rejection" ? 400 : null;
+  fakeSyncState.refreshes = 0;
+  fakeSyncState.refreshFails = false;
+  fakeSyncState.recoverAfterRefresh = false;
 }
 
 function section(source: string, startMarker: string, endMarker: string) {
@@ -203,16 +217,71 @@ describe("meter reading lifecycle contracts", () => {
     const first = await syncPendingReadings(true);
     expect(first.failed).toBe(1);
     expect(fakeSyncState.serverRows.size).toBe(0);
-    expect(fakeSyncState.queue[0]?.status).toBe("failed");
+    expect(fakeSyncState.queue[0]?.status).toBe("rejected");
     expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
 
-    fakeSyncState.rejectRpcDefinitively = false;
-    const second = await syncPendingReadings(true);
-    expect(second.synced).toBe(1);
-    expect(fakeSyncState.serverRows.size).toBe(1);
-    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id", "stable-capture-id"]);
-    expect(fakeSyncState.queue[0]?.status).toBe("synced");
-    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+    fakeSyncState.rpcStatus = null;
+    expect(await syncPendingReadings(true)).toEqual({ synced: 0, failed: 0 });
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
+    expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+  });
+
+  test("permanent failures reject and temporary failures retry", async () => {
+    const { classifyError } = await syncModulePromise;
+    for (const error of [new Error("violates row-level security"), { status: 403 }, { statusCode: "400" },
+      { status: 422 }, "access denied", "permission denied", "invalid meter reading"]) {
+      expect(classifyError(error)).toBe("rejected");
+    }
+    for (const error of [{ status: 500 }, { statusCode: "401" }, "Network error", "fetch failed"]) {
+      expect(classifyError(error)).toBe("retryable");
+    }
+  });
+
+  test("the fifth retryable failure is terminal even during manual retry", async () => {
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.rpcStatus = 500;
+    const { syncPendingReadings } = await syncModulePromise;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await syncPendingReadings(true);
+      expect(fakeSyncState.queue[0]).toMatchObject({ status: attempt < 5 ? "failed" : "rejected", attempts: attempt });
+    }
+    await syncPendingReadings(true);
+    expect(fakeSyncState.rpcCalls).toHaveLength(5);
+  });
+
+  test("invalid stored evidence rejects before upload or RPC", async () => {
+    const { syncPendingReadings } = await syncModulePromise;
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.blobs.set("stable-capture-id", new Blob(["bad"], { type: "image/jpg" }));
+    await syncPendingReadings(true);
+    expect(fakeSyncState.queue[0]?.status).toBe("rejected");
+    expect(fakeSyncState.uploadAttempts).toEqual([]);
+    expect(fakeSyncState.rpcCalls).toEqual([]);
+
+  });
+
+  test("401 refreshes once, then either synchronizes or rejects", async () => {
+    const { syncPendingReadings } = await syncModulePromise;
+    for (const outcome of ["success", "repeated-401", "refresh-failed"]) {
+      resetFakeSync("definitive-rejection");
+      fakeSyncState.rpcStatus = 401;
+      fakeSyncState.recoverAfterRefresh = outcome === "success";
+      fakeSyncState.refreshFails = outcome === "refresh-failed";
+      await syncPendingReadings(true);
+      expect(fakeSyncState.refreshes).toBe(1);
+      expect(fakeSyncState.rpcCalls).toHaveLength(outcome === "refresh-failed" ? 1 : 2);
+      expect(fakeSyncState.queue[0]?.status).toBe(outcome === "success" ? "synced" : "rejected");
+    }
+  });
+
+  test("evidence accepts only nonempty JPEG, PNG, or WebP up to 10 MiB", () => {
+    const atLimit = new Uint8Array(EVIDENCE_IMAGE_MAX_BYTES);
+    for (const type of ["image/jpeg", "image/png", "image/webp"]) {
+      expect(validateEvidenceImage(new Blob([atLimit], { type })).valid).toBe(true);
+    }
+    expect(validateEvidenceImage(new Blob([atLimit, "x"], { type: "image/jpeg" })).valid).toBe(false);
+    expect(validateEvidenceImage(new Blob(["x"], { type: "image/jpg" })).valid).toBe(false);
+    expect(validateEvidenceImage(new Blob([], { type: "image/png" })).valid).toBe(false);
   });
 
   test("lost upload response retries the same object path before recording once", async () => {
@@ -298,6 +367,16 @@ describe("meter reading lifecycle contracts", () => {
     expect(capture).toContain("setOcrProcessing(false)");
   });
 
+  test("the capture and save handlers guard the role and manual exception before persistence", async () => {
+    const source = await readPageSource();
+    expect(source).toContain("const canCapture = role === 'meter_reader'");
+    expect(section(source, "const handleCapture = async", "const save = async"))
+      .toContain("if (!canCapture || !selectedMeter) return;");
+    const save = section(source, "const save = async", "const reviewReading = async");
+    expect(save).toContain("if (!canCapture || (manualEntry && !canException)");
+    expect(save.indexOf("if (!canCapture")).toBeLessThan(save.indexOf("await addPendingReading"));
+  });
+
   test("save validates photo, value, confidence, identity, and monotonic reading before persistence", async () => {
     const source = await readPageSource();
     const save = section(source, "const save = async", "const reviewReading = async");
@@ -362,14 +441,14 @@ describe("meter reading lifecycle contracts", () => {
 
   test("retry reuses the durable queue id for evidence path and governed capture RPC", async () => {
     const source = await readSyncSource();
-    const upload = section(source, "async function uploadEvidence", "async function syncOne");
-    const syncOne = section(source, "async function syncOne", "export async function syncPendingReadings");
+    const upload = section(source, "async function uploadEvidence", "async function sendReading");
+    const sendReading = section(source, "async function sendReading", "async function syncOne");
     expect(upload).toContain('item.projectId + "/" + item.meterId + "/" + item.clientId + "." + ext');
     expect(upload).toContain("upload(path, blob");
     expect(upload).toContain('(error as { statusCode?: unknown }).statusCode === "409"');
-    expect(syncOne).toContain("p_client_capture_id: item.clientId");
-    expect(syncOne).toContain("p_image_url: imagePath");
-    expect(syncOne).not.toContain("supabase.storage.from('meter-readings').remove");
+    expect(sendReading).toContain("p_client_capture_id: item.clientId");
+    expect(sendReading).toContain("p_image_url: imagePath");
+    expect(sendReading).not.toContain("supabase.storage.from('meter-readings').remove");
   });
 
   test("server and timeout errors are classified separately", () => {

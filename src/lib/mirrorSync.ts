@@ -1,12 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
+import { validateEvidenceImage } from "./evidenceValidation";
 import { idbAddQueue, idbAddQueueWithPhoto, idbDeleteQueuePhotoIfOwned, idbGetAllOwnedQueue, idbGetStrict, idbPutQueueIfOwned, requestPersistentStorage, STORE_BLOBS } from "./mirrorOfflineDb";
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 type UserBoundClient = ReturnType<typeof createClient<any, "public">>;
 
-export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "conflict";
+export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "rejected" | "conflict";
 
 export interface PendingReading {
   clientId: string;
@@ -56,6 +57,32 @@ function errorMessage(error: unknown): string {
 }
 
 
+const MAX_ATTEMPTS = 5;
+
+function errorStatus(error: unknown): number | undefined {
+  if (typeof error !== "object" || error === null) return;
+  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  for (const value of [status, statusCode]) {
+    if ((typeof value === "string" && /^\d{3}$/.test(value)) || typeof value === "number") {
+      const code = Number(value);
+      if (code >= 100 && code <= 599) return code;
+    }
+  }
+}
+
+class RejectedReading extends Error {}
+
+export function classifyError(error: unknown): "retryable" | "rejected" {
+  if (error instanceof RejectedReading) return "rejected";
+  const status = errorStatus(error);
+  if (status === 401) return "retryable";
+  const message = errorMessage(error).toLowerCase();
+  if (status === 400 || status === 403 || status === 422 ||
+      /row[- ]level security|access denied|permission denied/.test(message) ||
+      (message.includes("invalid") && message.includes("reading"))) return "rejected";
+  return "retryable";
+}
+
 async function currentSessionUserId(): Promise<string> {
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
@@ -70,7 +97,7 @@ async function createUserBoundClient(ownerUserId: string): Promise<UserBoundClie
   if (error) throw error;
   const session = data.session;
   if (!session?.access_token || session.user.id !== ownerUserId) {
-    throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
+    throw new RejectedReading("OWNER_MISMATCH");
   }
   const client = createClient<any, "public">(supabaseUrl, supabaseAnonKey, {
     accessToken: async () => session.access_token,
@@ -78,19 +105,14 @@ async function createUserBoundClient(ownerUserId: string): Promise<UserBoundClie
   });
   const { data: verified, error: verifyError } = await supabase.auth.getUser(session.access_token);
   if (verifyError) throw verifyError;
-  if (verified.user?.id !== ownerUserId) throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
+  if (verified.user?.id !== ownerUserId) throw new RejectedReading("OWNER_MISMATCH");
   return client;
 }
 
 async function assertCurrentSessionOwner(ownerUserId: string): Promise<void> {
   if (await currentSessionUserId() !== ownerUserId) {
-    throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
+    throw new RejectedReading("OWNER_MISMATCH");
   }
-}
-
-function validImage(blob: Blob) {
-  if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(blob.type)) throw new Error("صيغة صورة العداد غير مدعومة");
-  if (!blob.size || blob.size > 25 * 1024 * 1024) throw new Error("حجم صورة العداد غير صالح");
 }
 
 export async function addPendingReading(
@@ -99,16 +121,19 @@ export async function addPendingReading(
   expectedOwnerUserId?: string
 ) {
   if (!input.projectId || !input.meterId || !input.customerId) throw new Error("بيانات العداد أو المشروع غير مكتملة");
-  if (photo) validImage(photo);
+  if (photo) {
+    const validation = validateEvidenceImage(photo);
+    if (!validation.valid) throw new RejectedReading(validation.error);
+  }
   const ownerUserId = await currentSessionUserId();
-  if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) throw new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
+  if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) throw new RejectedReading("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
   await requestPersistentStorage();
   await assertCurrentSessionOwner(ownerUserId);
   const businessDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Aden" }).format(new Date(input.readingDate));
   const duplicate = (await getPendingReadings()).find((queued) =>
     queued.meterId === input.meterId &&
     new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Aden" }).format(new Date(queued.readingDate)) === businessDate &&
-    queued.status !== "synced"
+    queued.status !== "synced" && queued.status !== "rejected"
   );
   if (duplicate) throw new Error("READING_ALREADY_QUEUED_FOR_DATE");
   const item: PendingReading = {
@@ -150,22 +175,16 @@ async function uploadEvidence(item: PendingReading, blob: Blob, client: UserBoun
   return path;
 }
 
-async function syncOne(item: PendingReading, client: UserBoundClient, ownerUserId: string) {
-  await assertCurrentSessionOwner(ownerUserId);
+async function sendReading(item: PendingReading, ownerUserId: string, blob: Blob | null) {
+  const client = await createUserBoundClient(ownerUserId);
   let imagePath: string | null = null;
-  const blob = item.hasPhoto ? await idbGetStrict<Blob>(STORE_BLOBS, item.clientId) : null;
-  if (item.readingSource === "OCR" && !blob) throw new Error("صورة القراءة غير موجودة محلياً");
-  if (blob) imagePath = await uploadEvidence(item, blob, client, ownerUserId);
-
-  if (item.readingSource === "OCR" && !item.detectedMeterSerialNumber?.trim()) {
-    throw new Error("OCR_METER_IDENTITY_EVIDENCE_MISSING");
+  if (blob) {
+    const validation = validateEvidenceImage(blob);
+    if (!validation.valid) throw new RejectedReading(validation.error);
+    imagePath = await uploadEvidence(item, blob, client, ownerUserId);
   }
-  if (item.readingSource === "MANUAL" && !item.notes?.trim()) {
-    throw new Error("MANUAL_EXCEPTION_REASON_REQUIRED");
-  }
-
   await assertCurrentSessionOwner(ownerUserId);
-  const { error } = await client.rpc("mrx_capture_meter_reading", {
+  const { error, status } = await client.rpc("mrx_capture_meter_reading", {
     p_meter_id: item.meterId,
     p_reading_value: item.current,
     p_reading_date: item.readingDate,
@@ -181,9 +200,48 @@ async function syncOne(item: PendingReading, client: UserBoundClient, ownerUserI
     p_client_capture_id: item.clientId,
     p_detected_meter_number: item.detectedMeterSerialNumber ?? null,
   });
-  if (error) throw error;
+  if (error) throw { message: error.message, status };
 }
 
+async function syncOne(item: PendingReading, ownerUserId: string) {
+  if (item.ownerUserId !== ownerUserId) throw new RejectedReading("OWNER_MISMATCH");
+  if (item.attempts >= MAX_ATTEMPTS) throw new RejectedReading(item.lastError ?? "MAX_ATTEMPTS");
+  const blob = item.hasPhoto ? await idbGetStrict<Blob>(STORE_BLOBS, item.clientId) : undefined;
+  if ((item.hasPhoto || item.readingSource === "OCR") && !blob) {
+    throw new RejectedReading("صورة القراءة غير موجودة محلياً");
+  }
+  if (item.readingSource === "OCR" && !item.detectedMeterSerialNumber?.trim()) {
+    throw new RejectedReading("OCR_METER_IDENTITY_EVIDENCE_MISSING");
+  }
+  if (item.readingSource === "MANUAL" && !item.notes?.trim()) {
+    throw new RejectedReading("MANUAL_EXCEPTION_REASON_REQUIRED");
+  }
+  // Validate old queue entries before binding a client or making a request.
+  if (blob) {
+    const validation = validateEvidenceImage(blob);
+    if (!validation.valid) throw new RejectedReading(validation.error);
+  }
+  try {
+    await sendReading(item, ownerUserId, blob ?? null);
+  } catch (error) {
+    if (errorStatus(error) !== 401) throw error;
+    await assertCurrentSessionOwner(ownerUserId);
+    try {
+      const { data, error: refreshError } = await supabase.auth.refreshSession();
+      if (refreshError || !data.session) throw new RejectedReading("SESSION_REFRESH_FAILED");
+      if (data.session.user.id !== ownerUserId) throw new RejectedReading("OWNER_MISMATCH");
+    } catch (refreshError) {
+      if (refreshError instanceof RejectedReading) throw refreshError;
+      throw new RejectedReading("SESSION_REFRESH_FAILED");
+    }
+    try {
+      await sendReading(item, ownerUserId, blob ?? null);
+    } catch (retryError) {
+      if (errorStatus(retryError) === 401) throw new RejectedReading(errorMessage(retryError));
+      throw retryError;
+    }
+  }
+}
 
 export async function syncPendingReadings(force = false) {
   if (syncing || (typeof navigator !== "undefined" && !navigator.onLine)) return { synced: 0, failed: 0 };
@@ -191,16 +249,16 @@ export async function syncPendingReadings(force = false) {
   let synced = 0, failed = 0;
   try {
     const ownerUserId = await currentSessionUserId();
-    const client = await createUserBoundClient(ownerUserId);
-    for (const item of await getPendingReadings()) {
-      if (item.status === "synced" || item.status === "conflict") continue;
+    // Read only the captured session owner's rows; never rewrite a foreign queue record.
+    for (const item of await idbGetAllOwnedQueue<PendingReading>(ownerUserId)) {
+      if (item.status === "synced" || item.status === "conflict" || item.status === "rejected") continue;
       if (!force && item.status === "failed" && item.lastAttemptAt) {
         const wait = Math.min(15 * 60_000, 30_000 * 2 ** Math.min(item.attempts, 5));
         if (Date.now() - Date.parse(item.lastAttemptAt) < wait) continue;
       }
       try {
         await idbPutQueueIfOwned({ ...item, status: "syncing" }, ownerUserId);
-        await syncOne(item, client, ownerUserId);
+        await syncOne(item, ownerUserId);
         const completed: PendingReading = { ...item, ownerUserId, status: "synced", syncedAt: new Date().toISOString(), lastError: undefined };
         await idbPutQueueIfOwned(completed, ownerUserId);
         if (item.hasPhoto) await idbDeleteQueuePhotoIfOwned(item.clientId, ownerUserId);
@@ -210,12 +268,14 @@ export async function syncPendingReadings(force = false) {
         const conflictReason = lastError.includes("READING_DECREASE_REQUIRES_EXCEPTION")
           ? "READING_DECREASE_REQUIRES_EXCEPTION" as const
           : undefined;
+        const attempts = Math.min(item.attempts + 1, MAX_ATTEMPTS);
+        const rejected = classifyError(error) === "rejected" || attempts >= MAX_ATTEMPTS;
         await idbPutQueueIfOwned({
           ...item,
           ownerUserId,
-          status: conflictReason ? "conflict" : "failed",
+          status: rejected ? "rejected" : conflictReason ? "conflict" : "failed",
           conflictReason,
-          attempts: item.attempts + 1,
+          attempts,
           lastAttemptAt: new Date().toISOString(),
           lastError,
         }, ownerUserId);
