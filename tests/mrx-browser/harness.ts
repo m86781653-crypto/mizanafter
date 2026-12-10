@@ -1,3 +1,4 @@
+import { idbDeleteOwnedQueueWithPhoto } from '../../src/lib/mirrorOfflineDb';
 import { addPendingReading, getPendingReadings, startMeterReadingSync, syncPendingReadings } from '../../src/lib/mirrorSync';
 import { supabase } from '../../src/lib/supabase';
 import { queueMRXCapture, listPendingMRXCaptures, syncMRXCapture, type MRXCapture } from '../../src/lib/mrxOfflineQueue';
@@ -201,6 +202,7 @@ function encodeJwtPart(value: Record<string, unknown>): string {
 }
 
 async function setTestUser(userId: string): Promise<void> {
+  localStorage.setItem(`mizan_permissions_${userId}`,JSON.stringify(['meter.capture','meter.exception']));
   const now = Math.floor(Date.now() / 1000);
   const accessToken = [
     encodeJwtPart({ alg: 'HS256', typ: 'JWT' }),
@@ -277,6 +279,7 @@ declare global {
       sync: typeof syncPendingReadings;
       startSync: typeof startMeterReadingSync;
       hasPhoto: typeof hasPhoto;
+      deleteOwned: typeof idbDeleteOwnedQueueWithPhoto;
       setTestUser: typeof setTestUser;
       seedLegacyUnownedReading: typeof seedLegacyUnownedReading;
       readAllPendingReadings: typeof readAllPendingReadings;
@@ -298,6 +301,7 @@ window.mrxTest = {
   sync: syncPendingReadings,
   startSync: startMeterReadingSync,
   hasPhoto,
+  deleteOwned: idbDeleteOwnedQueueWithPhoto,
   setTestUser,
   seedLegacyUnownedReading,
   readAllPendingReadings,

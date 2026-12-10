@@ -99,20 +99,31 @@ export async function idbPutQueueIfOwned<T extends {clientId:string;ownerUserId?
 }
 
 /** Delete evidence only while the corresponding queue record still belongs to the same user. */
-export async function idbDeleteQueuePhotoIfOwned(clientId:string,ownerUserId:string):Promise<void>{
+export function idbDeleteQueuePhotoIfOwned(clientId:string,ownerUserId:string):Promise<void>{
+  return deleteOwnedQueueEvidence(clientId,ownerUserId,false);
+}
+
+/** Remove the capture and its evidence in a single committed transaction. */
+export function idbDeleteOwnedQueueWithPhoto(clientId:string,ownerUserId:string):Promise<void>{
+  return deleteOwnedQueueEvidence(clientId,ownerUserId,true);
+}
+
+async function deleteOwnedQueueEvidence(clientId:string,ownerUserId:string,deleteQueue:boolean):Promise<void>{
   await openDb().then(db=>new Promise<void>((resolve,reject)=>{
     const transaction=db.transaction([STORE_QUEUE,STORE_BLOBS],"readwrite");
-    const request=transaction.objectStore(STORE_QUEUE).get(clientId);
+    const queue=transaction.objectStore(STORE_QUEUE);
+    const request=queue.get(clientId);
     let rejected=false;
     request.onsuccess=()=>{
       const existing=request.result as {ownerUserId?:string}|undefined;
-      if(!existing||existing.ownerUserId!==ownerUserId){
+      if(!ownerUserId||!existing||existing.ownerUserId!==ownerUserId){
         rejected=true;
         try{transaction.abort();}catch{/* transaction already inactive */}
         reject(new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH"));
         return;
       }
       transaction.objectStore(STORE_BLOBS).delete(clientId);
+      if(deleteQueue)queue.delete(clientId);
     };
     request.onerror=()=>reject(request.error??new Error("MIZAN_OFFLINE_QUEUE_READ_FAILED"));
     transaction.oncomplete=()=>{if(!rejected)resolve();};

@@ -1,3 +1,4 @@
+import { EVIDENCE_IMAGE_TYPES, validateEvidenceImage } from "@/lib/evidenceValidation";
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import { Camera, RefreshCw, Check, AlertCircle, Loader2, Maximize2 } from "lucide-react";
 
@@ -6,15 +7,6 @@ interface MeterCameraProps {
   onClear?: () => void;
   initialPreview?: string;
   disabled?: boolean;
-}
-
-const evidenceImageTypes = ['image/jpeg', 'image/png', 'image/webp'];
-const evidenceImageSizeLimit = 10 * 1024 * 1024;
-
-function evidenceImageError(file: File) {
-  if (!evidenceImageTypes.includes(file.type)) return 'اختر صورة بتنسيق JPEG أو PNG أو WebP.';
-  if (file.size > evidenceImageSizeLimit) return 'حجم الصورة يتجاوز 10 ميغابايت. خفّض دقة التصوير ثم أعد المحاولة.';
-  return null;
 }
 
 async function captureOriginalFrame(video: HTMLVideoElement, stream: MediaStream): Promise<{ file: File; previewUrl: string }> {
@@ -310,10 +302,10 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
     try {
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const { file, previewUrl: newPreview } = await captureOriginalFrame(video, stream);
-      const validationError = evidenceImageError(file);
-      if (validationError) {
+      const validation = validateEvidenceImage(file);
+      if (!validation.valid) {
         URL.revokeObjectURL(newPreview);
-        setError(validationError);
+        setError(validation.error ?? "صورة غير صالحة");
         return;
       }
       const captureMs = performance.now() - captureStart;
@@ -333,9 +325,9 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
     const selectedFile = event.target.files?.[0];
     event.target.value = "";
     if (!selectedFile || disabled || previewUrl) return;
-    const validationError = evidenceImageError(selectedFile);
-    if (validationError) {
-      setError(validationError);
+    const validation = validateEvidenceImage(selectedFile);
+    if (!validation.valid) {
+      setError(validation.error ?? "صورة غير صالحة");
       return;
     }
     const originalFile = new File([selectedFile], selectedFile.name || `meter_${Date.now()}`, {
@@ -390,7 +382,7 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
       <input
         ref={nativeInputRef}
         type="file"
-        accept={evidenceImageTypes.join(",")}
+        accept={EVIDENCE_IMAGE_TYPES.join(",")}
         capture="environment"
         className="hidden"
         onChange={handleSystemCameraCapture}

@@ -252,7 +252,7 @@ test('a non-conflict storage error mentioning already exists is not treated as a
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 });
 
-test('decreasing meter reading enters a durable conflict state and is not automatically resubmitted', async ({ page }) => {
+test('decreasing meter reading returned as HTTP 400 enters durable rejection and is not automatically resubmitted', async ({ page }) => {
   const backend = await installBackend(page, { rejectAsConflict: true });
   await openHarness(page);
   const captureId = await page.evaluate(() => (window as Window & { mrxTest: { queueCapture: () => Promise<string> } }).mrxTest.queueCapture());
@@ -266,7 +266,7 @@ test('decreasing meter reading enters a durable conflict state and is not automa
   const conflict = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string; conflictReason?: string }>> } }).mrxTest.list());
   expect(conflict[0]).toMatchObject({
     clientId: captureId,
-    status: 'conflict',
+    status: 'rejected',
     lastError: 'READING_DECREASE_REQUIRES_EXCEPTION',
     conflictReason: 'READING_DECREASE_REQUIRES_EXCEPTION',
   });
@@ -308,12 +308,12 @@ test('real browser IndexedDB retains evidence after a persistent meter-state rej
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 
   const second = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
-  expect(second).toEqual({ synced: 0, failed: 1 });
-  expect(backend.rpcCalls).toEqual([captureId, captureId]);
+  expect(second).toEqual({ synced: 0, failed: 0 });
+  expect(backend.rpcCalls).toEqual([captureId]);
   expect(backend.serverRows.size).toBe(0);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
   const persisted = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string }>> } }).mrxTest.list());
-  expect(persisted[0]).toMatchObject({ clientId: captureId, status: 'failed' });
+  expect(persisted[0]).toMatchObject({ clientId: captureId, status: 'rejected' });
 });
 
 test('IndexedDB evidence read failures are reported as storage failures, not missing photos', async ({ page }) => {
@@ -507,3 +507,109 @@ test("PendingReading queue isolates users and preserves legacy rows without assi
   });
   expect(backend.rpcCalls).toEqual([result.userBId, result.userAId]);
 });
+
+test('a rejected record and photo survive wrong-owner deletion and transaction abort, then delete together', async ({ page }) => {
+  const backend = await installBackend(page);
+  await openHarness(page);
+  const result = await page.evaluate(async () => {
+    const api = window.mrxTest;
+    const id = await api.queueCapture();
+    localStorage.removeItem('mizan_permissions_browser-test-user');
+    await api.sync(true);
+    const [item] = await api.list();
+    if (item?.status !== 'rejected') throw new Error('Expected a rejected capture');
+
+    const denied = await api.deleteOwned(id, 'different-owner').then(() => false, () => true);
+    const afterDenied = { status:(await api.list())[0]?.status, photo:await api.hasPhoto(id) };
+    const originalDelete = IDBObjectStore.prototype.delete;
+    let abortInjected = false;
+    IDBObjectStore.prototype.delete = function(key) {
+      const request = originalDelete.call(this, key);
+      if (this.name === 'queue') {
+        request.addEventListener('success', () => {
+          abortInjected = true;
+          this.transaction.abort();
+        }, { once:true });
+      }
+      return request;
+    };
+    try {
+      await api.deleteOwned(id,'browser-test-user').then(
+        () => { throw new Error('Aborted deletion resolved'); },
+        () => {},
+      );
+    } finally {
+      IDBObjectStore.prototype.delete = originalDelete;
+    }
+    const afterAbort = { status:(await api.list())[0]?.status, photo:await api.hasPhoto(id) };
+    await api.deleteOwned(id, 'browser-test-user');
+    return { denied, afterDenied, abortInjected, afterAbort };
+  });
+  expect(result).toEqual({
+    denied:true, afterDenied:{status:'rejected',photo:true},
+    abortInjected:true, afterAbort:{status:'rejected',photo:true},
+  });
+  expect(await getDatabaseCounts(page)).toEqual({queue:0, blobs:0});
+  expect(backend.uploadCalls).toEqual([]);
+  expect(backend.rpcCalls).toEqual([]);
+});
+
+for (const scenario of [
+  { role: 'project_manager', mode: 'online', capture: false },
+  { role: 'meter_reader', mode: 'online', capture: true },
+  { role: 'meter_reader', mode: 'cached', capture: true },
+  { role: 'meter_reader', mode: 'uncached', capture: false },
+  { role: 'meter_reader', mode: 'denied', capture: false },
+] as const) {
+  const { role, mode, capture } = scenario;
+  test(`readings keep the table visible and guard capture for ${role} (${mode})`, async ({ page }) => {
+    const owner = 'browser-test-user';
+    const project = {id:'project-1',tenant_id:'tenant-1',name_ar:'مشروع الاختبار',status:'active'};
+    const reader = role === 'meter_reader';
+    await installBackend(page);
+    await page.route('https://test.supabase.co/rest/v1/**', async route => {
+      const url = new URL(route.request().url());
+      const fixtures: Record<string, unknown> = {
+        profiles:{id:owner,role,tenant_id:project.tenant_id,project_id:project.id,must_change_password:false},
+        tenants:{id:project.tenant_id,tenant_type:'sub_tenant'},
+        projects:[project],
+        mizan_role_permissions:reader ? [{permission_code:'meter.capture'}] : [{permission_code:'project.read'}],
+        meters:[{id:'meter-1',meter_number:'M-1',serial_number:'SERIAL-1',last_reading:10,customer_id:'customer-1',
+          customers:{name_ar:'مشترك اختبار',phone:''}}],
+        meter_readings:[{id:'reading-1',meter_id:'meter-1',reading_value:10,previous_reading:5,
+          consumption:5,reading_date:'2020-01-02T10:00:00Z',status:'recorded'}],
+      };
+      const resource = url.pathname.split('/').at(-1) ?? '';
+      if (resource === 'mizan_role_permissions') {
+        expect(url.searchParams.get('role_code')).toBe(`eq.${role}`);
+        expect(url.searchParams.get('select')).toBe('permission_code');
+        if (mode === 'denied') {
+          await route.fulfill({status:403,json:{code:'42501',message:'permission denied for table mizan_role_permissions'}});
+          return;
+        }
+        if (mode !== 'online') { await route.abort('internetdisconnected'); return; }
+      }
+      if (resource in fixtures) await route.fulfill({json:fixtures[resource]});
+      else await route.fallback();
+    });
+    await openHarness(page);
+    if (mode !== 'cached' && mode !== 'denied') await page.evaluate(() => localStorage.removeItem('mizan_permissions_browser-test-user'));
+    await page.goto('/');
+    if (!reader) await page.getByRole('navigation').getByRole('button', {name:'قراءة العدادات',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'آخر القراءات'})).toBeVisible();
+    await expect(page.getByRole('row',{name:/SERIAL-1/})).toBeVisible();
+    if (mode === 'denied') {
+      await expect.poll(() => page.evaluate(() => localStorage.getItem('mizan_permissions_browser-test-user'))).toBe('[]');
+    }
+    if (capture) {
+      await page.getByPlaceholder(/ابحث باسم المشترك/).fill('مشترك اختبار');
+      await page.getByRole('button',{name:/مشترك اختبار/}).click();
+      await expect(page.getByRole('heading',{name:'تصوير العداد والتحقق'})).toBeVisible();
+      await expect(page.getByRole('button',{name:'حفظ القراءة'})).toBeVisible();
+    } else {
+      await expect(page.getByText('وضع الاطلاع فقط — تسجيل القراءات محصور في قارئ العدادات')).toBeVisible();
+      await expect(page.getByRole('heading',{name:'تصوير العداد والتحقق'})).toHaveCount(0);
+      await expect(page.getByRole('button',{name:'حفظ القراءة'})).toHaveCount(0);
+    }
+  });
+}
