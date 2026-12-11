@@ -31,10 +31,11 @@ Use zero calls as a planning assumption. Investigate the first unexpected error 
 ## Alternate baseline source (audit table)
 
 ```sql
-SELECT action, count(*), min(created_at), max(created_at)
+SELECT action, count(*) AS events, max(created_at) AS last_event
 FROM public.audit_logs
-WHERE action IN ('WORK_ORDER_ASSIGNED', 'WORK_ORDER_EXECUTED')
-GROUP BY action;
+WHERE created_at >= now() - interval '1 hour'
+GROUP BY action
+ORDER BY action;
 ```
 
 Audit counts cover recorded events. Use Supabase logs for rejected calls and coverage of the other RPCs.

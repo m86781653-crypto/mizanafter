@@ -8,9 +8,11 @@
 
 ## Backup
 
-- [ ] Snapshot A (pg_dump) created and verified restorable.
-- [ ] Snapshot B (PITR checkpoint) recorded.
-- [ ] Snapshot C (schema-only) saved.
+- [x] WAL archiving verified by EVID-OPS-429 (435 archived segments, 0 failures).
+- [x] Logical backup taken (EVID-OPS-431), held by the Owner outside Git.
+- [ ] Snapshot A (pg_dump) — DEFERRED. The work order count was zero, and R1, R2 and R3 were rehearsed.
+- [ ] Snapshot B (PITR checkpoint). PITR is disabled. The Owner accepted the logical backup, WAL archiving and R1/R2/R3 rehearsal for G7.
+- [ ] Snapshot C (schema-only) — DEFERRED for the same zero-work-order baseline and rollback rehearsal.
 - [ ] Staging restore test passed.
 
 ## Staging verification
@@ -18,11 +20,11 @@
 - [x] G7.C isolated local canary in Chromium: 7/7 PASS.
 - [x] G7.C isolated local T17 in Chromium: 6/6 PASS. See the [local verification report](STAGING_CANARY_AND_T17_REPORT.md).
 
-- Firefox status: Deferred to post-deploy manual verification / post-deploy monitoring (Owner decision required).
+- [x] Firefox deferred to post-deploy monitoring (Owner decision, 2026-12-12).
 - Process note: G7.C local full-stack tests were executed prior to explicit staging authorization; local-only, zero production impact.
 
 - [ ] 07_CANARY_E2E_PLAN: all seven scenarios PASS.
-- [ ] 08_T17_MANUAL_UI_SCRIPT: all six tests PASS on both browsers.
+- [ ] 08_T17_MANUAL_UI_SCRIPT: all six authorized Chromium cases PASS under the accepted harness scope for T17.1/T17.2.
 - [ ] Zero regressions in the existing pgTAP suite.
 
 ## Rollback readiness
@@ -30,12 +32,12 @@
 - [x] R1 present and syntax checked in local G6 rehearsal.
 - [x] R2 present and fully commented with the DATA LOSS warning intact.
 - [x] R3 present and syntax checked in local G6 rehearsal.
-- [ ] Owner has signed off on R2 emergency criteria.
+- [x] R2 emergency criteria approved by the Owner (2026-12-12).
 - [ ] Backup verification allows R2 execution if needed.
 
 ## Communication
 
-- [ ] T-24h notification sent to PMs and OMs of the three active tenants.
+- [ ] T-24h notification to PMs and OMs of the three active tenants, due 2026-12-17.
 - [ ] Ops channel members briefed.
 - [ ] OBS-02 disclosed in the notification.
 - [ ] On-call rotation confirmed for the 72-hour observation window.
@@ -51,10 +53,12 @@
 - [ ] Production connection configuration verified in the separately authorized window.
 - [ ] Migration runner ready.
 - [ ] Active users and affected write paths checked in the maintenance window.
-- [ ] Maintenance window announced and accepted.
+- [x] Deployment window set for Friday, 2026-12-18, 02:00–03:00 Aden time.
+- [ ] Maintenance window announced.
 
 ## Known-state acknowledgments
 
+- [x] Zero Backfill reconfirmed (0 work orders).
 - [x] OBS-01 (track_functions=none): use logs and audit events for monitoring.
 - [x] OBS-02 (archived tenant with active project 9e7a82a3-25d0-4930-bb4d-dad77e2fb2c0): read-only state expected under the approved baseline.
 - [x] OBS-03 (viewer in archived tenant): no action.

@@ -60,11 +60,10 @@ SELECT relname, relrowsecurity
 FROM pg_catalog.pg_class
 WHERE oid = 'public.maintenance_work_orders'::regclass;
 
--- Q7: Recorded work order audit events in the last hour.
+-- Q7: Audit events by action in the last hour.
 SELECT action, count(*) AS events, max(created_at) AS last_event
 FROM public.audit_logs
 WHERE created_at >= now() - interval '1 hour'
-  AND action IN ('WORK_ORDER_ASSIGNED', 'WORK_ORDER_EXECUTED')
 GROUP BY action
 ORDER BY action;
 

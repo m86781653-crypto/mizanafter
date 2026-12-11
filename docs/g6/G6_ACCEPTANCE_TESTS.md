@@ -33,7 +33,9 @@
 - T10 proves defense-in-depth (execution blocked) but not layer isolation.
 - T17 ran the maintenance component in Chromium. The harness controlled the active project and held RPC responses to verify stale-response rejection and exactly one UUID assignment request.
 - The component uses the manager/admin rule in M1 and M2. The existing page access map exposes Maintenance to project managers and excludes it for platform admins.
-- T17.1/T17.2: verified via test harness only. Real UI project-switch path unverified. Accepted by Owner: ______
+- T17.1/T17.2: Verified via test harness only (2026-12-12). Real UI project-switch path UNREACHABLE in production because platform_admin role does not have MaintenancePage access. Defensive code verified. Owner acceptance: Mofeed Al-Salami, 2026-12-12.
+- Firefox: Deferred to post-deploy monitoring. Owner decision 2026-12-12.
+- Process deviation: G7.C full-stack local tests executed prior to explicit staging authorization. Local-only, zero production impact. Owner acknowledged.
 - The local project manager lookup also returned the scoped `users` array and the eligible technician UUID.
 - R2 remains commented in the repository. Its transaction was activated in a temporary local copy. The rehearsal verified removal of the UUID overload, column and index, plus restoration of the two legacy function bodies.
 - The first reset recreated the baseline but exited on a local Storage health check routed through the workspace proxy. The reset completed with a PostgreSQL-only stack, all three migrations reapplied, and ACL passed again (7/7).
