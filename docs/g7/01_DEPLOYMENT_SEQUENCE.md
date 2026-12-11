@@ -43,10 +43,12 @@ Verify:
 
 All V2.x must pass. On failure, stop and consult 05_ROLLBACK_TRIGGERS. Allow about 10 minutes. Verify the backup before this step. Emergency removal of the column can lose UUID assignments.
 
-### Step 3 — M3 (report authorization)
+### Step 3 — M3 and M3a (report authorization)
 
-Capture the pre-M3 PM report for P13, then apply
-`supabase/migrations/20261211012000_ops_fix_05_operational_report_authorization.sql`.
+Capture the pre-M3 PM report for P13, then apply both migrations in order.
+
+1. `supabase/migrations/20261211012000_ops_fix_05_operational_report_authorization.sql`
+2. `supabase/migrations/20261211012500_ops_fix_05a_metrics_error_priority.sql`
 
 Verify:
 
@@ -55,6 +57,9 @@ Verify:
 - V3.3: OM calls `mizan_operations_dashboard` → exactly seven keys and no financial fields.
 - V3.4: PM report matches the pre-M3 output for the same period (P13).
 - V3.5: OM dashboard matches the PM report for all seven indicators (P14).
+- V3.6: OM dashboard rejects a different project with `P0001 / REPORT_PROJECT_FORBIDDEN`.
+
+R3a restores the original M3 helper if an M3a-only rollback is authorized. R3 removes the helper when reverting M3. Apply R3a before R3 if the rollback plan calls for both.
 
 All V3.x must pass. On failure, stop and consult 05_ROLLBACK_TRIGGERS. Allow about 10 minutes.
 

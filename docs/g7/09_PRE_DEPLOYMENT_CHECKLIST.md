@@ -23,9 +23,9 @@
 - [x] Firefox deferred to post-deploy monitoring (Owner decision, 2026-12-12).
 - Process note: G7.C local full-stack tests were executed prior to explicit staging authorization; local-only, zero production impact.
 
-- [ ] 07_CANARY_E2E_PLAN: all seven scenarios PASS.
-- [ ] 08_T17_MANUAL_UI_SCRIPT: all six authorized Chromium cases PASS under the accepted harness scope for T17.1/T17.2.
-- [ ] Zero regressions in the existing pgTAP suite.
+- [x] 07_CANARY_E2E_PLAN: all seven scenarios PASS on G7.I local staging.
+- [x] 08_T17_MANUAL_UI_SCRIPT: all six authorized Chromium cases PASS under the accepted harness scope for T17.1/T17.2.
+- [x] Zero new pgTAP regressions against the pre-G6 baseline. Contracts 081, 084 and ACL passed all 34 targeted assertions. The full CLI run retains the same six nonpassing files on both databases. See the [G7.I results](A3_ISOLATION_NOTE.md#g7i-verification).
 
 ## Rollback readiness
 
@@ -59,6 +59,7 @@
 ## Known-state acknowledgments
 
 - [x] Zero Backfill reconfirmed (0 work orders).
+- [x] Production schema recorded as idle since ledger version `20261209200802` (2026-12-09), per the Owner-supplied G7.G evidence.
 - [x] OBS-01 (track_functions=none): use logs and audit events for monitoring.
 - [x] OBS-02 (archived tenant with active project 9e7a82a3-25d0-4930-bb4d-dad77e2fb2c0): read-only state expected under the approved baseline.
 - [x] OBS-03 (viewer in archived tenant): no action.

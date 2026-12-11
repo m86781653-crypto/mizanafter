@@ -1,5 +1,7 @@
+-- CHANGED IN G7: M3 closes OM access to operational_report.
+-- Previous: expected success. Now: expected REPORT_ACCESS_FORBIDDEN.
 begin;
-select plan(10);
+select plan(11);
 
 insert into public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) values
  ('00000000-0000-4000-8000-000000008101','G8 closure central','main_tenant','active',null),
@@ -15,10 +17,13 @@ select throws_ok(
  'a second project is rejected even when archived');
 
 insert into auth.users(id,aud,role,email,raw_user_meta_data) values
- ('00000000-0000-4000-8000-000000008104','authenticated','authenticated','g8-081-operator@test.invalid','{}');
+ ('00000000-0000-4000-8000-000000008104','authenticated','authenticated','g8-081-operator@test.invalid','{}'),
+ ('00000000-0000-4000-8000-000000008110','authenticated','authenticated','g8-081-manager@test.invalid','{}');
 
 insert into public.profiles(id,email,full_name,role,tenant_id,project_id) values
  ('00000000-0000-4000-8000-000000008104','g8-081-operator@test.invalid','G8 closure operator','operations_maintenance',
+  '00000000-0000-4000-8000-000000008102','00000000-0000-4000-8000-000000008103'),
+ ('00000000-0000-4000-8000-000000008110','g8-081-manager@test.invalid','G8 closure manager','project_manager',
   '00000000-0000-4000-8000-000000008102','00000000-0000-4000-8000-000000008103');
 
 insert into public.wells(id,project_id,code,name_ar,status) values
@@ -76,6 +81,10 @@ set local role authenticated;
 select is(public.mizan_finalize_interruption_evidence_upload_intent(
  (current_setting('g8_081.intent')::jsonb->>'id')::uuid)->>'status','committed',
  'authenticated operator can finalize the intended object');
+select throws_ok($q$
+  select public.mizan_operational_report('00000000-0000-4000-8000-000000008103','2025-01-01','2025-01-02')
+$q$,'42501','REPORT_ACCESS_FORBIDDEN','operations maintenance cannot access the full operational report');
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000008110',true);
 select is((public.mizan_operational_report('00000000-0000-4000-8000-000000008103','2025-01-01','2025-01-02')
  ->>'coverage_equivalent_person_days')::numeric,42::numeric,'report exposes theoretical coverage for interruptions starting in range');
 select is(public.mizan_operational_report('00000000-0000-4000-8000-000000008103','2025-01-02','2025-01-03')
