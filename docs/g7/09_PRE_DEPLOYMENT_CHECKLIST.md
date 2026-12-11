@@ -88,3 +88,9 @@
 - [ ] Platform Admin signature on file — WAIVED by the Owner.
 
 See [the recorded authorization](11_GO_NO_GO_CRITERIA.md#deployment-approval-owner-authorization--recorded).
+
+## Production Deployment
+
+- [x] All four migrations applied to production.
+- [x] Post-deployment verification Q0–Q7 passed.
+- [x] Production migration versions recorded in the [migration register](14_MIGRATION_VERSION_LOG.md).

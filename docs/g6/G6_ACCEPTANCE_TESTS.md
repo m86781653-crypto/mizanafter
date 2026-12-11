@@ -39,3 +39,15 @@
 - The local project manager lookup also returned the scoped `users` array and the eligible technician UUID.
 - R2 remains commented in the repository. Its transaction was activated in a temporary local copy. The rehearsal verified removal of the UUID overload, column and index, plus restoration of the two legacy function bodies.
 - The first reset recreated the baseline but exited on a local Storage health check routed through the workspace proxy. The reset completed with a PostgreSQL-only stack, all three migrations reapplied, and ACL passed again (7/7).
+
+## Production Deployment (2026-12-12)
+
+- M1: APPLIED (20261211223148).
+- M2: APPLIED (20261211223456).
+- M3: APPLIED (20261211223720).
+- M3a: APPLIED (20261211224128).
+- Q0–Q7 verification: 8/8 PASS.
+- 24h observation: IN PROGRESS, led by the Owner.
+- Rollback capability: INTACT.
+
+Source: [Owner-reported production deployment](../g7/15_DEPLOYMENT_LOG.md).

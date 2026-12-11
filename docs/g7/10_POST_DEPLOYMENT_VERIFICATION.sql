@@ -9,11 +9,11 @@ BEGIN READ ONLY;
 -- Some Supabase ledgers do not expose installed_on. Show NULL in that case.
 SELECT m.version, m.name, to_jsonb(m)->>'installed_on' AS installed_on
 FROM supabase_migrations.schema_migrations AS m
-WHERE m.version IN (
-  '20261211010000',
-  '20261211011000',
-  '20261211012000',
-  '20261211012500'
+WHERE m.name IN (
+  'ops_fix_01_manual_work_order_authorization',
+  'ops_fix_02_work_order_assignee_identity',
+  'ops_fix_05_operational_report_authorization',
+  'ops_fix_05a_metrics_error_priority'
 )
 ORDER BY m.version;
 
