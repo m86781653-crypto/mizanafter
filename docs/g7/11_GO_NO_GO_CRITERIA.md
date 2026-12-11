@@ -18,23 +18,15 @@
 ## Required GO (all must be 100% PASS)
 
 - [ ] 09_PRE_DEPLOYMENT_CHECKLIST operational prerequisites complete.
-- [ ] 06_COMMUNICATION_PLAN T-24h notification sent.
 - [ ] Backup verified and restore-tested.
 - [ ] Rollback decision matrix briefed to the on-call engineer.
-- [ ] Platform Admin signature recorded.
-- [ ] Separate Owner Deployment Approval is signed and recorded below.
+- [x] Owner deployment authorization and administrative waivers recorded below.
 
-## Deployment window
+## Deployment Window (REVISED)
 
-- Target: Friday, 2026-12-18, 02:00–03:00 Aden time.
-- Avoid: Sunday–Thursday, 08:00–18:00 Aden time.
-- Keep a buffer of at least 30 minutes before the next business activity.
-
-## Final gate (verbal, on record after signatures)
-
-Owner to Platform Admin: “We are go. Confirm rollback readiness.”
-
-Platform Admin: “Rollback ready. Executing 01_DEPLOYMENT_SEQUENCE.”
+- Original: Friday 2026-12-18, 02:00–03:00 Aden.
+- Revised by the Owner on 2026-12-12: execute immediately after pre-flight passes.
+- The Owner elected immediate execution after staging passed. The Owner will review the audit log hourly for the first 24 hours after deployment.
 
 ## Document Approval Signature (RECORDED)
 
@@ -43,24 +35,26 @@ Platform Admin: “Rollback ready. Executing 01_DEPLOYMENT_SEQUENCE.”
 - Decision: GO-DOC
 - Scope: OPS-ROLE-UNIFIED-FIX-DESIGN-01 v2.2 — Documentation Package
 - Baseline: EVID-OPS-427 (ZERO) and EVID-OPS-428 (Greenfield)
-- Note: The Owner approved all 11 G7 documents as a package for staging preparation. Staging execution is a separate authorization. Production deployment additionally requires the staging canary and T17 passes, verified restore, Platform Admin signature and the signed Owner decision below.
+- Note: The Owner approved the original 11-document package for staging preparation. Production authorization and its compensating controls are recorded below.
 
-## Deployment Approval Signatures (Dual-Signer)
+## Deployment Approval (Owner Authorization — RECORDED)
 
-**Status: PENDING.**
+- Owner: Mofeed Al-Salami / مفيد السلامي
+- Authorization method: Direct instruction via G7.L1 message
+- Authorization date: 2026-12-12
 
-| | Owner | Platform Admin |
-|---|---|---|
-| Name | Mofeed Al-Salami / مفيد السلامي | Nizar Al-Salami / نزار السلامي |
-| Signature | ____________________ | ____________________ |
-| Date | ____________ | ____________ |
-| Decision | GO-DEPLOY / NO-GO | GO-DEPLOY / NO-GO |
+Administrative waivers approved by the Owner:
 
-Both signers must record GO-DEPLOY before executing [01_DEPLOYMENT_SEQUENCE](01_DEPLOYMENT_SEQUENCE.md). A NO-GO decision or a missing signature blocks deployment.
+- T-24h notification: WAIVED. The Owner accepts the operational risk.
+- Email alerts: WAIVED. The Owner will check the audit log hourly for the first 24 hours.
+- WhatsApp announcements: WAIVED.
+- Platform Admin second signature: WAIVED.
 
-### Deployment evidence
+Compensating controls:
 
-- Staging canary report: ____________
-- T17 verification: ____________
-- Approved recovery evidence: ____________
-- Notice delivery and monitoring readiness: ____________
+- Independent staging verification by Codex: Canary 7/7, T17 6/6 and zero new pgTAP regressions against the baseline.
+- R1, R2, R3 and R3a verified locally.
+- WAL archiving verified (EVID-OPS-429).
+- Logical backup captured (EVID-OPS-431), held by the Owner outside Git.
+
+Owner acknowledgment: deployment may proceed immediately after the G7.L1 commit and a successful pre-flight.

@@ -38,18 +38,18 @@
 
 ## Communication
 
-- [ ] T-24h notification to PMs and OMs of the three active tenants, due 2026-12-17.
+- [ ] T-24h notification sent — WAIVED by the Owner.
 - [ ] Ops channel members briefed.
-- [ ] OBS-02 disclosed in the notification.
+- [ ] OBS-02 disclosed in the notification — notification waived by the Owner.
 - [ ] On-call rotation confirmed for the 72-hour observation window.
 
 ## Notification Channels
 
-- [x] Automated email routing for PMs, OMs and Ops documented.
-- [x] WhatsApp manual group planned, with the Owner responsible for sending.
-- [ ] Owner activated and tested automated email delivery.
-- [ ] Owner created “ميزان — نشر الصيانة” WhatsApp group.
-- [ ] Owner verified profile email addresses for all affected users.
+- [x] Notification channels waived by the Owner. Email and WhatsApp pre-deployment notifications are waived.
+- [x] Backup strategy accepted: WAL archiving (EVID-OPS-429) and logical JSON backup (EVID-OPS-431), held by the Owner.
+- [x] Single-signer exception authorized by the Owner. The Platform Admin signature is waived.
+- [ ] Email webhook configured — WAIVED by the Owner.
+- [ ] WhatsApp group created — WAIVED by the Owner.
 
 ## Monitoring
 
@@ -57,15 +57,16 @@
 - [x] Alert setup documented in [04b](04b_ALERTS_CONFIG.md).
 - [x] Alternate baseline query uses `public.audit_logs.action`.
 - [ ] Dashboards live and verified.
-- [ ] Automated alerts live and verified by receipt.
+- [ ] Automated alerts live and verified by receipt — WAIVED by the Owner.
+- [x] Owner will review the audit log hourly for the first 24 hours after deployment.
 
 ## Environment
 
 - [ ] Production connection configuration verified in the separately authorized window.
 - [x] Local migration runner ready. See [environment readiness](ENV_READINESS.md).
 - [ ] Active users and affected write paths checked in the maintenance window.
-- [x] Deployment window set for Friday, 2026-12-18, 02:00–03:00 Aden time.
-- [ ] Maintenance window announced.
+- [x] Owner revised the deployment window on 2026-12-12. Execute immediately after the G7.L1 commit and a successful pre-flight.
+- [ ] Maintenance window announced — WAIVED by the Owner.
 
 ## Known-state acknowledgments
 
@@ -79,9 +80,11 @@
 
 - [ ] Operational prerequisites above complete.
 - [x] Owner Document Approval recorded in 11_GO_NO_GO_CRITERIA.md.
-## Signatures (Dual-Signer)
 
-- [ ] Owner: Mofeed Al-Salami.
-- [ ] Platform Admin: Nizar Al-Salami.
+## Signatures
 
-Both signed GO-DEPLOY decisions are required. See [the signature record](11_GO_NO_GO_CRITERIA.md#deployment-approval-signatures-dual-signer). After the gate is complete, follow the [deployment-day runbook](13_DEPLOYMENT_DAY_RUNBOOK.md).
+- [x] Owner authorization: direct instruction, 2026-12-12.
+- [x] Platform Admin signature waived by the Owner.
+- [ ] Platform Admin signature on file — WAIVED by the Owner.
+
+See [the recorded authorization](11_GO_NO_GO_CRITERIA.md#deployment-approval-owner-authorization--recorded).

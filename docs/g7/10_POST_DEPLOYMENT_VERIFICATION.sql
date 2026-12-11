@@ -1,8 +1,21 @@
 -- Post-Deployment Verification — OPS-ROLE-UNIFIED-FIX-DESIGN-01 v2.2
--- Run after M3, during the separately authorized deployment. This script is read-only.
+-- Run after M3a, during the separately authorized deployment. This script is read-only.
 -- Interpret results alongside V1–V3 and the separately captured P13/P14 evidence.
 
 BEGIN READ ONLY;
+
+-- Q0: Migration records on production.
+-- Expected: 4 rows (all OPS migrations applied).
+-- Some Supabase ledgers do not expose installed_on. Show NULL in that case.
+SELECT m.version, m.name, to_jsonb(m)->>'installed_on' AS installed_on
+FROM supabase_migrations.schema_migrations AS m
+WHERE m.version IN (
+  '20261211010000',
+  '20261211011000',
+  '20261211012000',
+  '20261211012500'
+)
+ORDER BY m.version;
 
 -- Q1: Exact function identities and catalog checks for the authorization changes.
 WITH expected(label, signature, expected_body_marker) AS (
@@ -60,10 +73,10 @@ SELECT relname, relrowsecurity
 FROM pg_catalog.pg_class
 WHERE oid = 'public.maintenance_work_orders'::regclass;
 
--- Q7: Audit events by action in the last hour.
+-- Q7: Audit events by action in the last 24 hours.
 SELECT action, count(*) AS events, max(created_at) AS last_event
 FROM public.audit_logs
-WHERE created_at >= now() - interval '1 hour'
+WHERE created_at >= now() - interval '24 hours'
 GROUP BY action
 ORDER BY action;
 
