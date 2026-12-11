@@ -15,6 +15,13 @@ import { MeterCamera } from '@/components/MeterCamera';
 import { formatDateTime, formatDate, formatRelativeTime, formatCurrency, severityLabels, faultStatusLabels, workOrderStatusLabels, workOrderTypeLabels, workOrderPriorityLabels, statusColor } from '@/lib/utils';
 import type { Asset, Fault, Pump, Well, WorkOrder } from '@/types';
 
+interface MaintenanceAssignee {
+  id: string;
+  full_name: string | null;
+  role: string;
+  project_id?: string | null;
+}
+
 type Tab = 'overview' | 'faults' | 'outages' | 'workorders';
 type Interruption = {
   id:string; project_id:string; interruption_number:string; interruption_type:string; severity:string; status:string;
@@ -48,6 +55,8 @@ function maintenanceError(error: unknown, fallback: string): string {
 export function MaintenancePage() {
   const { currentProject } = useProject();
   const { profile } = useAuth();
+  const canManageWorkOrders =
+    profile?.role === 'project_manager' || profile?.role === 'platform_admin';
   const [tab,setTab] = useState<Tab>('overview');
   const [faults,setFaults] = useState<Fault[]>([]);
   const [interruptions,setInterruptions] = useState<Interruption[]>([]);
@@ -75,6 +84,15 @@ export function MaintenancePage() {
   const [executionOrder,setExecutionOrder] = useState<WorkOrder|null>(null);
   const [executionForm,setExecutionForm] = useState<Record<string,string>>({});
 
+  const [assigningOrder, setAssigningOrder] = useState<WorkOrder | null>(null);
+  const [projectAssignees, setProjectAssignees] = useState<MaintenanceAssignee[]>([]);
+  const [assigneesLoading, setAssigneesLoading] = useState(false);
+  const [assigneesError, setAssigneesError] = useState<string | null>(null);
+  const [selectedAssigneeId, setSelectedAssigneeId] = useState('');
+  const [scheduledDateInput, setScheduledDateInput] = useState('');
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+
+  const assignmentSavingRef = useRef(false);
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
@@ -109,6 +127,14 @@ export function MaintenancePage() {
     setEvidenceOcrConfidence(null);
     evidencePendingIntentIdRef.current = null;
     evidencePendingFileRef.current = null;
+    assignmentSavingRef.current = false;
+    setAssigningOrder(null);
+    setProjectAssignees([]);
+    setAssigneesLoading(false);
+    setAssigneesError(null);
+    setSelectedAssigneeId('');
+    setScheduledDateInput('');
+    setAssignmentSaving(false);
     setExecutionOrder(null);
     setExecutionForm({});
     setLoading(Boolean(projectId));
@@ -164,6 +190,7 @@ export function MaintenancePage() {
   const openOrders=useMemo(()=>workOrders.filter(x=>['open','in_progress'].includes(x.status)),[workOrders]);
 
   const openForm=(kind:Tab)=>{
+    if (kind === 'workorders' && !canManageWorkOrders) return;
     setTab(kind);setForm({});setFormError(null);setShow(true);
   };
 
@@ -206,6 +233,7 @@ export function MaintenancePage() {
   const save=async()=>{
     const projectId = currentProject?.id;
     const tabSnapshot = tab;
+    if (tabSnapshot === 'workorders' && !canManageWorkOrders) return;
     const formSnapshot = { ...form };
     const actorId = profile?.id;
     const isCurrent = beginWrite('save', projectId);
@@ -363,14 +391,68 @@ export function MaintenancePage() {
     finally{if (isCurrent()) setEvidenceSaving(false);}
   };
 
-  const assignOrder=async(wo:WorkOrder)=>{
+  const openAssignModal = async (wo: WorkOrder) => {
     const projectId = currentProject?.id;
-    const orderId = wo.id;
+    if (!canManageWorkOrders || !projectId || wo.project_id !== projectId) return;
+    const isCurrent = beginWrite('loadAssignees', projectId);
+    setAssigningOrder(wo);
+    setSelectedAssigneeId(wo.assigned_user_id ?? '');
+    setScheduledDateInput(wo.scheduled_date ?? '');
+    setProjectAssignees([]);
+    setAssigneesError(null);
+    setAssigneesLoading(true);
+    try {
+      const { data, error: listError } = await supabase.rpc('mizan_list_project_users', {
+        p_project_id: projectId,
+      });
+      if (!isCurrent()) return;
+      if (listError) throw listError;
+      const users: MaintenanceAssignee[] = data?.users ?? [];
+      setProjectAssignees(users.filter(
+        (user) => user.role === 'operations_maintenance' && user.project_id === projectId
+      ));
+    } catch (err) {
+      if (isCurrent()) {
+        setAssigneesError(maintenanceError(err, 'تعذر تحميل قائمة مسؤولي التشغيل والصيانة'));
+      }
+    } finally {
+      if (isCurrent()) setAssigneesLoading(false);
+    }
+  };
+
+  const submitAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const projectId = currentProject?.id;
+    if (!canManageWorkOrders || !projectId || !assigningOrder ||
+        assigningOrder.project_id !== projectId || assignmentSavingRef.current ||
+        assigneesLoading || !projectAssignees.some((user) => user.id === selectedAssigneeId)) return;
+
     const isCurrent = beginWrite('assignOrder', projectId);
-    const name=window.prompt('اسم الشخص الذي سيجري الصيانة',wo.assigned_to||'');
-    if(!name?.trim())return;
-    const {error:e}=await supabase.rpc('mizan_assign_work_order',{p_work_order_id:orderId,p_assigned_to:name.trim(),p_scheduled_date:wo.scheduled_date||null});
-    if(e){if(isCurrent())setError(maintenanceError(e, 'تعذر إكمال إجراء الصيانة.'));}else if(isCurrent())await load();
+    assignmentSavingRef.current = true;
+    setAssignmentSaving(true);
+    setAssigneesError(null);
+    try {
+      const { error: assignError } = await supabase.rpc('mizan_assign_work_order', {
+        p_work_order_id: assigningOrder.id,
+        p_assigned_user_id: selectedAssigneeId,
+        p_scheduled_date: scheduledDateInput || null,
+      });
+      if (!isCurrent()) return;
+      if (assignError) throw assignError;
+      await load();
+      if (isCurrent()) {
+        setAssigningOrder(null);
+        setSelectedAssigneeId('');
+        setScheduledDateInput('');
+      }
+    } catch (err) {
+      if (isCurrent()) setAssigneesError(maintenanceError(err, 'فشل إسناد أمر العمل'));
+    } finally {
+      if (isCurrent()) {
+        assignmentSavingRef.current = false;
+        setAssignmentSaving(false);
+      }
+    }
   };
 
   const recordExecution=async()=>{
@@ -477,9 +559,87 @@ export function MaintenancePage() {
 
     {tab==='outages'&&<div className="space-y-3">{interruptions.length===0?<div className="card"><EmptyState icon={Clock3} title="لا توجد توقفات" description="التوقفات التي أنشأها النظام من بلاغات الأعطال، مع أدلة العداد والاستعادة."/></div>:interruptions.map(x=><div className="card p-4" key={x.id}><div className="flex flex-wrap justify-between gap-4"><div><div className="flex gap-2 items-center"><b>{x.interruption_number}</b><Badge status={x.severity} label={severityLabels[x.severity]||'غير محددة'}/><Badge status={x.status} label={interruptionStatuses[x.status]||'غير محددة'}/></div><p className="font-medium mt-2">{interruptionLabels[x.interruption_type]||'توقف خدمة'}</p><p className="text-sm text-neutral-600 mt-1">{x.description||'—'}</p><p className="text-xs text-neutral-400 mt-2">بدأ {formatDate(x.started_at)} · المتأثرون {x.affected_subscribers ?? 'غير محدد'} · الإنتاج المحتمل المتأثر {x.potentially_affected_production_m3 ?? 'يحسب عند الاستعادة'} م³</p></div><div className="flex flex-wrap gap-2">{!x.stop_reading_id&&(x.production_meter_id||x.pump_id)&&<button className="btn-secondary" onClick={()=>openEvidence(x,'stop')}><Camera size={15}/> توثيق قراءة التوقف</button>}{x.status==='open'&&x.stop_reading_id&&!x.restart_reading_id&&<button className="btn-primary" onClick={()=>openEvidence(x,'restart')}><Camera size={15}/> تصوير إعادة التشغيل</button>}</div></div></div>)}</div>}
 
-    {tab==='workorders'&&<div className="space-y-3"><div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('workorders')}><Plus size={18}/> أمر صيانة جديد</button></div>{workOrders.length===0?<div className="card"><EmptyState icon={Wrench} title="لا توجد أوامر صيانة" description="العطل الجديد ينشئ أمراً تصحيحياً تلقائياً." /></div>:workOrders.filter(wo=>!focusedOrder||wo.id===focusedOrder).map(wo=>{const canAssign=profile?.role==='project_manager';const canExecute=['operations_maintenance','maintenance_officer'].includes(profile?.role||'');const canClose=profile?.role==='project_manager';return <div className="card p-4" key={wo.id}><div className="flex flex-wrap justify-between gap-4"><div className="min-w-0"><div className="flex gap-2 items-center flex-wrap"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.priority)} label={'أولوية '+(workOrderPriorityLabels[wo.priority] || 'غير محددة')}/><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||'غير محددة'}/></div><p className="text-sm mt-2">{wo.description||'—'}</p><p className="text-xs text-neutral-500 mt-2 flex items-center gap-2"><UserRound size={13}/>{wo.assigned_to||'لم يخصص منفذ بعد'} {wo.scheduled_date?' · '+wo.scheduled_date:''}</p>{wo.memo_issued_at&&<p className="text-xs text-emerald-600 mt-1">مذكرة صيانة مولدة آلياً · الإصدار {wo.memo_version}</p>}{wo.status==='completed'&&<p className="text-xs text-success-600 mt-1">تم تسجيل التنفيذ والنتيجة — بانتظار إغلاق مدير المشروع.</p>}</div><div className="flex flex-wrap gap-2 h-fit">{canAssign&&wo.status!=='closed'&&wo.status!=='completed'&&wo.status!=='cancelled'&&<button className="btn-secondary" onClick={()=>assignOrder(wo)}>تخصيص المنفذ</button>}<button className="btn-secondary" onClick={()=>printMemo(wo)}><Printer size={16}/> مذكرة صيانة</button>{canExecute&&wo.status==='in_progress'&&<button className="btn-primary" onClick={()=>{setExecutionOrder(wo);setExecutionForm({downtime_hours:'',parts_used:'',cost:String(wo.cost||0),notes:''});}}>تسجيل التنفيذ</button>}{canClose&&wo.status==='completed'&&<button className="btn-primary" onClick={()=>closeOrder(wo)}><CheckCircle2 size={16}/> إغلاق</button>}{wo.status==='open'&&<span className="text-xs text-neutral-500">بانتظار تخصيص المنفذ</span>}</div></div></div>})}</div>}
+    {tab==='workorders'&&<div className="space-y-3">{canManageWorkOrders&&<div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('workorders')}><Plus size={18}/> أمر صيانة جديد</button></div>}{workOrders.length===0?<div className="card"><EmptyState icon={Wrench} title="لا توجد أوامر صيانة" description="العطل الجديد ينشئ أمراً تصحيحياً تلقائياً." /></div>:workOrders.filter(wo=>!focusedOrder||wo.id===focusedOrder).map(wo=>{const canExecute=['operations_maintenance','maintenance_officer'].includes(profile?.role||'');const canClose=profile?.role==='project_manager';return <div className="card p-4" key={wo.id}><div className="flex flex-wrap justify-between gap-4"><div className="min-w-0"><div className="flex gap-2 items-center flex-wrap"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.priority)} label={'أولوية '+(workOrderPriorityLabels[wo.priority] || 'غير محددة')}/><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||'غير محددة'}/></div><p className="text-sm mt-2">{wo.description||'—'}</p><p className="text-xs text-neutral-500 mt-2 flex items-center gap-2"><UserRound size={13}/>{wo.assigned_to||'لم يخصص منفذ بعد'} {wo.scheduled_date?' · '+wo.scheduled_date:''}</p>{wo.memo_issued_at&&<p className="text-xs text-emerald-600 mt-1">مذكرة صيانة مولدة آلياً · الإصدار {wo.memo_version}</p>}{wo.status==='completed'&&<p className="text-xs text-success-600 mt-1">تم تسجيل التنفيذ والنتيجة — بانتظار إغلاق مدير المشروع.</p>}</div><div className="flex flex-wrap gap-2 h-fit">{canManageWorkOrders&&wo.status!=='closed'&&wo.status!=='completed'&&wo.status!=='cancelled'&&<button className="btn-secondary" onClick={()=>void openAssignModal(wo)}>تخصيص المنفذ</button>}<button className="btn-secondary" onClick={()=>printMemo(wo)}><Printer size={16}/> مذكرة صيانة</button>{canExecute&&wo.status==='in_progress'&&<button className="btn-primary" onClick={()=>{setExecutionOrder(wo);setExecutionForm({downtime_hours:'',parts_used:'',cost:String(wo.cost||0),notes:''});}}>تسجيل التنفيذ</button>}{canClose&&wo.status==='completed'&&<button className="btn-primary" onClick={()=>closeOrder(wo)}><CheckCircle2 size={16}/> إغلاق</button>}{wo.status==='open'&&<span className="text-xs text-neutral-500">بانتظار تخصيص المنفذ</span>}</div></div></div>})}</div>}
 
 
+
+    <Modal
+      open={!!assigningOrder && canManageWorkOrders}
+      onClose={() => { if (!assignmentSavingRef.current) setAssigningOrder(null); }}
+      title="تخصيص منفذ أمر الصيانة"
+      size="md"
+    >
+      {assigningOrder && (
+        <form onSubmit={submitAssignment} className="space-y-4">
+          <div className="rounded-xl bg-neutral-50 p-4 text-sm">
+            <b>{assigningOrder.work_order_number}</b>
+            <div className="text-neutral-500 mt-1">{assigningOrder.description || '—'}</div>
+          </div>
+          {assigneesLoading ? (
+            <p role="status" className="text-sm text-neutral-500">جاري تحميل منفذي الصيانة...</p>
+          ) : (
+            <div>
+              <label htmlFor="maintenance-assignee" className="label-field">منفذ الصيانة</label>
+              <select
+                id="maintenance-assignee"
+                className="input-field"
+                value={selectedAssigneeId}
+                disabled={assignmentSaving || projectAssignees.length === 0}
+                onChange={(e) => setSelectedAssigneeId(e.target.value)}
+              >
+                <option value="">اختر منفذ الصيانة</option>
+                {projectAssignees.map((user) => (
+                  <option key={user.id} value={user.id}>{user.full_name ?? user.id}</option>
+                ))}
+              </select>
+              {projectAssignees.length === 0 && !assigneesError && (
+                <p className="text-sm text-neutral-500 mt-2">
+                  لا يوجد حساب مسؤول تشغيل وصيانة في المشروع الحالي.
+                </p>
+              )}
+            </div>
+          )}
+          <div>
+            <label htmlFor="maintenance-scheduled-date" className="label-field">تاريخ التنفيذ المخطط</label>
+            <input
+              id="maintenance-scheduled-date"
+              type="date"
+              dir="ltr"
+              lang="en-US"
+              className="input-field"
+              value={scheduledDateInput}
+              disabled={assignmentSaving}
+              onChange={(e) => setScheduledDateInput(e.target.value)}
+            />
+          </div>
+          {assigneesError && (
+            <div role="alert" className="rounded-lg bg-error-50 p-3 text-sm text-error-700">
+              {assigneesError}
+            </div>
+          )}
+          <div className="flex gap-3">
+            <button
+              type="button"
+              className="btn-secondary flex-1"
+              disabled={assignmentSaving}
+              onClick={() => setAssigningOrder(null)}
+            >
+              إلغاء
+            </button>
+            <button
+              type="submit"
+              className="btn-primary flex-1"
+              disabled={
+                assigneesLoading || assignmentSaving ||
+                !projectAssignees.some((user) => user.id === selectedAssigneeId)
+              }
+            >
+              {assignmentSaving ? 'جاري التخصيص...' : 'اعتماد التخصيص'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
 
     <Modal open={!!executionOrder} onClose={()=>setExecutionOrder(null)} title="تسجيل تنفيذ الصيانة" size="lg">
       {executionOrder&&<div className="space-y-4">
@@ -507,7 +667,7 @@ export function MaintenancePage() {
         <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'استكمال إعادة الخدمة':'التحقق والحفظ وإعادة الخدمة'):'حفظ دليل التوقف'}</button></div>
       </div>}
     </Modal>
-    <Modal open={show} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">
+    <Modal open={show && (tab !== 'workorders' || canManageWorkOrders)} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">
       {tab==='faults'&&<div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div><label className="label-field">نوع العطل *</label><select className="input-field" value={form.fault_type||''} onChange={e=>setForm({...form,fault_type:e.target.value})}><option value="">— اختر —</option><option value="pump_failure">عطل مضخة</option><option value="pipe_leak">تسريب</option><option value="electrical">كهربائي</option><option value="meter_issue">عداد</option><option value="water_quality">جودة المياه</option><option value="other">أخرى</option></select></div>
         <div><label className="label-field">الخطورة</label><select className="input-field" value={form.severity||'medium'} onChange={e=>setForm({...form,severity:e.target.value})}><option value="low">منخفض</option><option value="medium">متوسط</option><option value="high">عالٍ</option><option value="critical">حرج</option></select></div>
