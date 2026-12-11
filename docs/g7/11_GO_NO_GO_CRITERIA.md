@@ -26,7 +26,7 @@
 
 ## Deployment window
 
-- Preferred: Friday, 02:00–03:00 Aden time.
+- Target: Friday, 2026-12-18, 02:00–03:00 Aden time.
 - Avoid: Sunday–Thursday, 08:00–18:00 Aden time.
 - Keep a buffer of at least 30 minutes before the next business activity.
 
@@ -45,12 +45,22 @@ Platform Admin: “Rollback ready. Executing 01_DEPLOYMENT_SEQUENCE.”
 - Baseline: EVID-OPS-427 (ZERO) and EVID-OPS-428 (Greenfield)
 - Note: The Owner approved all 11 G7 documents as a package for staging preparation. Staging execution is a separate authorization. Production deployment additionally requires the staging canary and T17 passes, verified restore, Platform Admin signature and the signed Owner decision below.
 
-## Deployment Approval Signature (PENDING — DO NOT EXECUTE WITHOUT THIS)
+## Deployment Approval Signatures (Dual-Signer)
 
-- Name: ___________________
-- Date: ___________________
-- Decision: GO-DEPLOY / NO-GO
+**Status: PENDING.**
+
+| | Owner | Platform Admin |
+|---|---|---|
+| Name | Mofeed Al-Salami / مفيد السلامي | Nizar Al-Salami / نزار السلامي |
+| Signature | ____________________ | ____________________ |
+| Date | ____________ | ____________ |
+| Decision | GO-DEPLOY / NO-GO | GO-DEPLOY / NO-GO |
+
+Both signers must record GO-DEPLOY before executing [01_DEPLOYMENT_SEQUENCE](01_DEPLOYMENT_SEQUENCE.md). A NO-GO decision or a missing signature blocks deployment.
+
+### Deployment evidence
+
 - Staging canary report: ____________
-- T17 UI report: ____________
-- Backup verification: ____________
-- Platform Admin signature: ____________
+- T17 verification: ____________
+- Approved recovery evidence: ____________
+- Notice delivery and monitoring readiness: ____________

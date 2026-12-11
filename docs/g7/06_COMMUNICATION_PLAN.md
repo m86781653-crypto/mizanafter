@@ -1,10 +1,12 @@
 # Communication Plan — Deployment
 
+Use the [ready-to-copy templates](06a_COMMUNICATION_TEMPLATES.md). The deployment-day timings and send gates are in the [runbook](13_DEPLOYMENT_DAY_RUNBOOK.md).
+
 ## T-24h (day before)
 
 Audience: PMs and OMs in the three active tenants.
 
-Channel: Email and in-app notification.
+Channel: Automated email and a manual WhatsApp message from the Owner.
 
 > Scheduled maintenance: <date> 02:00–03:00 Aden time.
 > Work order creation and assignment may be temporarily unavailable.
@@ -15,7 +17,7 @@ Channel: Email and in-app notification.
 
 Audience: On-call engineer, Platform Admin, Owner.
 
-Channel: Ops Slack channel.
+Channel: Manual WhatsApp update from the Owner.
 
 > Deployment starting in 1 hour. All pre-checks have passed.
 

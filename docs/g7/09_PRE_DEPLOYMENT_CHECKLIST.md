@@ -32,6 +32,7 @@
 - [x] R1 present and syntax checked in local G6 rehearsal.
 - [x] R2 present and fully commented with the DATA LOSS warning intact.
 - [x] R3 present and syntax checked in local G6 rehearsal.
+- [x] R1, R2, R3 and R3a rollback SQL verified locally. See [environment readiness](ENV_READINESS.md).
 - [x] R2 emergency criteria approved by the Owner (2026-12-12).
 - [ ] Backup verification allows R2 execution if needed.
 
@@ -42,16 +43,26 @@
 - [ ] OBS-02 disclosed in the notification.
 - [ ] On-call rotation confirmed for the 72-hour observation window.
 
+## Notification Channels
+
+- [x] Automated email routing for PMs, OMs and Ops documented.
+- [x] WhatsApp manual group planned, with the Owner responsible for sending.
+- [ ] Owner activated and tested automated email delivery.
+- [ ] Owner created “ميزان — نشر الصيانة” WhatsApp group.
+- [ ] Owner verified profile email addresses for all affected users.
+
 ## Monitoring
 
-- [ ] 04_MONITORING_PLAN dashboards live.
-- [ ] Alerts wired to Slack, email and SMS as planned.
-- [ ] Audit query verified as an alternate baseline.
+- [x] Dashboard setup documented in [04a](04a_MONITORING_DASHBOARDS_CONFIG.md).
+- [x] Alert setup documented in [04b](04b_ALERTS_CONFIG.md).
+- [x] Alternate baseline query uses `public.audit_logs.action`.
+- [ ] Dashboards live and verified.
+- [ ] Automated alerts live and verified by receipt.
 
 ## Environment
 
 - [ ] Production connection configuration verified in the separately authorized window.
-- [ ] Migration runner ready.
+- [x] Local migration runner ready. See [environment readiness](ENV_READINESS.md).
 - [ ] Active users and affected write paths checked in the maintenance window.
 - [x] Deployment window set for Friday, 2026-12-18, 02:00–03:00 Aden time.
 - [ ] Maintenance window announced.
@@ -68,7 +79,9 @@
 
 - [ ] Operational prerequisites above complete.
 - [x] Owner Document Approval recorded in 11_GO_NO_GO_CRITERIA.md.
-- [ ] Separate Owner Deployment Approval after staging PASS.
-- [ ] Platform Admin signature recorded.
+## Signatures (Dual-Signer)
 
-After recorded GO-DEPLOY, follow 01_DEPLOYMENT_SEQUENCE.
+- [ ] Owner: Mofeed Al-Salami.
+- [ ] Platform Admin: Nizar Al-Salami.
+
+Both signed GO-DEPLOY decisions are required. See [the signature record](11_GO_NO_GO_CRITERIA.md#deployment-approval-signatures-dual-signer). After the gate is complete, follow the [deployment-day runbook](13_DEPLOYMENT_DAY_RUNBOOK.md).

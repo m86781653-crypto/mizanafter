@@ -42,5 +42,6 @@ Audit counts cover recorded events. Use Supabase logs for rejected calls and cov
 
 ## Alert setup
 
-- Slack/email for any 5xx on a listed RPC.
-- SMS for more than five consecutive errors on any listed RPC.
+- Automated email to the Owner for each 5xx and escalation after more than five consecutive 5xx on a listed RPC.
+- The Owner sends deployment milestone updates manually in WhatsApp.
+- See [dashboard setup](04a_MONITORING_DASHBOARDS_CONFIG.md) and [alert routing](04b_ALERTS_CONFIG.md).
