@@ -552,6 +552,9 @@ jobs:
       - name: Run final maintenance lifecycle contract
         run: supabase test db supabase/tests/032_maintenance_lifecycle_final_contract.test.sql
 
+      - name: Run operations maintenance work order ACL contract
+        run: supabase test db supabase/tests/ops_work_order_acl_contract.test.sql
+
       - name: Run extension schema security contract
         run: supabase test db supabase/tests/033_extension_schema_security_contract.test.sql
 
