@@ -4,3 +4,6 @@
 
 
 <!-- vercel-deploy-trigger: 2026-09-27 -->
+
+---
+_Deployment verification trigger — 2026-12-12 by Mofeed Al-Salami_
