@@ -65,6 +65,7 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
         const messages: Record<string, string> = {
           PERIOD_NOT_ENDED: 'لا يمكن إقفال الفترة قبل نهايتها بتوقيت عدن.',
           PERIOD_OVERLAP: 'تتداخل الفترة مع فترة مقفلة.',
+          UNRESOLVED_METER_READINGS: 'راجع قراءات العدادات المعلّقة في الفترة واحسمها قبل الإقفال.',
           PERIOD_PENDING_RECEIPTS: 'اعتمد إيصالات التحصيل المعلقة في الفترة أو أرجعها قبل الإقفال.',
           PERIOD_GAP: 'يجب أن تبدأ الفترة عند نهاية آخر فترة مقفلة.',
         };

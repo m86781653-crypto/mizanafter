@@ -37,7 +37,12 @@ begin
   if v_auth = 0 or v_permission = 0 or v_existing_capture = 0 or v_inactive_guard = 0 or v_insert = 0 then
     raise exception 'MRX_IDEMPOTENT_RETRY_GUARDS_MISSING';
   end if;
-  if v_invoice_call = 0 or v_customer_guard = 0 or v_serial_guard = 0
+  if v_invoice_call <> 0 or not exists (
+       select 1 from pg_trigger
+       where tgrelid = 'public.meter_readings'::regclass
+         and tgname = 'mizan_bill_reviewed_reading' and tgenabled = 'O'
+         and pg_get_functiondef(tgfoid) like '%private.mizan_issue_invoice_for_reading(%'
+     ) or v_customer_guard = 0 or v_serial_guard = 0
      or v_business_date_guard = 0 or v_serial_identity_guard = 0 then
     raise exception 'MRX_AUTHORITATIVE_BILLING_OR_METER_INVARIANTS_MISSING';
   end if;

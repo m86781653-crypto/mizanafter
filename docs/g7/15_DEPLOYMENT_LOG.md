@@ -22,3 +22,13 @@ The first M1 attempt used an incorrect value type in a manual INSERT into `schem
 ## Migration Version Drift
 
 The production ledger versions differ from the repository versions because `apply_migration` generates timestamps. The Owner confirmed that the SQL content was identical. See the [production migration register](14_MIGRATION_VERSION_LOG.md).
+
+## Frontend Deployment (2026-12-12)
+
+- Branch merged: `ops/g6-implementation` → `main`.
+- Merge commit on `origin/main`: `afdc8bc561b4ea3b321e5bacac4b4419eb77e05a`.
+- Vercel deploy: BLOCKED. GitHub reports “Deployment was blocked” for all three Vercel projects, including `mizanafterv1`.
+- Production URL: `https://mizanafterv1.vercel.app`. The environment's network proxy denied the connection. The new release was not verified on this URL.
+- Cloudflare Workers: the separate production build succeeded for the same merge commit (version `3056302a-ca91-4abe-a99e-a54ec1cc38cb`). It does not confirm the Vercel production alias.
+- Smoke test: BLOCKED before PM sign-in and modal verification. No production test work order was created.
+- Reason: align the frontend with the production database changes M1–M3a.

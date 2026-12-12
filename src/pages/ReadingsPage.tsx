@@ -40,6 +40,7 @@ export function ReadingsPage() {
   const { profile, user, session, loading: authLoading } = useAuth();
   const role = profile?.role;
   const canCapture = role === 'meter_reader';
+  const canReview = role === 'project_manager' || role === 'platform_admin';
   const canException = role !== undefined && meterExceptionRoles.includes(role);
   const realtimeUserId = authLoading ? undefined : user?.id;
   const realtimeToken = authLoading ? undefined : session?.access_token;
@@ -365,6 +366,7 @@ export function ReadingsPage() {
   };
 
   const reviewReading = async (readingId: string, decision: 'confirmed' | 'rejected' | 'waived') => {
+    if (!canReview) return;
     const note = (reviewNotes[readingId] || '').trim();
     if (!note) {
       toast.error('أدخل ملاحظة المراجعة قبل اعتماد القرار.');
@@ -383,7 +385,11 @@ export function ReadingsPage() {
       setReviewNotes((notes) => ({ ...notes, [readingId]: '' }));
       toast.success('تم توثيق قرار مراجعة جودة القراءة.');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'تعذر حفظ قرار المراجعة');
+      if (err && typeof err === 'object' && 'message' in err && err.message === 'READING_INTERVAL_ALREADY_BILLED') {
+        toast.error('شملت فاتورة قراءة لاحقة هذه الفترة. تعذّر تأكيد القراءة حتى لا يُحتسب الاستهلاك مرتين.');
+      } else {
+        toast.error(err instanceof Error ? err.message : 'تعذر حفظ قرار المراجعة');
+      }
     } finally {
       setReviewSaving(null);
     }
@@ -566,7 +572,7 @@ export function ReadingsPage() {
     {r.anomaly_flag && <Badge status="warning" label={r.quality_review_status === 'pending' ? 'مراجعة مطلوبة' : `مراجعة: ${r.quality_review_status}`}/>}
   </div>
   {r.anomaly_flag && r.anomaly_reason && <div className="text-[11px] text-warning-700 mt-1">{r.anomaly_reason}</div>}
-  {r.anomaly_flag && r.quality_review_status === 'pending' && (
+  {canReview && r.quality_review_status === 'pending' && (
     <div className="mt-2 space-y-2 min-w-[260px]">
       <input
         className="input-field text-xs"
@@ -582,7 +588,7 @@ export function ReadingsPage() {
       </div>
     </div>
   )}
-  {r.quality_review_note && <div className="text-[11px] text-neutral-500 mt-1">ملاحظة المراجعة: {r.quality_review_note}</div>}
+  {r.quality_review_note && <div className="text-[11px] text-neutral-500 mt-1">{r.quality_review_note === 'AUTO_CONFIRMED_BY_QUALITY_ENGINE' ? 'تأكيد تلقائي بعد فحص الجودة' : `ملاحظة المراجعة: ${r.quality_review_note}`}</div>}
 </td><td className="px-4 py-3 text-xs text-neutral-400">{formatRelativeTime(r.reading_date)}</td></tr>;
             })}
           </tbody></table></div>}

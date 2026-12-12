@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Scale } from 'lucide-react';
 import { renderInvoicePrint } from '@/lib/invoice-print';
-import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
+import { billingOutstanding, isCollectible, loadBillingRows } from '@/lib/billing-rows';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -23,6 +23,15 @@ import {
   type PendingPaymentDraft,
 } from '@/lib/payment-idempotency';
 
+type BillingInvoice = Invoice & { meters?: { meter_number: string } | null };
+type BillingPayment = Pick<Payment, 'id' | 'receipt_number' | 'amount' | 'collector_name' | 'approval_status' | 'recorded_by' | 'payment_date'> & {
+  customers: Pick<Customer, 'name_ar'> | null;
+};
+
+function meterNumber(invoice: BillingInvoice) {
+  return invoice.print_identity_snapshot?.meter_snapshot?.operational_number || invoice.meters?.meter_number;
+}
+
 type Tab = 'invoices' | 'payments' | 'tariffs';
 
 const paymentApprovalStatusLabels: Record<string,string> = { pending:'بانتظار الاعتماد', approved:'معتمد', rejected:'مرفوض / مُعاد' };
@@ -37,9 +46,9 @@ export function BillingPage() {
   const canApprove = profile?.role === 'project_manager';
   const canManageTariff = profile?.role === 'project_manager';
   const [tab,setTab] = useState<Tab>('invoices');
-  const [invoices,setInvoices] = useState<(Invoice & {customers?:Customer})[]>([]);
+  const [invoices,setInvoices] = useState<BillingInvoice[]>([]);
   const [outstanding, setOutstanding] = useState(0);
-  const [payments,setPayments] = useState<(Payment & {customers?:Customer;invoices?:Invoice})[]>([]);
+  const [payments,setPayments] = useState<BillingPayment[]>([]);
   const [tariffs,setTariffs] = useState<Tariff[]>([]);
   const [tiers,setTiers] = useState<Record<string,TariffTier[]>>({});
   const [search,setSearch] = useState('');
@@ -88,25 +97,44 @@ export function BillingPage() {
     if (!mountedRef.current || activeProjectId.current !== projectId) return;
     const requestId = ++loadGeneration.current;
     const isCurrent = () => mountedRef.current && requestId === loadGeneration.current && activeProjectId.current === projectId;
-    if(!project){
+    if(!project || !projectId){
       setLoading(false);setError(null);return;
+    }
+    if (canRecordPayment && profile?.project_id !== projectId) {
+      setLoading(false);
+      setError('المشروع المحدد غير مرتبط بحساب المحصّل.');
+      return;
     }
     setLoading(true);setError(null);
     try{
-      const today = getYemenBusinessDate();
-      const [inv,pay,tar,report] = await Promise.all([
-        supabase.from('invoices').select('*, customers!fk_invoices_project_customer(name_ar,customer_number,phone)').eq('project_id',projectId).order('issue_date',{ascending:false}),
-        supabase.from('payments').select('*, customers!fk_payments_project_customer(name_ar,customer_number), invoices!fk_payments_project_invoice(invoice_number,grand_total,balance)').eq('project_id',projectId).order('payment_date',{ascending:false}),
-        supabase.from('tariffs').select('*').eq('project_id',projectId).order('effective_from',{ascending:false}),
-        supabase.rpc('mizan_operational_report', {
-          p_project_id: projectId, p_period_start: today, p_period_end: getExclusiveDateEnd(today),
-        }),
+      const [invoiceRows, paymentRows, tar] = await Promise.all([
+        // Oldest first, matching the opening balance order in private.mizan_current_receivables.
+        loadBillingRows<BillingInvoice>((from, to) => supabase.from('invoices')
+          .select(`
+            id, project_id, customer_id, invoice_number, status, issue_date, due_date,
+            billing_period_start, billing_period_end, billing_days, previous_reading,
+            current_reading, consumption_m3, fixed_fee, consumption_fee, total_amount,
+            previous_balance, grand_total, amount_paid, balance, print_identity_snapshot,
+            customers!fk_invoices_project_customer(name_ar,phone),
+            meters!fk_invoices_project_meter(meter_number)
+          `, { count: 'exact' })
+          .eq('project_id', projectId)
+          .order('issue_date', { nullsFirst: false }).order('created_at', { nullsFirst: false }).order('id')
+          .range(from, to).overrideTypes<BillingInvoice[], { merge: false }>(), isCurrent),
+        loadBillingRows<BillingPayment>((from, to) => supabase.from('payments')
+          .select(`
+            id, receipt_number, amount, collector_name, approval_status, recorded_by, payment_date,
+            customers!fk_payments_project_customer(name_ar), invoices!fk_payments_project_invoice(invoice_number)
+          `, { count: 'exact' })
+          .eq('project_id', projectId)
+          .order('payment_date', { ascending: false }).order('id')
+          .range(from, to).overrideTypes<BillingPayment[], { merge: false }>(), isCurrent),
+        canManageTariff
+          ? supabase.from('tariffs').select('*').eq('project_id',projectId).order('effective_from',{ascending:false})
+          : { data: [], error: null },
       ]);
       if(!isCurrent())return;
-      if(inv.error)throw inv.error;
-      if(pay.error)throw pay.error;
       if(tar.error)throw tar.error;
-      if(report.error)throw report.error;
       const nextTiers:Record<string,TariffTier[]>={};
       await Promise.all((tar.data||[]).map(async(t:any)=>{
         const {data,error:e}=await supabase.from('tariff_tiers').select('*').eq('tariff_id',t.id).order('from_m3');
@@ -114,14 +142,14 @@ export function BillingPage() {
         nextTiers[t.id]=(data||[]) as TariffTier[];
       }));
       if(!isCurrent())return;
-      setOutstanding(Number(report.data?.current_outstanding_amount ?? 0));
-      setInvoices((inv.data||[]) as any[]);
-      setPayments((pay.data||[]) as any[]);
+      setOutstanding(billingOutstanding(invoiceRows));
+      setInvoices(invoiceRows.reverse());
+      setPayments(paymentRows);
       setTariffs((tar.data||[]) as Tariff[]);
       setTiers(nextTiers);
     }catch(e){if(isCurrent())setError(e instanceof Error?e.message:'فشل تحميل الفوترة');}
     finally{if(isCurrent())setLoading(false);}
-  },[currentProject?.id,currentProject?.tenant_id,currentProject?.name_ar]);
+  },[currentProject, canManageTariff, canRecordPayment, profile?.project_id]);
 
   useEffect(()=>{
     mountedRef.current = true;
@@ -160,6 +188,23 @@ export function BillingPage() {
     }
     if (loading) return;
     const invoice = invoices.find((item) => item.id === draft.invoiceId);
+    if (invoice?.status === 'void') {
+      // A voided invoice cannot be replayed. Retain its original key for
+      // reconciliation without blocking new payments on other invoices.
+      try {
+        sessionStorage.setItem(storageKey + ':void:' + draft.clientPaymentId, raw);
+        sessionStorage.removeItem(storageKey);
+        setPaymentRetryLocked(false);
+        setShowPaymentForm(false);
+        setPaymentForm({});
+        toast.warning('الفاتورة ملغاة. حُفظت محاولة التحصيل للمراجعة ولم تُرسل مجدداً.');
+      } catch {
+        setFormError('تعذّر حفظ محاولة الفاتورة الملغاة للمراجعة. لم تُرسل أي دفعة.');
+        setPaymentForm({ invoice_id: draft.invoiceId });
+        setShowPaymentForm(true);
+      }
+      return;
+    }
     setPaymentForm({
       invoice_id: draft.invoiceId,
       amount: draft.amount,
@@ -190,14 +235,16 @@ export function BillingPage() {
   const filteredInvoices=useMemo(()=>{
     const q=search.trim().toLocaleLowerCase('ar');
     if(!q)return invoices;
-    return invoices.filter(i=>i.invoice_number.toLocaleLowerCase().includes(q)||(i.customers?.name_ar||'').toLocaleLowerCase().includes(q)||(i.customers?.phone||'').includes(q));
+    return invoices.filter(i=>i.invoice_number.toLocaleLowerCase().includes(q)||(i.customers?.name_ar||'').toLocaleLowerCase().includes(q)||(i.customers?.phone||'').includes(q)||(meterNumber(i)||'').toLowerCase().includes(q));
   },[invoices,search]);
 
   const collected=payments.filter(p=>p.approval_status==='approved').reduce((s,p)=>s+Number(p.amount||0),0);
   const pendingPayments=payments.filter(p=>(p.approval_status??'pending')==='pending').reduce((s,p)=>s+Number(p.amount||0),0);
 
 
+  const paymentInvoiceVoided = invoices.some(i => i.id === paymentForm.invoice_id && i.status === 'void');
   const openPayment=(invoice:Invoice)=>{
+    if (!canRecordPayment || !isCollectible(invoice)) return;
     if (!currentProject?.id || !profile?.id) {
       setFormError('تعذر تحديد المشروع أو المستخدم الحالي؛ لم تُفتح عملية تحصيل جديدة.');
       return;
@@ -246,6 +293,10 @@ export function BillingPage() {
   const recordPayment=async()=>{
     const invoice=invoices.find(i=>i.id===paymentForm.invoice_id);
     if(!invoice){setFormError('الفاتورة غير موجودة');return;}
+    if (!canRecordPayment || invoice.status === 'void') {
+      setFormError('لا يمكن تسجيل التحصيل لهذه الفاتورة.');
+      return;
+    }
     if (!currentProject?.id || !profile?.id) {
       setFormError('تعذر تحديد المشروع أو المستخدم الحالي؛ لم تُرسل عملية التحصيل.');
       return;
@@ -324,6 +375,12 @@ export function BillingPage() {
         } catch {
           // Retain the lock if the durable operation record cannot be cleared.
         }
+      }
+      if (isCurrent() && e && typeof e === 'object' && 'message' in e && e.message === 'INVOICE_VOID') {
+        setShowPaymentForm(false);
+        toast.error('أُلغيت الفاتورة. لم يُسجّل التحصيل.');
+        await fetchData();
+        return;
       }
       if (isCurrent()) setFormError(e instanceof Error?e.message:'تعذر تسجيل التحصيل. ستبقى هوية العملية محفوظة لإعادة المحاولة الآمنة.');
     }finally{if (isCurrent()) setSaving(false);}
@@ -431,9 +488,9 @@ export function BillingPage() {
     </div>
     <div className="flex gap-1 bg-neutral-100 p-1 rounded-xl w-fit">{tabs.map(t=><button key={t.id} onClick={()=>setTab(t.id)} className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm ${tab===t.id?'bg-white text-primary-700 shadow-sm':'text-neutral-500'}`}><t.icon size={16}/>{t.label}<span className="text-xs px-1.5 rounded-full bg-neutral-200">{t.count}</span></button>)}</div>
 
-    {tab==='invoices'&&<><div className="relative max-w-lg"><Search size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400"/><input className="input-field pr-10" placeholder="بحث برقم الفاتورة أو اسم المشترك أو الهاتف..." value={search} onChange={e=>setSearch(e.target.value)}/></div>
-      {filteredInvoices.length===0?<div className="card"><EmptyState icon={Receipt} title="لا توجد فواتير" description="تظهر الفاتورة تلقائياً بعد تسجيل قراءة العداد وحسابها وفق الفترة الفعلية." /></div>:
-      <div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b"><th className="px-4 py-3">الفاتورة</th><th className="px-4 py-3">المشترك</th><th className="px-4 py-3">الفترة</th><th className="px-4 py-3">الاستهلاك</th><th className="px-4 py-3">المتأخرات</th><th className="px-4 py-3">الإجمالي</th><th className="px-4 py-3">المتبقي</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">إجراء</th></tr></thead><tbody className="divide-y">{filteredInvoices.map(inv=><tr key={inv.id}><td className="px-4 py-3 font-semibold">{inv.invoice_number}</td><td className="px-4 py-3">{inv.customers?.name_ar||'—'}</td><td className="px-4 py-3">{formatNumber(inv.billing_days)} يوم</td><td className="px-4 py-3">{formatNumber(inv.consumption_m3)} م³</td><td className="px-4 py-3">{formatCurrency(inv.previous_balance)}</td><td className="px-4 py-3 font-semibold">{formatCurrency(inv.grand_total)}</td><td className="px-4 py-3 font-semibold">{formatCurrency(inv.balance)}</td><td className="px-4 py-3"><Badge status={inv.status} label={invoiceStatusLabels[inv.status]||inv.status}/></td><td className="px-4 py-3"><div className="flex gap-2">{canRecordPayment&&inv.status!=='paid'&&<button className="text-primary-700 text-xs font-semibold" onClick={()=>openPayment(inv)}>تحصيل</button>}<button className="text-neutral-700 text-xs font-semibold" onClick={()=>printInvoice(inv)}>طباعة / PDF</button></div></td></tr>)}</tbody></table></div>}</>}
+    {tab==='invoices'&&<><div className="relative max-w-lg"><Search size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400"/><input className="input-field pr-10" placeholder="بحث برقم الفاتورة أو العداد أو اسم المشترك أو الهاتف..." value={search} onChange={e=>setSearch(e.target.value)}/></div>
+      {filteredInvoices.length===0?<div className="card"><EmptyState icon={Receipt} title="لا توجد فواتير" description="تظهر الفاتورة تلقائياً بعد اعتماد قراءة العداد وحسابها وفق الفترة الفعلية." /></div>:
+      <div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b"><th className="px-4 py-3">الفاتورة</th><th className="px-4 py-3">المشترك</th><th className="px-4 py-3">رقم العداد</th><th className="px-4 py-3">الفترة</th><th className="px-4 py-3">الاستهلاك</th><th className="px-4 py-3">المتأخرات</th><th className="px-4 py-3">الإجمالي</th><th className="px-4 py-3">المتبقي</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">إجراء</th></tr></thead><tbody className="divide-y">{filteredInvoices.map(inv=><tr key={inv.id}><td className="px-4 py-3 font-semibold">{inv.invoice_number}</td><td className="px-4 py-3">{inv.customers?.name_ar||'—'}</td><td className="px-4 py-3"><bdi>{meterNumber(inv)||'—'}</bdi></td><td className="px-4 py-3">{formatNumber(inv.billing_days)} يوم</td><td className="px-4 py-3">{formatNumber(inv.consumption_m3)} م³</td><td className="px-4 py-3">{formatCurrency(inv.previous_balance)}</td><td className="px-4 py-3 font-semibold">{formatCurrency(inv.grand_total)}</td><td className="px-4 py-3 font-semibold">{formatCurrency(inv.balance)}</td><td className="px-4 py-3"><Badge status={inv.status} label={invoiceStatusLabels[inv.status]||inv.status}/></td><td className="px-4 py-3"><div className="flex gap-2">{canRecordPayment&&isCollectible(inv)&&<button className="text-primary-700 text-xs font-semibold" onClick={()=>openPayment(inv)}>تحصيل</button>}<button className="text-neutral-700 text-xs font-semibold" onClick={()=>printInvoice(inv)}>طباعة / PDF</button></div></td></tr>)}</tbody></table></div>}</>}
 
     {tab==='payments'&&(payments.length===0?<div className="card"><EmptyState icon={Wallet} title="لا توجد تحصيلات" description="تظهر التحصيلات هنا بعد تسجيلها من المحصل." /></div>:
       <div className="card overflow-x-auto"><table className="w-full text-sm"><thead><tr className="text-right text-xs text-neutral-400 bg-neutral-50 border-b"><th className="px-4 py-3">الإيصال</th><th className="px-4 py-3">المشترك</th><th className="px-4 py-3">المبلغ</th><th className="px-4 py-3">المحصل</th><th className="px-4 py-3">الحالة</th><th className="px-4 py-3">التاريخ</th>{canApprove&&<th className="px-4 py-3">المراجعة</th>}</tr></thead><tbody className="divide-y">{payments.map(p=><tr key={p.id}><td className="px-4 py-3 font-semibold">{p.receipt_number}</td><td className="px-4 py-3">{p.customers?.name_ar||'—'}</td><td className="px-4 py-3">{formatCurrency(p.amount)}</td><td className="px-4 py-3">{p.collector_name||'—'}</td><td className="px-4 py-3"><Badge status={p.approval_status??'pending'} label={paymentApprovalStatusLabels[p.approval_status??'pending']}/></td><td className="px-4 py-3 text-xs">{formatDate(p.payment_date)}</td>{canApprove&&p.approval_status==='pending'&&p.recorded_by!==profile?.id&&<td className="px-4 py-3"><div className="flex gap-2"><button disabled={saving} onClick={()=>reviewPayment(p.id,'approved')} className="text-success-700 text-xs">اعتماد</button><button disabled={saving} onClick={()=>reviewPayment(p.id,'rejected')} className="text-error-700 text-xs">إرجاع</button></div></td>}</tr>)}</tbody></table></div>)}
@@ -441,9 +498,9 @@ export function BillingPage() {
     {tab==='tariffs'&&<div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tariffs.length===0?<div className="card md:col-span-2"><EmptyState icon={TrendingUp} title="لا توجد تعريفات" description="أنشئ التعرفة التي سيستخدمها النظام تلقائياً عند إصدار الفاتورة."/></div>:tariffs.map(t=><div className="card-hover p-5" key={t.id}><div className="flex justify-between"><div><h3 className="font-bold">{t.name_ar}</h3><p className="text-sm text-neutral-500">{t.customer_type==='residential'?'منزلي':t.customer_type}</p></div>{t.is_active&&<Badge status="active" label="سارية"/>}</div><div className="mt-4 text-sm space-y-2"><div className="flex justify-between"><span>الحد الأساسي للفرد/اليوم</span><b>{formatNumber(t.base_liters_per_person_per_day)} لتر</b></div><div className="flex justify-between"><span>سعر المتر الأساسي</span><b>{formatCurrency(t.base_price_per_m3)}</b></div><div className="flex justify-between"><span>الرسوم الثابتة / الفترة المرجعية</span><b>{formatCurrency(t.fixed_fee)} · {t.reference_period_days} يوم</b></div><div className="border-t pt-2"><p className="text-xs text-neutral-400 mb-1">شرائح ما بعد الحد الأساسي</p>{(tiers[t.id]||[]).map(x=><div key={x.id} className="flex justify-between"><span>{x.to_m3===null ? `أكثر من ${formatNumber(x.from_m3)} م³` : `${formatNumber(x.from_m3)} - ${formatNumber(x.to_m3)} م³`}</span><b>{formatCurrency(x.price_per_m3)}/م³</b></div>)}</div></div></div>)}</div>}
 
     <Modal open={showPaymentForm} onClose={()=>setShowPaymentForm(false)} title="تسجيل تحصيل" size="md">
-      {formError&&<div className="mb-4 p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertCircle size={16} className="inline ml-1"/>{formError}</div>}
-      <div className="space-y-4">{paymentRetryLocked&&<div className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm">هوية هذه العملية محفوظة. أعد إرسال البيانات نفسها حتى لا ينشأ تحصيل مكرر؛ الحقول مقفلة حتى حسم المحاولة.</div>}<div className="bg-neutral-50 rounded-xl p-4 text-sm"><b>{invoices.find(i=>i.id===paymentForm.invoice_id)?.customers?.name_ar}</b><div className="mt-2">المتبقي: <strong>{formatCurrency(invoices.find(i=>i.id===paymentForm.invoice_id)?.balance||0)}</strong></div></div><div><label className="label-field">المبلغ *</label><input type="number" className="input-field text-lg font-bold" disabled={paymentRetryLocked} value={paymentForm.amount||''} onChange={e=>setPaymentForm({...paymentForm,amount:e.target.value})}/></div><div><label className="label-field">طريقة الدفع</label><select className="input-field" disabled={paymentRetryLocked} value={paymentForm.payment_method||'cash'} onChange={e=>setPaymentForm({...paymentForm,payment_method:e.target.value})}>{Object.entries(paymentMethodLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div><div><label className="label-field">مرجع العملية</label><input className="input-field" disabled={paymentRetryLocked} value={paymentForm.reference_number||''} onChange={e=>setPaymentForm({...paymentForm,reference_number:e.target.value})}/></div></div>
-      <div className="flex gap-3 mt-6"><button className="btn-secondary flex-1" onClick={()=>setShowPaymentForm(false)}>إلغاء</button><button className="btn-primary flex-1" disabled={saving} onClick={recordPayment}>{saving?<><Loader2 size={16} className="animate-spin"/> جاري الحفظ...</>:paymentRetryLocked?'إعادة المحاولة الآمنة':'تسجيل التحصيل'}</button></div>
+      {formError&&!paymentInvoiceVoided&&<div className="mb-4 p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertCircle size={16} className="inline ml-1"/>{formError}</div>}
+      <div className="space-y-4">{paymentRetryLocked&&!paymentInvoiceVoided&&<div className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm">هوية هذه العملية محفوظة. أعد إرسال البيانات نفسها حتى لا ينشأ تحصيل مكرر؛ الحقول مقفلة حتى حسم المحاولة.</div>}<div className="bg-neutral-50 rounded-xl p-4 text-sm"><b>{invoices.find(i=>i.id===paymentForm.invoice_id)?.customers?.name_ar}</b><div className="mt-2">المتبقي: <strong>{formatCurrency(invoices.find(i=>i.id===paymentForm.invoice_id)?.balance||0)}</strong></div></div><div><label className="label-field">المبلغ *</label><input type="number" className="input-field text-lg font-bold" disabled={paymentRetryLocked} value={paymentForm.amount||''} onChange={e=>setPaymentForm({...paymentForm,amount:e.target.value})}/></div><div><label className="label-field">طريقة الدفع</label><select className="input-field" disabled={paymentRetryLocked} value={paymentForm.payment_method||'cash'} onChange={e=>setPaymentForm({...paymentForm,payment_method:e.target.value})}>{Object.entries(paymentMethodLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div><div><label className="label-field">مرجع العملية</label><input className="input-field" disabled={paymentRetryLocked} value={paymentForm.reference_number||''} onChange={e=>setPaymentForm({...paymentForm,reference_number:e.target.value})}/></div></div>
+      <div className="flex gap-3 mt-6"><button className="btn-secondary flex-1" onClick={()=>setShowPaymentForm(false)}>إلغاء</button>{paymentInvoiceVoided ? <p role="alert">الفاتورة ملغاة. راجع سجل الدفعات مع مدير المشروع قبل أي تحصيل آخر.</p> : <button className="btn-primary flex-1" disabled={saving} onClick={recordPayment}>{saving?<><Loader2 size={16} className="animate-spin"/> جاري الحفظ...</>:paymentRetryLocked?'إعادة المحاولة الآمنة':'تسجيل التحصيل'}</button>}</div>
     </Modal>
 
     <Modal open={showTariffForm} onClose={()=>setShowTariffForm(false)} title="تعرفة جديدة" size="lg">

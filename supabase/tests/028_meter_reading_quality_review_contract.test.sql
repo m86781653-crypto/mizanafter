@@ -59,11 +59,14 @@ select ok(
 select ok(
   pg_get_functiondef(
     'public.mrx_review_meter_reading(uuid,text,text)'::regprocedure
-  ) like '%METER_REVIEW_FORBIDDEN%'
+  ) like '%REVIEW_FORBIDDEN%'
+  and (select prosecdef and prosrc like '%mizan_can_access_project%'
+         and prosrc not like '%mizan_can_write_project%'
+       from pg_proc where oid = 'public.mrx_review_meter_reading(uuid,text,text)'::regprocedure)
   and pg_get_functiondef(
     'public.mrx_review_meter_reading(uuid,text,text)'::regprocedure
   ) like '%QUALITY_REVIEW_NOTE_REQUIRED%',
-  'quality review requires project write authority and a review note'
+  'review uses scoped definer access and a note without generic write authority'
 );
 
 select ok(

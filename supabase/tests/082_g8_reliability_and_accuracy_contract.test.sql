@@ -20,9 +20,9 @@ insert into public.meters(id,project_id,customer_id,serial_number,installation_d
 insert into public.meter_readings(id,project_id,customer_id,meter_id,reading_date,reading_value,consumption,status) values
  ('00000000-0000-4000-8000-000000008207','00000000-0000-4000-8000-000000008203','00000000-0000-4000-8000-000000008205','00000000-0000-4000-8000-000000008206','2026-01-01 08:00Z',0,0,'recorded'),
  ('00000000-0000-4000-8000-000000008208','00000000-0000-4000-8000-000000008203','00000000-0000-4000-8000-000000008205','00000000-0000-4000-8000-000000008206','2026-01-04 08:00Z',3,3,'recorded');
-insert into public.invoices(id,project_id,customer_id,invoice_number,billing_period_start,billing_period_end,issue_date,grand_total,total_amount,balance,status,meter_id,source_reading_id,current_reading)
+insert into public.invoices(id,project_id,customer_id,invoice_number,billing_period_start,billing_period_end,issue_date,created_at,grand_total,total_amount,balance,status,meter_id,source_reading_id,current_reading)
 values ('00000000-0000-4000-8000-000000008209','00000000-0000-4000-8000-000000008203','00000000-0000-4000-8000-000000008205',
-        'G8-082-OLD','2025-12-01','2025-12-31','2025-12-31 08:00Z',7.4,7.4,7.4,'unpaid','00000000-0000-4000-8000-000000008206','00000000-0000-4000-8000-000000008207',0);
+        'G8-082-OLD','2025-12-01','2025-12-31','2025-12-31 08:00Z','2025-12-31 08:00Z',7.4,7.4,7.4,'unpaid','00000000-0000-4000-8000-000000008206','00000000-0000-4000-8000-000000008207',0);
 
 insert into public.tariffs(id,project_id,name_ar,customer_type,reference_period_days,fixed_fee,
   base_price_per_m3,effective_from,effective_to,is_active,version) values
