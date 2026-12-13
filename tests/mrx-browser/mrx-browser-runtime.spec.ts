@@ -264,12 +264,18 @@ test('decreasing meter reading returned as HTTP 400 enters durable rejection and
   expect(backend.serverRows.size).toBe(0);
   expect(await page.evaluate((id) => (window as Window & { mrxTest: { hasPhoto: (key: string) => Promise<boolean> } }).mrxTest.hasPhoto(id), captureId)).toBe(true);
 
+  await page.reload();
+  await page.waitForFunction(() => Boolean((window as Window & { mrxTest?: unknown }).mrxTest));
   const conflict = await page.evaluate(() => (window as Window & { mrxTest: { list: () => Promise<Array<{ clientId: string; status: string; lastError?: string; conflictReason?: string }>> } }).mrxTest.list());
   expect(conflict[0]).toMatchObject({
     clientId: captureId,
     status: 'rejected',
     lastError: 'READING_DECREASE_REQUIRES_EXCEPTION',
     conflictReason: 'READING_DECREASE_REQUIRES_EXCEPTION',
+    client_capture_id: captureId,
+    lifecycle: 'rejected_durable',
+    error_class: 'permanent_rejection',
+    retry_count: 1,
   });
 
   const second = await page.evaluate(() => (window as Window & { mrxTest: { sync: (force: boolean) => Promise<{ synced: number; failed: number }> } }).mrxTest.sync(true));
@@ -557,7 +563,7 @@ test('a rejected record and photo survive wrong-owner deletion and transaction a
 
 const fieldProject = { id: 'browser-test-project', tenant_id: 'tenant-1', name_ar: 'مشروع الاختبار', status: 'active' };
 
-async function installFieldRole(page: Page, role: 'meter_reader' | 'project_manager' | 'data_exception_officer') {
+async function installFieldRole(page: Page, role: 'meter_reader' | 'project_manager' | 'data_exception_officer' | 'tenant_manager') {
   const permissionRequests: string[] = [];
   await page.route('https://test.supabase.co/rest/v1/**', async route => {
     const resource = new URL(route.request().url()).pathname.split('/').at(-1) ?? '';
@@ -589,9 +595,7 @@ async function openFieldReadings(page: Page, role: string) {
   await expect(page.getByRole('row', { name: /SERIAL-TEST-1/ })).toBeVisible();
 }
 
-test('meter_reader captures an image, saves once, and syncs through Storage and the RPC', async ({ page }) => {
-  const backend = await installBackend(page);
-  const permissionRequests = await installFieldRole(page, 'meter_reader');
+async function installSuccessfulOcr(page: Page) {
   // Isolate OCR output; use the real capture form, IndexedDB, upload and sync path.
   await page.route(/\/src\/lib\/meter-ocr\.ts(?:\?.*)?$/, async route => {
     const response = await route.fetch();
@@ -602,6 +606,35 @@ recognizeMeterImage = async () => ({
   meterNumberMatch: true, detectedMeterSerialNumber: 'SERIAL-TEST-1',
 });` });
   });
+}
+
+test('authorized manual exception retains the photo and requires a reason for an OCR discrepancy', async ({page}) => {
+  const backend = await installBackend(page);
+  await installFieldRole(page, 'tenant_manager');
+  await installSuccessfulOcr(page);
+  await openHarness(page);
+  await openFieldReadings(page, 'tenant_manager');
+  await page.getByPlaceholder(/ابحث باسم المشترك/).fill('مشترك اختبار');
+  await page.getByRole('button', {name: /مشترك اختبار/}).click();
+  const save = page.getByRole('button', {name: 'حفظ القراءة', exact:true});
+  await page.locator('input[type=file]').setInputFiles('tests/fixtures/production-meter-start.png');
+  await expect(save).toBeEnabled();
+  const value = page.getByLabel('القراءة الحالية',{exact:true});
+  await value.fill('124');
+  await expect(save).toBeDisabled();
+  await page.getByRole('button', {name:'الانتقال إلى الإدخال اليدوي الاستثنائي'}).click();
+  await value.fill('124');
+  await expect(save).toBeDisabled();
+  await page.getByPlaceholder(/وثّق سبب/).fill('تأكدت من الرقم التسلسلي والقراءة مباشرة من الصورة');
+  await save.click();
+  await expect.poll(() => backend.rpcMethods).toEqual(['manual_exception']);
+  expect(backend.uploadCalls).toHaveLength(1);
+});
+
+test('meter_reader captures an image, saves once, and syncs through Storage and the RPC', async ({ page }) => {
+  const backend = await installBackend(page);
+  const permissionRequests = await installFieldRole(page, 'meter_reader');
+  await installSuccessfulOcr(page);
   await openHarness(page);
   await openFieldReadings(page, 'meter_reader');
   await page.getByPlaceholder(/ابحث باسم المشترك/).fill('مشترك اختبار');
@@ -611,6 +644,13 @@ recognizeMeterImage = async () => ({
   await expect(save).toBeVisible();
   await expect(save).toBeDisabled();
   await page.locator('input[type=file]').setInputFiles('tests/fixtures/production-meter-start.png');
+  await expect(save).toBeEnabled();
+  const current = page.getByLabel('القراءة الحالية', {exact:true});
+  await current.fill('123.02');
+  await expect(page.getByRole('alert').filter({hasText:'0.01'})).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'الانتقال إلى الإدخال اليدوي الاستثنائي' })).toHaveCount(0);
+  await current.fill('123');
   await expect(save).toBeEnabled();
   await expect(page.getByRole('button', { name: 'الانتقال إلى الإدخال اليدوي الاستثنائي' })).toHaveCount(0);
   await save.click();

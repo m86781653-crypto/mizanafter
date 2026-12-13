@@ -55,19 +55,62 @@ test('report UI closes a period and opens the next from the frozen operational a
   expect(workOrders.ok()).toBe(true);
   const [order] = await workOrders.json();
   expect(order.status).toBe('open');
-  await rpc(manager, 'mizan_assign_work_order', { p_work_order_id: order.id, p_assigned_to: 'Closure operator' });
+  const textAssignment = await request.post(`${root}/rest/v1/rpc/mizan_assign_work_order`, {
+    headers: manager, data: { p_work_order_id: order.id, p_assigned_to: 'Closure operator' },
+  });
+  expect(textAssignment.status()).toBe(403);
+  expect(await textAssignment.json()).toMatchObject({ code: '42501', message: 'WORK_ORDER_TEXT_ASSIGNMENT_DISABLED' });
+  const operatorId = '00000000-0000-4000-8000-000000007807';
+  const assigned = await rpc(manager, 'mizan_assign_work_order', {
+    p_work_order_id: order.id, p_assigned_user_id: operatorId,
+  });
+  expect(assigned).toMatchObject({ id: order.id, assigned_user_id: operatorId, status: 'in_progress' });
   const executed = await rpc(operator, 'mizan_record_work_order_execution', {
     p_work_order_id: order.id, p_downtime_hours: 2, p_cost: 5,
   });
   expect(executed.status).toBe('completed');
   expect((await report(first, next)).open_service_interruption_count).toBe(1);
-  const restored = await rpc(operator, 'mizan_restore_service_interruption', { p_interruption_id: fault.interruption.id });
+  const selfRestore = await request.post(`${root}/rest/v1/rpc/mizan_restore_service_interruption`, {
+    headers: operator, data: { p_interruption_id: fault.interruption.id },
+  });
+  expect(selfRestore.status()).toBe(403);
+  expect(await selfRestore.json()).toMatchObject({ code: '42501', message: 'INTERRUPTION_RESTORE_FORBIDDEN' });
+  expect((await report(first, next)).open_service_interruption_count).toBe(1);
+  const premature = await request.post(`${root}/rest/v1/rpc/mizan_close_work_order`, {
+    headers: manager, data: { p_work_order_id: order.id },
+  });
+  expect(await premature.json()).toMatchObject({ code: '55000', message: 'SERVICE_RESTORATION_REQUIRED' });
+  async function evidence(phase: 'stop' | 'restart') {
+    const image = await readFile('tests/fixtures/production-meter-start.png');
+    const intent = await rpc(operator, 'mizan_create_interruption_evidence_upload_intent', {
+      p_interruption_id: fault.interruption.id, p_evidence_phase: phase, p_idempotency_key: randomUUID(),
+      p_expected_size: image.length, p_expected_content_type: 'image/png', p_reading_value: 500,
+      p_detected_serial_number: 'SEC6PROD', p_ai_confidence: 95, p_ai_model: 'isolated-fixture',
+    });
+    const payload = { p_intent_id: intent.id };
+    await rpc(operator, 'mizan_mark_interruption_evidence_upload_started', payload);
+    const file = await request.post(`${root}/storage/v1/object/meter-readings/${intent.object_path}`, {
+      headers: { ...operator, 'Content-Type': 'image/png' }, data: image,
+    });
+    expect(file.ok(), await file.text()).toBe(true);
+    return rpc(operator, 'mizan_finalize_interruption_evidence_upload_intent', payload);
+  }
+  await evidence('stop');
+  const restart = await evidence('restart');
+  const restored = await rpc(manager, 'mizan_restore_service_interruption', {
+    p_interruption_id: fault.interruption.id, p_restart_reading_id: restart.reading_id,
+  });
   expect(restored.status).toBe('restored');
   expect((await report(first, next)).open_service_interruption_count).toBe(0);
   expect((await rpc(manager, 'mizan_close_work_order', { p_work_order_id: order.id })).status).toBe('closed');
-  const continuing = await rpc(operator, 'mizan_create_work_order', {
-    p_project_id: project, p_description: 'Check asset next period', p_pump_id: pump,
+  const followUp = { p_project_id: project, p_description: 'Check asset next period', p_pump_id: pump };
+  const manual = await request.post(`${root}/rest/v1/rpc/mizan_create_work_order`, {
+    headers: operator, data: followUp,
   });
+  expect(manual.status()).toBe(403);
+  expect(await manual.json()).toMatchObject({ code: '42501', message: 'WORK_ORDER_CREATE_FORBIDDEN_MANUAL' });
+  const continuing = await rpc(manager, 'mizan_create_work_order', followUp);
+  expect(continuing.status).toBe('open');
 
   const clientId = randomUUID();
   const path = `${project}/${meter}/${clientId}.png`;
@@ -82,6 +125,7 @@ test('report UI closes a period and opens the next from the frozen operational a
     p_ai_confidence: 98, p_ai_model: 'isolated-fixture', p_detected_meter_number: 'SEC6SERIAL',
     p_client_capture_id: clientId,
   });
+  expect(reading.quality_review_status).toBe('not_required');
   const invoiceResponse = await request.get(`${root}/rest/v1/invoices?source_reading_id=eq.${reading.id}&select=id,balance`, {
     headers: manager,
   });
@@ -110,6 +154,10 @@ test('report UI closes a period and opens the next from the frozen operational a
   await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
   const start = page.getByLabel('بداية الفترة');
   const end = page.getByLabel('نهاية الفترة');
+  await end.fill(next);
+  await start.fill(first);
+  await expect(page.getByText('لا يمكن إقفال الفترة قبل نهايتها بتوقيت عدن.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'إقفال الفترة وتثبيت النتيجة' })).toBeDisabled();
   await end.fill(first);
   await start.fill(first);
   await page.getByRole('button', { name: 'إقفال الفترة وتثبيت النتيجة' }).click();
@@ -117,6 +165,7 @@ test('report UI closes a period and opens the next from the frozen operational a
   await expect(page.getByRole('heading', { name: 'اللقطة التاريخية المثبتة' })).toBeVisible();
 
   const frozen = (await historical(first)).closure;
+  await expect(page.getByText('الرصيد الجاري الآن', { exact: true })).toBeVisible();
   expect(frozen.period_end).toBe(next);
   expect(frozen.closing_result.recorded_consumption_m3).toBe(100);
   expect(frozen.closing_result.service_interruption_count).toBe(1);

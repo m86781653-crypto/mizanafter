@@ -76,6 +76,26 @@ snapshot > "$artifact_dir/after-gap-closure"
 cmp "$artifact_dir/before" "$artifact_dir/after-gap-closure"
 printf '%s\n' 'G8 closure preserved the complete public policy catalog, default ACL, period closure, payment review and G7 ACL.'
 
+# The current contracts (including 081) exercise later report authorization.
+# Replay successors only after the historical upgrade invariants have passed.
+closure=20261217030000_wp_closure_and_baseline_governance.sql
+metrics=20261217040000_wp_metrics_offline_and_final_acceptance.sql
+previous=''
+test -f "supabase/migrations/$closure"
+test -f "supabase/migrations/$metrics"
+for next in supabase/migrations/*.sql; do
+  version="${next##*/}"
+  if [[ "${version%%_*}" > 20261208213000 ]]; then
+    if [[ "$version" == "$metrics" && "$previous" != "$closure" ]]; then
+      echo 'Expected WP-CLOSURE-01 immediately before WP-METRICS-01' >&2
+      exit 1
+    fi
+    previous="$version"
+    echo "Replay $version"
+    sql -f "$next"
+  fi
+done
+
 sql -c 'create extension if not exists pgtap with schema extensions'
 # Contract 032 also checks a historical default-ACL change. The full-chain
 # job still runs it. This baseline preserves its original defaults and

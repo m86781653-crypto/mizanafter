@@ -226,6 +226,21 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
   });
 
+  test("a 409 RPC response persists the original scope and never replays on reconnect or forced sync", async () => {
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.rpcStatus = 409;
+    const { syncPendingReadings } = await syncModulePromise;
+    expect(await syncPendingReadings(true)).toEqual({ synced: 0, failed: 1 });
+    expect(fakeSyncState.queue[0]).toMatchObject({
+      owner_user_id: "owner-1", project_id: "project-1", client_capture_id: "stable-capture-id",
+      status: "rejected", lifecycle: "rejected_durable", retry_count: 1, error_class: "permanent_rejection",
+    });
+    fakeSyncState.rpcStatus = null;
+    await syncPendingReadings();
+    await syncPendingReadings(true);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
+  });
+
   test("permanent failures reject and temporary failures retry", async () => {
     const { classifyError } = await syncModulePromise;
     for (const error of [new Error("violates row-level security"), { status: 403 }, { statusCode: "400" },

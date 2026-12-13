@@ -1,0 +1,249 @@
+-- DEC-RM-06 / 07 / 08. Preserve operational dashboard isolation and the
+-- three-relation publication. Broadcast only a private invalidation event.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.mizan_operational_report(p_project_id uuid, p_period_start date, p_period_end date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare v_start timestamptz;v_end timestamptz;v_result jsonb;v_storage_delta numeric;
+ v_billed numeric;
+ v_input numeric;
+ v_nrw numeric;
+ v_production_measured boolean;
+ v_consumption_measured boolean;
+begin
+ if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
+ if p_project_id is null or p_period_start is null or p_period_end is null then raise exception 'REPORT_PARAMETERS_REQUIRED'; end if;
+ if p_period_end<=p_period_start then raise exception 'REPORT_PERIOD_INVALID'; end if;
+ if not private.mizan_can_access_project(p_project_id) then raise exception 'REPORT_PROJECT_FORBIDDEN'; end if;
+ if (
+   private.mizan_user_role() in (
+     'central_governance','project_manager','tenant_manager','data_exception_officer','viewer'
+   )
+ ) is not true
+ or private.mizan_can_access_project(p_project_id) is not true
+ then
+   raise exception 'REPORT_ACCESS_FORBIDDEN' using errcode='42501';
+ end if;
+
+ v_start:=p_period_start::timestamp at time zone 'Asia/Aden';
+ v_end:=p_period_end::timestamp at time zone 'Asia/Aden';
+ v_storage_delta:=private.mizan_tank_storage_delta(p_project_id,v_start,least(v_end,now()));
+ select jsonb_build_object(
+ 'project_id',p_project_id,'period_start',p_period_start,'period_end',p_period_end-1,
+ 'customer_count',(select count(*) from public.customers c where c.project_id=p_project_id),
+ 'meter_count',(select count(*) from public.meters m where m.project_id=p_project_id),
+ 'invoice_count',(select count(*) from public.invoices i where i.project_id=p_project_id and i.issue_date>=v_start and i.issue_date<v_end),
+ 'invoiced_amount',coalesce((select sum(coalesce(i.grand_total,0)) from public.invoices i where i.project_id=p_project_id and i.issue_date>=v_start and i.issue_date<v_end),0),
+ 'period_new_invoiced_amount',coalesce((select sum(i.total_amount) from public.invoices i
+   where i.project_id=p_project_id and i.issue_date>=v_start and i.issue_date<v_end and i.status <> 'void'),0),
+ 'approved_collected_amount',coalesce((select sum(coalesce(p.amount,0)) from public.payments p where p.project_id=p_project_id and p.approval_status='approved' and p.payment_date>=v_start and p.payment_date<v_end),0),
+ 'current_outstanding_amount',coalesce((select sum(r.balance) from private.mizan_current_receivables(p_project_id) r),0),
+ 'reading_count',(select count(*) from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end),
+ 'reading_anomaly_count',(select count(*) from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end and coalesce(r.anomaly_flag,false)),
+ 'accepted_reading_count',(select count(*) from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end and r.quality_review_status in ('not_required','confirmed','accepted','approved')),
+ 'production_m3',coalesce((select sum(coalesce(c.production_m3,0)) from public.pump_operation_cycles c where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start and c.stopped_at<v_end),0),
+ 'recorded_consumption_m3',coalesce((select sum(coalesce(r.consumption,0)) from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end and r.quality_review_status in ('not_required','confirmed','accepted','approved')),0),
+ 'water_balance_gap_m3',
+ coalesce((select sum(coalesce(c.production_m3,0)) from public.pump_operation_cycles c where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start and c.stopped_at<v_end),0)
+ - coalesce((select sum(coalesce(r.consumption,0)) from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end and r.quality_review_status in ('not_required','confirmed','accepted','approved')),0),
+ 'water_balance_has_production',exists(select 1 from public.pump_operation_cycles c where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start and c.stopped_at<v_end),
+ 'water_balance_has_consumption',exists(select 1 from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end and r.quality_review_status in ('not_required','confirmed','accepted','approved')),
+ 'fault_count',(select count(*) from public.faults f where f.project_id=p_project_id and f.reported_at>=v_start and f.reported_at<v_end),
+ 'open_fault_count',(select count(*) from public.faults f where f.project_id=p_project_id and f.status not in ('closed','resolved')),
+ 'maintenance_created_count',(select count(*) from public.maintenance_work_orders w where w.project_id=p_project_id and w.created_at>=v_start and w.created_at<v_end),
+ 'maintenance_completed_count',(select count(*) from public.maintenance_work_orders w where w.project_id=p_project_id and w.completed_date>=v_start and w.completed_date<v_end),
+ 'maintenance_closed_count',(select count(*) from public.maintenance_work_orders w where w.project_id=p_project_id and w.closed_at>=v_start and w.closed_at<v_end),
+ 'maintenance_cost',coalesce((select sum(coalesce(w.cost,0)) from public.maintenance_work_orders w where w.project_id=p_project_id and w.completed_date>=v_start and w.completed_date<v_end),0),
+ 'maintenance_downtime_hours',coalesce((select sum(coalesce(w.downtime_hours,0)) from public.maintenance_work_orders w where w.project_id=p_project_id and w.completed_date>=v_start and w.completed_date<v_end),0),
+ 'open_maintenance_count',(select count(*) from public.maintenance_work_orders w where w.project_id=p_project_id and w.created_at<v_end and w.status in ('open','in_progress','review_required')),
+ 'service_interruption_count',(select count(*) from public.service_interruptions s where s.project_id=p_project_id and s.started_at>=v_start and s.started_at<v_end),
+ 'coverage_equivalent_person_days',(
+   select sum(s.coverage_equivalent_person_days)
+   from public.service_interruptions s
+   where s.project_id=p_project_id and s.started_at>=v_start and s.started_at<v_end
+ ),
+ 'open_service_interruption_count',(select count(*) from public.service_interruptions s where s.project_id=p_project_id and s.status not in ('restored','closed')),
+ 'data_quality',jsonb_build_object('period_is_valid',true,'water_balance_is_comparable',
+   exists(select 1 from public.pump_operation_cycles c where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start and c.stopped_at<v_end)
+   and exists(select 1 from public.meter_readings r where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end and r.quality_review_status in ('not_required','confirmed','accepted','approved'))
+   and not exists (
+     select (c.stopped_at at time zone 'Asia/Aden')::date
+     from public.pump_operation_cycles c
+     where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start and c.stopped_at<v_end
+     except
+     select (r.reading_date at time zone 'Asia/Aden')::date
+     from public.meter_readings r
+     where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end
+       and r.quality_review_status in ('not_required','confirmed','accepted','approved')
+   )
+   and not exists (
+     select (r.reading_date at time zone 'Asia/Aden')::date
+     from public.meter_readings r
+     where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end
+       and r.quality_review_status in ('not_required','confirmed','accepted','approved')
+     except
+     select (c.stopped_at at time zone 'Asia/Aden')::date
+     from public.pump_operation_cycles c
+     where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start and c.stopped_at<v_end
+   ))
+ ) into v_result;
+
+ -- Keep the legacy measured gap independent of billed authorized consumption.
+ -- Use the same non-void service window as mizan_billed_consumption.
+ select case when count(*)=count(i.consumption_m3) then sum(i.consumption_m3) end
+ into v_billed from public.invoices i
+ where i.project_id=p_project_id and i.status <> 'void'
+   and i.billing_period_start>=p_period_start and i.billing_period_end<=p_period_end;
+
+ v_production_measured := (v_result->>'water_balance_has_production')::boolean
+   and not exists (select 1 from public.pump_operation_cycles c
+     where c.project_id=p_project_id and c.status='completed' and c.stopped_at>=v_start
+       and c.stopped_at<v_end and c.production_m3 is null);
+ v_consumption_measured := (v_result->>'water_balance_has_consumption')::boolean
+   and not exists (select 1 from public.meter_readings r
+     where r.project_id=p_project_id and r.reading_date>=v_start and r.reading_date<v_end
+       and r.quality_review_status in ('not_required','confirmed','accepted','approved') and r.consumption is null);
+ if v_production_measured and v_storage_delta is not null then
+   v_input := (v_result->>'production_m3')::numeric - v_storage_delta;
+ end if;
+ -- Preserve Wave 4 coverage checks. A billed total must reconcile to the
+ -- synchronized consumption observations before a loss can be attributed.
+ if v_input>0 and v_consumption_measured
+    and (v_result#>>'{data_quality,water_balance_is_comparable}')::boolean
+    and v_billed=(v_result->>'recorded_consumption_m3')::numeric then
+   v_nrw := v_input - v_billed;
+ end if;
+ return v_result || jsonb_build_object(
+   'has_production_measurement',v_production_measured,
+   'has_consumption_measurement',v_consumption_measured,
+   'has_tank_measurement',v_storage_delta is not null,
+   'system_input_m3',v_input,
+   'billed_consumption_m3',v_billed,
+   'nrw_m3',v_nrw,
+   'nrw_percent',case when v_input>0 then 100*v_nrw/v_input end,
+   'tank_storage_delta_m3',v_storage_delta,
+   'tank_storage_adjusted',v_storage_delta is not null,
+   'water_balance_adjusted_gap_m3',
+     case when (v_result->'data_quality'->>'water_balance_is_comparable')::boolean
+       then (v_result->>'water_balance_gap_m3')::numeric-v_storage_delta end
+ );
+end;$function$;
+REVOKE ALL ON FUNCTION public.mizan_operational_report(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mizan_operational_report(uuid,date,date) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.mizan_central_supervisory_report(p_period_start date, p_period_end date, p_project_id uuid DEFAULT NULL::uuid, p_district_id uuid DEFAULT NULL::uuid)
+ RETURNS SETOF jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_start timestamptz := p_period_start::timestamp at time zone 'Asia/Aden';
+  v_end timestamptz := p_period_end::timestamp at time zone 'Asia/Aden';
+  v_parent uuid := private.mizan_user_tenant_id();
+begin
+  if auth.uid() is null or private.mizan_user_role() is distinct from 'central_governance'
+    or not exists (select 1 from public.tenants t where t.id=v_parent and t.status='active' and t.tenant_type='main_tenant')
+  then raise exception 'SUPERVISORY_REPORT_FORBIDDEN' using errcode='42501'; end if;
+  if p_period_start is null or p_period_end is null or not isfinite(p_period_start)
+    or not isfinite(p_period_end) or p_period_end <= p_period_start
+  then raise exception 'REPORT_PERIOD_INVALID' using errcode='22023'; end if;
+
+  -- Materialize the authorized rows once. The SETOF contract remains one
+  -- row per project. No unscoped totals and no summary row for empty scopes.
+  return query
+  with projects as materialized (
+  select jsonb_build_object(
+    'project_id', p.id, 'project_name', p.name_ar, 'district', d.name_ar, 'district_id', p.district_id,
+    'design_capacity_m3_day', p.design_capacity, 'days', p_period_end-p_period_start,
+    'operation', public.mizan_operational_report(p.id,p_period_start,p_period_end)
+      || jsonb_build_object('maintenance_cost',(
+        select case when count(w.cost)=count(*) then sum(w.cost) end
+        from public.maintenance_work_orders w where w.project_id=p.id and w.completed_date>=v_start and w.completed_date<v_end
+      )),
+    'assets', jsonb_build_array(
+      (select jsonb_build_object('active',count(*) filter (where w.status in ('active','operational')),
+        'down',count(*) filter (where w.status in ('maintenance','broken','inactive','down')), 'total',count(*))
+        from public.wells w where w.project_id=p.id),
+      (select jsonb_build_object('active',count(*) filter (where a.status in ('active','operational','running')),
+        'down',count(*) filter (where a.status in ('maintenance','broken','inactive','down')), 'total',count(*))
+        from public.pumps a where a.project_id=p.id),
+      (select jsonb_build_object('active',count(*) filter (where a.status in ('active','operational')),
+        'down',count(*) filter (where a.status in ('maintenance','broken','inactive','down')), 'total',count(*))
+        from public.tanks a where a.project_id=p.id)
+    ),
+    'mttr_hours', (select avg(w.downtime_hours) from public.maintenance_work_orders w
+      where w.project_id=p.id and w.type='corrective' and w.completed_date>=v_start and w.completed_date<v_end),
+    'period_closed', exists (select 1 from private.mizan_project_period_closures c
+      where c.project_id=p.id and c.period_start=p_period_start and c.period_end=p_period_end)
+  ) as detail
+  from public.projects p
+  join public.tenants t on t.id=p.tenant_id
+  left join public.districts d on d.id=p.district_id
+  where t.parent_tenant_id=v_parent and t.tenant_type='sub_tenant' and t.status='active' and p.status='active'
+    and (p_project_id is null or p_project_id=p.id) and (p_district_id is null or p_district_id=p.district_id)
+  ), values_by_project as (
+    select detail, detail->'operation' as op from projects
+  ), totals as (
+    select count(*) as project_count, count(op->>'nrw_m3') as nrw_project_count,
+      case when bool_and((op->>'has_production_measurement')::boolean)
+        then sum((op->>'production_m3')::numeric) end as production_m3,
+      case when count(op->>'billed_consumption_m3')=count(*)
+        then sum((op->>'billed_consumption_m3')::numeric) end as billed_consumption_m3,
+      case when count(op->>'system_input_m3')=count(*)
+        then sum((op->>'system_input_m3')::numeric) end as system_input_m3,
+      case when count(op->>'nrw_m3')=count(*) then sum((op->>'nrw_m3')::numeric) end as nrw_m3,
+      sum((op->>'period_new_invoiced_amount')::numeric) as period_new_invoiced_amount,
+      sum((op->>'approved_collected_amount')::numeric) as approved_collected_amount,
+      sum((op->>'current_outstanding_amount')::numeric) as current_outstanding_amount,
+      sum((op->>'open_maintenance_count')::bigint) as open_maintenance_count,
+      sum((op->>'open_service_interruption_count')::bigint) as open_service_interruption_count
+    from values_by_project
+  )
+  select v.detail || jsonb_build_object(
+    'billed_consumption_m3', v.op->'billed_consumption_m3',
+    'portfolio_summary', to_jsonb(t) || jsonb_build_object(
+      'nrw_percent',case when t.system_input_m3>0 then 100*t.nrw_m3/t.system_input_m3 end,
+      'collection_efficiency_percent',case when t.period_new_invoiced_amount>0
+        then 100*t.approved_collected_amount/t.period_new_invoiced_amount end
+    ))
+  from values_by_project v cross join totals t
+  order by v.detail->>'project_name', (v.detail->>'project_id')::uuid;
+end;
+$function$;
+REVOKE ALL ON FUNCTION public.mizan_central_supervisory_report(date,date,uuid,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mizan_central_supervisory_report(date,date,uuid,uuid) TO authenticated;
+
+-- No project rows or readings are sent to clients. Authorization is repeated
+-- when the client refetches its role-specific dashboard.
+CREATE POLICY mizan_read_project_metric_events ON realtime.messages
+FOR SELECT TO authenticated USING (
+  extension = 'broadcast' AND topic = (SELECT realtime.topic())
+  AND (SELECT auth.uid()) IS NOT NULL
+  AND (SELECT private.mizan_has_permission('water.production.read'))
+  AND EXISTS (
+    SELECT 1 FROM public.projects p
+    WHERE 'mizan-metrics:' || p.id::text = realtime.messages.topic
+      AND private.mizan_can_access_project(p.id)
+  )
+);
+
+CREATE OR REPLACE FUNCTION private.mizan_signal_completed_cycle()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = ''
+AS $function$
+BEGIN
+  PERFORM realtime.send('{}'::jsonb,'production-changed','mizan-metrics:' || NEW.project_id::text,true);
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION private.mizan_signal_completed_cycle() FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TRIGGER mizan_invalidate_production
+AFTER INSERT OR UPDATE OF status, production_m3, stopped_at ON public.pump_operation_cycles
+FOR EACH ROW WHEN (NEW.status='completed')
+EXECUTE FUNCTION private.mizan_signal_completed_cycle();
+
+COMMIT;

@@ -26,7 +26,7 @@ type Tab = 'overview' | 'faults' | 'outages' | 'workorders';
 type Interruption = {
   id:string; project_id:string; interruption_number:string; interruption_type:string; severity:string; status:string;
   cause_category:string|null; cause_description:string|null; description:string|null; started_at:string;
-  restored_at:string|null; closed_at:string|null; affected_subscribers:number|null; estimated_water_loss_m3:number|null;
+  restored_by:string|null; restored_at:string|null; closed_at:string|null; affected_subscribers:number|null; estimated_water_loss_m3:number|null;
   reported_at:string; fault_id:string|null; asset_id:string|null; well_id:string|null; pump_id:string|null; production_meter_id:string|null; stop_reading_id:string|null; restart_reading_id:string|null; interruption_class:string; potentially_affected_production_m3:number|null;
   reported_by:string|null; resolution_notes:string|null; coverage_benchmark_lpd:number|null;
 };
@@ -55,8 +55,9 @@ function maintenanceError(error: unknown, fallback: string): string {
 export function MaintenancePage() {
   const { currentProject } = useProject();
   const { profile } = useAuth();
-  const canManageWorkOrders =
-    profile?.role === 'project_manager' || profile?.role === 'platform_admin';
+  const canManageWorkOrders = profile?.role === 'project_manager';
+  const canCaptureEvidence = profile?.role === 'operations_maintenance';
+  const [restoring, setRestoring] = useState(false);
   const [tab,setTab] = useState<Tab>('overview');
   const [faults,setFaults] = useState<Fault[]>([]);
   const [interruptions,setInterruptions] = useState<Interruption[]>([]);
@@ -112,6 +113,7 @@ export function MaintenancePage() {
     loadGeneration.current += 1;
     setFaults([]);
     setInterruptions([]);
+    setRestoring(false);
     setWorkOrders([]);
     setAssets([]);
     setWells([]);
@@ -376,15 +378,6 @@ export function MaintenancePage() {
           if(!finalized?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
           return {reading_id:finalized.reading_id};
         },
-        restore: async (readingId) => {
-          if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
-          const {error}=await supabase.rpc('mizan_restore_service_interruption',{
-            p_interruption_id:interruptionSnapshot.id,
-            p_restart_reading_id:readingId,
-            p_coverage_benchmark_lpd:interruptionSnapshot.coverage_benchmark_lpd
-          });
-          if(error)throw error;
-        }
       });
       if (isCurrent()) { evidencePendingIntentIdRef.current=null;evidencePendingFileRef.current=null;setEvidenceInterruption(null);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);await load(); }
     }catch(e){if (isCurrent()) setError(maintenanceError(e, 'تعذر حفظ دليل التوقف.'));}
@@ -472,8 +465,35 @@ export function MaintenancePage() {
     if (isCurrent()) { setExecutionOrder(null);setExecutionForm({});await load(); }
   };
 
+  const needsRestoration = (order: WorkOrder) => Boolean(order.fault_id &&
+    interruptions.some(item => item.fault_id === order.fault_id &&
+      (item.status !== 'restored' || !item.restored_at || !item.restored_by || !item.restart_reading_id)));
+
+  const approveRestoration = async (item: Interruption) => {
+    if (!canManageWorkOrders || restoring || currentProject?.id !== item.project_id) return;
+    if (item.fault_id && (!item.stop_reading_id || !item.restart_reading_id)) return;
+    const isCurrent = beginWrite('approveRestoration', item.project_id);
+    setRestoring(true);
+    setError(null);
+    try {
+      const { error } = await supabase.rpc('mizan_restore_service_interruption', {
+        p_interruption_id: item.id,
+        p_restart_reading_id: item.restart_reading_id,
+        p_coverage_benchmark_lpd: item.coverage_benchmark_lpd,
+      });
+      if (error) throw error;
+      if (isCurrent()) await load();
+    } catch (err) {
+      if (isCurrent()) setError(maintenanceError(err, 'تعذر اعتماد استعادة الخدمة. حدّث قائمة التوقفات وتحقق من دليل إعادة التشغيل.'));
+    } finally {
+      if (isCurrent()) setRestoring(false);
+    }
+  };
+
   const closeOrder=async(wo:WorkOrder)=>{
+    if (!canManageWorkOrders || wo.project_id !== currentProject?.id) return;
     const projectId = currentProject?.id;
+    if (needsRestoration(wo)) return;
     const orderId = wo.id;
     const isCurrent = beginWrite('closeOrder', projectId);
     const notes=window.prompt('ملاحظات الإغلاق (اختياري)',wo.notes||'');
@@ -557,9 +577,14 @@ export function MaintenancePage() {
       setFocusedOrder(workOrders.find(order=>order.fault_id===f.id)?.id ?? null);setTab('workorders');
     }}>عرض أمر الصيانة المرتبط ←</button>}</div></div>)}</div>}
 
-    {tab==='outages'&&<div className="space-y-3">{interruptions.length===0?<div className="card"><EmptyState icon={Clock3} title="لا توجد توقفات" description="التوقفات التي أنشأها النظام من بلاغات الأعطال، مع أدلة العداد والاستعادة."/></div>:interruptions.map(x=><div className="card p-4" key={x.id}><div className="flex flex-wrap justify-between gap-4"><div><div className="flex gap-2 items-center"><b>{x.interruption_number}</b><Badge status={x.severity} label={severityLabels[x.severity]||'غير محددة'}/><Badge status={x.status} label={interruptionStatuses[x.status]||'غير محددة'}/></div><p className="font-medium mt-2">{interruptionLabels[x.interruption_type]||'توقف خدمة'}</p><p className="text-sm text-neutral-600 mt-1">{x.description||'—'}</p><p className="text-xs text-neutral-400 mt-2">بدأ {formatDate(x.started_at)} · المتأثرون {x.affected_subscribers ?? 'غير محدد'} · الإنتاج المحتمل المتأثر {x.potentially_affected_production_m3 ?? 'يحسب عند الاستعادة'} م³</p></div><div className="flex flex-wrap gap-2">{!x.stop_reading_id&&(x.production_meter_id||x.pump_id)&&<button className="btn-secondary" onClick={()=>openEvidence(x,'stop')}><Camera size={15}/> توثيق قراءة التوقف</button>}{x.status==='open'&&x.stop_reading_id&&!x.restart_reading_id&&<button className="btn-primary" onClick={()=>openEvidence(x,'restart')}><Camera size={15}/> تصوير إعادة التشغيل</button>}</div></div></div>)}</div>}
+    {tab==='outages'&&<div className="space-y-3">{interruptions.length===0?<div className="card"><EmptyState icon={Clock3} title="لا توجد توقفات" description="التوقفات التي أنشأها النظام من بلاغات الأعطال، مع أدلة العداد والاستعادة."/></div>:interruptions.map(x=><div className="card p-4" key={x.id}><div className="flex flex-wrap justify-between gap-4"><div><div className="flex gap-2 items-center"><b>{x.interruption_number}</b><Badge status={x.severity} label={severityLabels[x.severity]||'غير محددة'}/><Badge status={x.status} label={interruptionStatuses[x.status]||'غير محددة'}/></div><p className="font-medium mt-2">{interruptionLabels[x.interruption_type]||'توقف خدمة'}</p><p className="text-sm text-neutral-600 mt-1">{x.description||'—'}</p><p className="text-xs text-neutral-400 mt-2">بدأ {formatDate(x.started_at)} · المتأثرون {x.affected_subscribers ?? 'غير محدد'} · الإنتاج المحتمل المتأثر {x.potentially_affected_production_m3 ?? 'يحسب عند الاستعادة'} م³</p></div><div className="flex flex-wrap gap-2">{canManageWorkOrders && !['restored','closed'].includes(x.status) && (x.fault_id ? x.stop_reading_id && x.restart_reading_id : !x.stop_reading_id || x.restart_reading_id) && (
+      <button className="btn-primary" disabled={restoring} onClick={() => approveRestoration(x)}>اعتماد استعادة الخدمة</button>
+    )}
+      {x.fault_id && x.status === 'open' && !x.restart_reading_id &&
+        <p className="text-sm text-amber-800">يلزم توثيق التوقف وإعادة التشغيل قبل اعتماد الاستعادة وإغلاق أمر الصيانة.</p>}
+      {canCaptureEvidence&&x.status==='open'&&!x.stop_reading_id&&(x.production_meter_id||x.pump_id)&&<button className="btn-secondary" onClick={()=>openEvidence(x,'stop')}><Camera size={15}/> توثيق قراءة التوقف</button>}{canCaptureEvidence&&x.status==='open'&&x.stop_reading_id&&!x.restart_reading_id&&<button className="btn-primary" onClick={()=>openEvidence(x,'restart')}><Camera size={15}/> تصوير إعادة التشغيل</button>}</div></div></div>)}</div>}
 
-    {tab==='workorders'&&<div className="space-y-3">{canManageWorkOrders&&<div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('workorders')}><Plus size={18}/> أمر صيانة جديد</button></div>}{workOrders.length===0?<div className="card"><EmptyState icon={Wrench} title="لا توجد أوامر صيانة" description="العطل الجديد ينشئ أمراً تصحيحياً تلقائياً." /></div>:workOrders.filter(wo=>!focusedOrder||wo.id===focusedOrder).map(wo=>{const canExecute=['operations_maintenance','maintenance_officer'].includes(profile?.role||'');const canClose=profile?.role==='project_manager';return <div className="card p-4" key={wo.id}><div className="flex flex-wrap justify-between gap-4"><div className="min-w-0"><div className="flex gap-2 items-center flex-wrap"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.priority)} label={'أولوية '+(workOrderPriorityLabels[wo.priority] || 'غير محددة')}/><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||'غير محددة'}/></div><p className="text-sm mt-2">{wo.description||'—'}</p><p className="text-xs text-neutral-500 mt-2 flex items-center gap-2"><UserRound size={13}/>{wo.assigned_to||'لم يخصص منفذ بعد'} {wo.scheduled_date?' · '+wo.scheduled_date:''}</p>{wo.memo_issued_at&&<p className="text-xs text-emerald-600 mt-1">مذكرة صيانة مولدة آلياً · الإصدار {wo.memo_version}</p>}{wo.status==='completed'&&<p className="text-xs text-success-600 mt-1">تم تسجيل التنفيذ والنتيجة — بانتظار إغلاق مدير المشروع.</p>}</div><div className="flex flex-wrap gap-2 h-fit">{canManageWorkOrders&&wo.status!=='closed'&&wo.status!=='completed'&&wo.status!=='cancelled'&&<button className="btn-secondary" onClick={()=>void openAssignModal(wo)}>تخصيص المنفذ</button>}<button className="btn-secondary" onClick={()=>printMemo(wo)}><Printer size={16}/> مذكرة صيانة</button>{canExecute&&wo.status==='in_progress'&&<button className="btn-primary" onClick={()=>{setExecutionOrder(wo);setExecutionForm({downtime_hours:'',parts_used:'',cost:String(wo.cost||0),notes:''});}}>تسجيل التنفيذ</button>}{canClose&&wo.status==='completed'&&<button className="btn-primary" onClick={()=>closeOrder(wo)}><CheckCircle2 size={16}/> إغلاق</button>}{wo.status==='open'&&<span className="text-xs text-neutral-500">بانتظار تخصيص المنفذ</span>}</div></div></div>})}</div>}
+    {tab==='workorders'&&<div className="space-y-3">{canManageWorkOrders&&<div className="flex justify-end"><button className="btn-primary" onClick={()=>openForm('workorders')}><Plus size={18}/> أمر صيانة جديد</button></div>}{workOrders.length===0?<div className="card"><EmptyState icon={Wrench} title="لا توجد أوامر صيانة" description="العطل الجديد ينشئ أمراً تصحيحياً تلقائياً." /></div>:workOrders.filter(wo=>!focusedOrder||wo.id===focusedOrder).map(wo=>{const canExecute=canCaptureEvidence && wo.assigned_user_id===profile?.id;const canClose=canManageWorkOrders;return <div className="card p-4" key={wo.id}><div className="flex flex-wrap justify-between gap-4"><div className="min-w-0"><div className="flex gap-2 items-center flex-wrap"><b>{wo.work_order_number}</b><Badge status={statusColor(wo.priority)} label={'أولوية '+(workOrderPriorityLabels[wo.priority] || 'غير محددة')}/><Badge status={statusColor(wo.status)} label={workOrderStatusLabels[wo.status]||'غير محددة'}/></div><p className="text-sm mt-2">{wo.description||'—'}</p><p className="text-xs text-neutral-500 mt-2 flex items-center gap-2"><UserRound size={13}/>{wo.assigned_to||'لم يخصص منفذ بعد'} {wo.scheduled_date?' · '+wo.scheduled_date:''}</p>{wo.memo_issued_at&&<p className="text-xs text-emerald-600 mt-1">مذكرة صيانة مولدة آلياً · الإصدار {wo.memo_version}</p>}{needsRestoration(wo) && <p className="text-sm mt-2 text-amber-800">العطل مرتبط بانقطاع. وثّق إعادة التشغيل واعتمد استعادة الخدمة من التوقفات قبل الإغلاق.</p>}{wo.status==='completed'&&!needsRestoration(wo)&&<p className="text-xs text-success-600 mt-1">تم تسجيل التنفيذ والنتيجة — بانتظار إغلاق مدير المشروع.</p>}</div><div className="flex flex-wrap gap-2 h-fit">{canManageWorkOrders&&wo.status!=='closed'&&wo.status!=='completed'&&wo.status!=='cancelled'&&<button className="btn-secondary" onClick={()=>void openAssignModal(wo)}>تخصيص المنفذ</button>}<button className="btn-secondary" onClick={()=>printMemo(wo)}><Printer size={16}/> مذكرة صيانة</button>{canExecute&&wo.status==='in_progress'&&<button className="btn-primary" onClick={()=>{setExecutionOrder(wo);setExecutionForm({downtime_hours:'',parts_used:'',cost:String(wo.cost||0),notes:''});}}>تسجيل التنفيذ</button>}{canClose&&wo.status==='completed'&&<button className="btn-primary" disabled={needsRestoration(wo)} onClick={()=>closeOrder(wo)}><CheckCircle2 size={16}/> إغلاق</button>}{wo.status==='open'&&<span className="text-xs text-neutral-500">بانتظار تخصيص المنفذ</span>}</div></div></div>})}</div>}
 
 
 
@@ -658,13 +683,13 @@ export function MaintenancePage() {
       {evidenceInterruption&&<div className="space-y-4">
         <div className="rounded-xl bg-neutral-50 p-4 text-sm"><b>{evidenceInterruption.interruption_number}</b><div className="text-neutral-500 mt-1">الصورة والقراءة والوقت والموقع تحفظ كدليل ميداني مرتبط بالتوقف.</div></div>
         {evidencePhase==='restart'&&evidenceInterruption.restart_reading_id
-          ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">يوجد دليل إعادة تشغيل محفوظ بالفعل. سيُستكمل إجراء إعادة الخدمة بالاعتماد على الدليل المسجل دون إعادة التقاط الصورة أو إنشاء قراءة مكررة.</div>
+          ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">يوجد دليل إعادة تشغيل محفوظ بالفعل. اعتماد استعادة الخدمة لدى مدير المشروع.</div>
           : <>
               <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
               <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
               <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب. إذا اكتمل رفع دليل في محاولة سابقة، يمكن استعادته دون إعادة رفعه؛ ولا يُحذف الملف عند غموض نتيجة الحفظ.</div>
             </>}
-        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'استكمال إعادة الخدمة':'التحقق والحفظ وإعادة الخدمة'):'حفظ دليل التوقف'}</button></div>
+        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'تم حفظ الدليل':'حفظ الدليل لاعتماد المدير'):'حفظ دليل التوقف'}</button></div>
       </div>}
     </Modal>
     <Modal open={show && (tab !== 'workorders' || canManageWorkOrders)} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">

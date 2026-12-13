@@ -1,3 +1,4 @@
+import { metric, showMetric } from '@/lib/supervisory-reports';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -156,7 +157,8 @@ export function ReportsPage() {
   const adjustedGapLabel = adjustedGap === null ? 'غير متاحة' : `${formatNumber(adjustedGap)} م³`;
   const waterBalanceComparable = report.data_quality?.water_balance_is_comparable === true;
   const waterGapPercent = waterBalanceComparable && production > 0 ? (waterBalanceGap / production) * 100 : null;
-  const collectionRate = totalRevenue > 0 ? (collected / totalRevenue * 100) : 0;
+  const netBilling = metric(report.period_new_invoiced_amount);
+  const collectionRate = netBilling !== null && netBilling > 0 ? collected / netBilling * 100 : null;
   const openFaults = Number(report.open_fault_count || 0);
   const openWOs = Number(maintenanceReport?.work_orders_open_at_end ?? report.open_maintenance_count ?? 0);
   const anomalies = Number(report.reading_anomaly_count || 0);
@@ -201,7 +203,7 @@ export function ReportsPage() {
       return;
     }
     printReport('التقرير التشغيلي الشامل', `<div class="grid">
-      <div class="card"><div class="label">معدل التحصيل</div><div class="value">${formatNumber(collectionRate)}%</div></div>
+      <div class="card"><div class="label">معدل التحصيل</div><div class="value">${showMetric(collectionRate,'%')}</div></div>
       <div class="card"><div class="label">الفجوة المائية</div><div class="value">${waterGapPercent === null ? '—' : formatNumber(waterGapPercent)+'%'}</div></div>
       <div class="card"><div class="label">تغطية القراءات</div><div class="value">${formatNumber(dataCoverage)}%</div></div>
       <div class="card"><div class="label">الفواتير</div><div class="value">${Number(report.invoice_count || 0)}</div></div>
@@ -268,7 +270,11 @@ export function ReportsPage() {
       case 'performance':
         filename = 'performance_report';
         rows = [['المؤشر', 'القيمة']];
-        rows.push(['معدل التحصيل (%)', collectionRate]);
+        rows.push(['معدل التحصيل (%)', collectionRate ?? '—']);
+        rows.push(['إدخال النظام (م³)', report.system_input_m3 ?? '—']);
+        rows.push(['الاستهلاك المفوتر (م³)', report.billed_consumption_m3 ?? '—']);
+        rows.push(['الفاقد NRW (م³)', report.nrw_m3 ?? '—']);
+        rows.push(['الفاقد NRW (%)', report.nrw_percent ?? '—']);
         rows.push(['فجوة ميزان المياه (م³)', waterBalanceComparable ? waterBalanceGap : '—']);
         rows.push(['تغطية القراءات (%)', dataCoverage]);
         rows.push(['أعطال مفتوحة', openFaults]);
@@ -323,7 +329,7 @@ export function ReportsPage() {
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard title="معدل التحصيل" value={`${formatNumber(collectionRate)}%`} icon={Receipt} color={collectionRate > 60 ? 'success' : 'warning'} />
+        <StatCard title="معدل التحصيل" value={showMetric(collectionRate,'%')} icon={Receipt} color={collectionRate === null ? 'neutral' : collectionRate > 60 ? 'success' : 'warning'} />
         <StatCard title="نسبة الفجوة المائية" value={waterGapPercent === null ? "غير متاح" : `${formatNumber(waterGapPercent)}%`} icon={TrendingDown} color={waterGapPercent === null ? "neutral" : "warning"} />
         <StatCard title="تغطية القراءات" value={`${formatNumber(dataCoverage)}%`} icon={Activity} color={dataCoverage > 80 ? 'success' : 'warning'} />
         <StatCard title="قراءات شاذة" value={formatNumber(anomalies)} icon={AlertTriangle} color={anomalies > 0 ? 'error' : 'neutral'} />
@@ -339,6 +345,19 @@ export function ReportsPage() {
           <Droplets size={20} className="text-primary-600" />
           <h2 className="text-lg font-bold text-neutral-800">ميزان المياه</h2>
         </div>
+        <section aria-label="مؤشرات IWA" className="mb-4 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard title="إدخال النظام" value={showMetric(metric(report.system_input_m3),' م³')} icon={Droplets}/>
+            <StatCard title="تغيّر الخزانات" value={tankStorageLabel} icon={Droplets}/>
+            <StatCard title="الاستهلاك المفوتر" value={showMetric(metric(report.billed_consumption_m3),' م³')} icon={Activity}/>
+            <StatCard title="الفاقد المائي NRW" value={showMetric(metric(report.nrw_m3),' م³')}
+              subtitle={showMetric(metric(report.nrw_percent),'%')} icon={TrendingDown}/>
+          </div>
+          <p className="text-sm">قياسات الإنتاج {report.has_production_measurement ? 'متاحة' : 'ناقصة'} ·
+            الاستهلاك {report.has_consumption_measurement ? 'متاح' : 'ناقص'} ·
+            الخزانات {report.has_tank_measurement ? 'متاحة' : 'ناقصة'}</p>
+          {report.nrw_m3 == null && <p className="text-sm text-amber-800">يتطلب حساب الفاقد إدخالاً موجباً وقياسات متزامنة وفوترة مطابقة للاستهلاك.</p>}
+        </section>
         <div className="space-y-4">
           <div>
             <div className="flex justify-between text-sm mb-1.5">

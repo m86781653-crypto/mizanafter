@@ -21,12 +21,13 @@ values
  ('00000000-0000-4000-8000-000000000323','authenticated','authenticated','lifecycle-archived-sub-b@test.invalid',now(),now(),now(),'{}'::jsonb),
  ('00000000-0000-4000-8000-000000000324','authenticated','authenticated','lifecycle-platform-admin@test.invalid',now(),now(),now(),'{}'::jsonb);
 
-insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id)
+-- WP-SEC-01 requires explicit project membership for local actors.
+insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
 values
- ('00000000-0000-4000-8000-000000000321','lifecycle-sub-a@test.invalid','Lifecycle Sub A User','project_manager',false,'00000000-0000-4000-8000-000000000302'),
- ('00000000-0000-4000-8000-000000000322','lifecycle-main-a@test.invalid','Lifecycle Main A User','central_governance',false,'00000000-0000-4000-8000-000000000301'),
- ('00000000-0000-4000-8000-000000000323','lifecycle-archived-sub-b@test.invalid','Lifecycle Archived Sub B User','project_manager',false,'00000000-0000-4000-8000-000000000304'),
- ('00000000-0000-4000-8000-000000000324','lifecycle-platform-admin@test.invalid','Lifecycle Platform Admin','super_admin',false,null);
+ ('00000000-0000-4000-8000-000000000321','lifecycle-sub-a@test.invalid','Lifecycle Sub A User','project_manager',false,'00000000-0000-4000-8000-000000000302','00000000-0000-4000-8000-000000000311'),
+ ('00000000-0000-4000-8000-000000000322','lifecycle-main-a@test.invalid','Lifecycle Main A User','central_governance',false,'00000000-0000-4000-8000-000000000301',null),
+ ('00000000-0000-4000-8000-000000000323','lifecycle-archived-sub-b@test.invalid','Lifecycle Archived Sub B User','project_manager',false,'00000000-0000-4000-8000-000000000304','00000000-0000-4000-8000-000000000313'),
+ ('00000000-0000-4000-8000-000000000324','lifecycle-platform-admin@test.invalid','Lifecycle Platform Admin','super_admin',false,null,null);
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000321',true);
 select is(private.mizan_can_access_project('00000000-0000-4000-8000-000000000311'),true,

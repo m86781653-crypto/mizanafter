@@ -1,3 +1,4 @@
+import { differsFromOcr } from '@/lib/reading-governance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, Clock3, Droplets, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -70,6 +71,8 @@ export function WaterProductionPage() {
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [reading, setReading] = useState('');
   const [detectedSerial, setDetectedSerial] = useState<string | null>(null);
+  const [ocrValue, setOcrValue] = useState<number | null>(null);
+  const mismatch = !!reading && ocrValue !== null && differsFromOcr(Number(reading), ocrValue);
   const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
   const [phase, setPhase] = useState<'start' | 'stop'>('start');
   const [activeCycle, setActiveCycle] = useState<ProductionCycle | null>(null);
@@ -117,7 +120,7 @@ export function WaterProductionPage() {
     setPhoto(null);
     setReading('');
     setDetectedSerial(null);
-    setOcrConfidence(null);
+    setOcrConfidence(null); setOcrValue(null);
     setPhase('start');
     setShowMeterForm(false);
     setMeterForm({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
@@ -140,12 +143,12 @@ export function WaterProductionPage() {
     if(!pid){
       lastLoadedProjectId.current=undefined;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null); setOcrValue(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
     }
     if(lastLoadedProjectId.current!==pid){
       lastLoadedProjectId.current=pid;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null);setPhase('start');setError(null);
+      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null); setOcrValue(null);setPhase('start');setError(null);
     }
     setError(null);
     setReadiness('loading');
@@ -240,7 +243,7 @@ export function WaterProductionPage() {
     setPhoto({ file, previewUrl, capturedAt: metrics?.capturedAt ?? null });
     setReading('');
     setDetectedSerial(null);
-    setOcrConfidence(null);
+    setOcrConfidence(null); setOcrValue(null);
     setError(null);
     setOcrProcessing(true);
     try {
@@ -253,6 +256,7 @@ export function WaterProductionPage() {
         throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
       }
       if (isCurrent()) {
+        setOcrValue(result.readingValue);
         setReading(String(result.readingValue));
         setDetectedSerial(result.detectedMeterSerialNumber || meterSnapshot?.serial_number || null);
         setOcrConfidence(result.readingConfidence);
@@ -299,6 +303,10 @@ export function WaterProductionPage() {
     const value = Number(readingSnapshot);
     if (!Number.isFinite(value) || value < 0) {
       setError('قراءة عداد الإنتاج غير صحيحة.');
+      return;
+    }
+    if (ocrProcessing || !readingSnapshot.trim() || differsFromOcr(value,ocrValue)) {
+      setError('القراءة لا تطابق الصورة. أعد التصوير أو استعد القيمة المستخرجة.');
       return;
     }
     if (!photoSnapshot) {
@@ -444,7 +452,7 @@ export function WaterProductionPage() {
         setPhoto(null);
         setReading('');
         setDetectedSerial(null);
-        setOcrConfidence(null);
+        setOcrConfidence(null); setOcrValue(null);
         await load();
       }
     } catch (e) {
@@ -591,7 +599,8 @@ export function WaterProductionPage() {
                 <div><label className="label-field">قراءة الإيقاف</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
               </div>
-              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading} onClick={() => void submit()}>
+              {mismatch && <p role="alert" className="text-error-700 mt-2">القراءة لا تطابق الصورة. القيمة المستخرجة {ocrValue}.</p>}
+              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading.trim() || ocrValue === null || mismatch} onClick={() => void submit()}>
                 {saving ? <><Loader2 size={17} className="animate-spin" /> جارٍ حفظ الإيقاف...</> : <><Square size={17} /> تسجيل إيقاف المضخة وحساب الإنتاج</>}
               </button>
             </section>
@@ -606,7 +615,8 @@ export function WaterProductionPage() {
                 <div><label className="label-field">قراءة البداية</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
               </div>
-              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading} onClick={() => void submit()}>
+              {mismatch && <p role="alert" className="text-error-700 mt-2">القراءة لا تطابق الصورة. القيمة المستخرجة {ocrValue}.</p>}
+              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading.trim() || ocrValue === null || mismatch} onClick={() => void submit()}>
                 {saving ? <><Loader2 size={17} className="animate-spin" /> جارٍ حفظ البداية...</> : <><Play size={17} /> بدء دورة التشغيل</>}
               </button>
             </section>

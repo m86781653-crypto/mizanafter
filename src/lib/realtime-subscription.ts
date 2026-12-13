@@ -11,7 +11,7 @@ export function subscribeWithRefresh(
   channel.subscribe((status) => {
     if (!active) return;
     if (status === 'SUBSCRIBED') {
-      if (degraded) refresh();
+      if (degraded || page === 'dashboard') refresh();
       degraded = false;
     } else if ((status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') && !degraded) {
       degraded = true;
@@ -38,5 +38,24 @@ export function startAuthenticatedRealtime(
   return () => {
     active = false;
     stop?.();
+  };
+}
+
+/** Invalidation only. Authoritative values always come from the scoped RPC. */
+export function watchProduction(
+  client: Pick<import('@supabase/supabase-js').SupabaseClient, 'channel' | 'removeChannel'>,
+  projectId: string,
+  refresh: () => void,
+) {
+  let active = true;
+  const channel = client.channel('mizan-metrics:' + projectId, { config: { private: true } })
+    .on('broadcast', { event: 'production-changed' }, () => { if (active) refresh(); })
+    .subscribe(status => {
+      // Close the window between the first read and joining, including reconnects.
+      if (active && status === 'SUBSCRIBED') refresh();
+    });
+  return () => {
+    active = false;
+    void client.removeChannel(channel);
   };
 }

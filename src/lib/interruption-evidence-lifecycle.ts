@@ -14,7 +14,8 @@ interface CompleteInterruptionEvidenceOptions {
   phase: InterruptionEvidencePhase;
   readState: () => Promise<InterruptionEvidenceState>;
   capture: () => Promise<InterruptionEvidenceCapture>;
-  restore: (readingId: string) => Promise<void>;
+  // Field capture ends here. Approval requires a separate manager action.
+  restore?: (readingId: string) => Promise<void>;
 }
 
 /**
@@ -58,6 +59,7 @@ export async function completeInterruptionEvidence({
 
   if (!readingId) throw new Error("INTERRUPTION_RESTART_READING_ID_MISSING");
 
+  if (!restore) return;
   try {
     await restore(readingId);
   } catch (error) {
