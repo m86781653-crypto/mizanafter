@@ -34,8 +34,15 @@ SELECT ok(not exists (
       'private.mizan_user_tenant_id()'::regprocedure
     )))
 ), 'No additional private execution beyond the protected dependency set');
-SELECT ok(not has_function_privilege('authenticated','public.mizan_update_work_order_status(uuid,text)','EXECUTE'),
- 'Legacy work order mutation cannot bypass managed transitions');
+SELECT ok(
+  to_regprocedure('public.mizan_update_work_order_status(uuid,text)') IS NULL
+  OR NOT has_function_privilege(
+    'authenticated',
+    'public.mizan_update_work_order_status(uuid,text)',
+    'EXECUTE'
+  ),
+  'Legacy two-arg overload is either absent or non-executable by authenticated'
+);
 
 -- SEC-N02: publication and live row checks.
 SELECT ok((select pubinsert and pubupdate and not pubdelete and not pubtruncate and not puballtables

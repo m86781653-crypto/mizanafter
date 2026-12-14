@@ -65,7 +65,20 @@ REVOKE EXECUTE ON FUNCTION public.mizan_review_payment(uuid,text,text) FROM PUBL
 REVOKE EXECUTE ON FUNCTION public.mizan_start_pump_operation_cycle(uuid,uuid,timestamp with time zone,text) FROM PUBLIC, anon, service_role;
 REVOKE EXECUTE ON FUNCTION public.mizan_stop_pump_operation_cycle(uuid,uuid,timestamp with time zone,text) FROM PUBLIC, anon, service_role;
 REVOKE EXECUTE ON FUNCTION public.mizan_update_service_interruption_status(uuid,text,text) FROM PUBLIC, anon, service_role;
-REVOKE EXECUTE ON FUNCTION public.mizan_update_work_order_status(uuid,text) FROM PUBLIC, anon, service_role, authenticated;
+DO $migrate02$
+BEGIN
+  -- Defensive: only revoke if the two-arg overload exists.
+  -- Production audit (Phase 2A-Alt-Complete): only (uuid,text,text) exists.
+  -- Repository history preserves both overloads. This handles both states.
+  IF to_regprocedure(
+    'public.mizan_update_work_order_status(uuid,text)'
+  ) IS NOT NULL THEN
+    REVOKE EXECUTE ON FUNCTION
+      public.mizan_update_work_order_status(uuid,text)
+    FROM PUBLIC, anon, service_role, authenticated;
+  END IF;
+END
+$migrate02$;
 REVOKE EXECUTE ON FUNCTION public.mrx_capture_meter_reading(uuid,numeric,timestamp with time zone,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text) FROM PUBLIC, anon, service_role;
 REVOKE EXECUTE ON FUNCTION public.mrx_review_meter_reading(uuid,text,text) FROM PUBLIC, anon, service_role;
 REVOKE EXECUTE ON FUNCTION public.next_project_seq_number(text,uuid) FROM PUBLIC, anon, service_role, authenticated;
@@ -1629,5 +1642,47 @@ BEGIN
   ALTER PUBLICATION supabase_realtime SET (publish='insert, update');
 END;
 $publication$;
+
+-- ═══════════════════════════════════════
+-- DEC-RM-10 Diagnostic (read-only, no changes)
+-- ═══════════════════════════════════════
+-- This section collects diagnostic data about service_role on
+-- SECURITY DEFINER functions. It does NOT modify any permissions.
+-- The full DEC-RM-10 audit is deferred to post-deployment phase.
+-- Uses to_regprocedure for NULL-safe lookup (avoids invalid_regprocedure).
+-- ═══════════════════════════════════════
+
+DO $migrate02_diag$
+DECLARE
+  v_oid REGPROCEDURE := to_regprocedure(
+    'public.mizan_update_work_order_status(uuid,text,text)'
+  );
+  v_svc_can_three BOOLEAN;
+  v_auth_can_three BOOLEAN;
+  v_is_definer_three BOOLEAN;
+BEGIN
+  IF v_oid IS NOT NULL THEN
+    SELECT
+      has_function_privilege('service_role', v_oid, 'EXECUTE'),
+      has_function_privilege('authenticated', v_oid, 'EXECUTE'),
+      p.prosecdef
+    INTO v_svc_can_three, v_auth_can_three, v_is_definer_three
+    FROM pg_proc p
+    WHERE p.oid = v_oid;
+
+    RAISE NOTICE 'DEC-RM-10 Diagnostic:';
+    RAISE NOTICE '  three-arg is SECURITY DEFINER: %', v_is_definer_three;
+    RAISE NOTICE '  three-arg auth can execute: %', v_auth_can_three;
+    RAISE NOTICE '  three-arg service_role can execute: %', v_svc_can_three;
+
+    IF v_svc_can_three IS TRUE THEN
+      RAISE NOTICE 'DEC-RM-10 WARNING: service_role can execute SECURITY DEFINER function.';
+      RAISE NOTICE '  Deferred to post-deploy audit. Do not fix in this migration.';
+    END IF;
+  ELSE
+    RAISE NOTICE 'DEC-RM-10 Diagnostic: three-arg signature absent in this environment.';
+  END IF;
+END
+$migrate02_diag$;
 
 COMMIT;
