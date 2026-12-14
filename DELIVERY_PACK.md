@@ -108,3 +108,21 @@ This update documents reported Production results and inspected repository/GitHu
 
 - - OPS-FU-02 frontend role-based authorization & sync fix deployed (2026-12-10).
   - 
+
+## D-012 Compliance Status (2026-12-14, CC-05)
+
+Platform Administrator:
+- Technical role only (per D-012, 2026-10-15)
+- No operational WO access (WP-SEC-01 enforcement verified in CC-05)
+- Can manage tenants, projects, settings (technical). Tenant provisioning remains governed by G8-P1-TICKET-02.
+
+Central Governance:
+- Oversight role (main_tenant)
+- Creates sub_tenants
+- Cross-tenant visibility within its authorized hierarchy
+
+Operational roles (per sub_tenant — exactly 4):
+- project_manager: WO create/assign
+- operations_maintenance: WO execute
+- meter_reader: readings
+- collection_officer: payments

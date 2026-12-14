@@ -120,7 +120,8 @@ Before client handoff:
 
 1. Repository migration chain must be reconciled with production migration history/schema.
 2. Central governance project loading must use the current authenticated database path.
-3. Every active project must have the operational roles required by its contract.
+3. Every active project must have the operational roles required by its contract. Project lifecycle states must be consistent with tenant status.
+   - §11.3 (2026-12-14, CC-05). Migration `20261220` resolves OBS-02 by archiving project `cff3879a` under archived tenant `9e7a82a3`. After application, verify the project is archived and no active projects remain under archived tenants. Record deployment evidence separately.
 4. Production measurement must pass a complete camera → OCR → evidence → cycle → production flow.
 5. Reports must pass boundary tests for the first and last selected dates.
 6. Password recovery must be verified against the actual production origin and Supabase redirect configuration.

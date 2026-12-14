@@ -20,3 +20,34 @@
 - GitHub CI re-run after Billing resolves (Owner estimate: ~19 days).
 - PostGIS anon exception review annually (Owner decision; accepted platform constraint in DELIVERY_PACK.md:93).
 - Vercel team access audit.
+
+## G8-P1-TICKET-02: Platform Admin Tenant Provisioning Vision
+- Status: ACCEPTED — DEFERRED
+- Date: 2026-12-14
+- Owner: Owner (Mofeed Al-Salami)
+- Vision:
+  - Platform Admin can create main_tenants
+  - Platform Admin can create standalone sub_tenants
+  - Platform Admin creates sub_tenants (in addition to central_governance)
+- Current State (owner-provided deployment context):
+  - Only central_governance can create sub_tenants
+  - No RPC for main_tenant creation
+  - Constraint ux_one_active_main_tenant prevents multiple main_tenants
+- Blockers:
+  1. Main Tenant Model: Single (current) vs Multiple
+  2. ux_one_active_main_tenant constraint
+  3. mizan_provision_subtenant guard (requires central_governance)
+  4. tenants_sub_has_parent constraint
+- Decision Needed: Main Tenant Model (A or B)
+- Timing: After field trial
+- Priority: P1
+
+## G8-P1-TICKET-03: Main Tenant Model Decision
+- Status: ACCEPTED — DEFERRED
+- Date: 2026-12-14
+- Decision: Single Main Tenant (Option A) for now
+- Reconsider: After field trial with 2-3 sub-tenants
+- Options:
+  - A: Single Main Tenant (current) — no change
+  - B: Multiple Main Tenants — remove ux_one_active_main_tenant
+- Priority: P1

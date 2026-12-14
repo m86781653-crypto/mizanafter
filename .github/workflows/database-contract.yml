@@ -739,6 +739,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/090_wp_closure_and_baseline_contract.test.sql
 
+      - name: Run CC-05 Platform Admin D-012 and OBS-02 contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/091_platform_admin_role_alignment.test.sql
+
       - name: Run WP-METRICS-01 and final acceptance contract
         if: always() && steps.local_supabase.outcome == 'success'
         run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/091_wp_metrics_offline_and_acceptance_contract.test.sql
