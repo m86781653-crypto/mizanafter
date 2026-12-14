@@ -1,8 +1,8 @@
 import { DashboardMetricChart } from '@/components/DashboardMetricChart';
 import { showMetric, percent, metric } from '@/lib/supervisory-reports';
 import { getCurrentOutstandingAmount } from '@/lib/report-utils';
-import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
-import { useEffect, useState } from 'react';
+import { startAuthenticatedRealtime, subscribeWithRefresh, watchProduction } from '@/lib/realtime-subscription';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
@@ -10,7 +10,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { Badge } from '@/components/ui/Badge';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
 import {
-  Droplets, Users, Receipt, TrendingDown, AlertTriangle,
+  Droplets, Receipt, TrendingDown, AlertTriangle,
   Wrench, Gauge, Activity, Wallet, Building2, MapPin, BrainCircuit,
 } from 'lucide-react';
 import {
@@ -51,10 +51,13 @@ export function DashboardPage() {
     openFaultCount: 0,
     openMaintenanceCount: 0,
     waterBalanceComparable: false,
+    measuredBalance: null as { input: number | null; gap: number | null; percentage: number | null } | null,
   });
 
-  const fetchData = async (silent = false) => {
+  const generation = useRef(0);
+  const fetchData = useCallback(async (silent = false) => {
     if (!currentProject) return;
+    const request = ++generation.current;
     const pid = currentProject.id;
     if (!silent) setLoading(true);
     setError(null);
@@ -62,11 +65,10 @@ export function DashboardPage() {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const [year, month, day] = today.split('-').map(Number);
       const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-      const [customers, meters, invoices, payments, faults, wos, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
+      const [customers, meters, invoices, faults, wos, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
         supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('status', 'active'),
         supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('status', 'active'),
         supabase.from('invoices').select('*').eq('project_id', pid).order('issue_date', { ascending: false }).limit(50),
-        supabase.from('payments').select('amount,approval_status').eq('project_id', pid),
         supabase.from('faults').select('*').eq('project_id', pid).order('reported_at', { ascending: false }).limit(10),
         supabase.from('maintenance_work_orders').select('*').eq('project_id', pid).order('created_at', { ascending: false }).limit(10),
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(10),
@@ -83,6 +85,7 @@ export function DashboardPage() {
           : Promise.resolve({data:null}),
       ]);
 
+      if (request !== generation.current) return;
       const invData = invoices.data as Invoice[] || [];
       if (operational.error) throw operational.error;
       const central = profile?.role === 'central_governance';
@@ -120,36 +123,59 @@ export function DashboardPage() {
         lowConfidence: lowConfidence.count || 0,
         openFaultCount: Number(operationalReport.open_fault_count || 0),
         openMaintenanceCount: Number(operationalReport.open_maintenance_count || 0),
+        measuredBalance: 'nrw_m3' in operationalReport ? {
+          input: metric(operationalReport.system_input_m3),
+          gap: metric(operationalReport.nrw_m3),
+          percentage: metric(operationalReport.nrw_percent),
+        } : null,
         waterBalanceComparable: operationalReport.data_quality?.water_balance_is_comparable === true,
       });
     } catch (err: any) {
-      setError(err?.message || 'حدث خطأ غير متوقع أثناء تحميل البيانات');
+      if (request === generation.current) setError(err?.message || 'حدث خطأ غير متوقع أثناء تحميل البيانات');
     } finally {
-      setLoading(false);
+      if (request === generation.current) setLoading(false);
     }
-  };
+  }, [currentProject, profile?.role]);
 
   useEffect(() => {
     if (!currentProject || !realtimeUserId || !realtimeToken) return;
+    const invalidateRequests = () => { ++generation.current; };
     void fetchData();
 
-    return startAuthenticatedRealtime(supabase, realtimeToken, () => {
+    let active = true;
+    const unsubscribe = startAuthenticatedRealtime(supabase, realtimeToken, () => {
+      let scheduled: number | undefined;
+      const refresh = () => {
+        if (!active || scheduled !== undefined) return;
+        scheduled = window.setTimeout(() => {
+          scheduled = undefined;
+          if (active) void fetchData(true);
+        }, 80);
+      };
       const channel = supabase
         .channel(`dashboard-${currentProject.id}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); });
-      const refresh = () => { void fetchData(true); };
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, refresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, refresh)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, refresh);
+      const stopProduction = profile?.role === 'project_manager' || profile?.role === 'central_governance'
+        ? watchProduction(supabase, currentProject.id, refresh) : undefined;
       const stop = subscribeWithRefresh(channel, 'dashboard', refresh);
 
       window.addEventListener('focus', refresh);
       return () => {
         stop();
+        stopProduction?.();
+        window.clearTimeout(scheduled);
         window.removeEventListener('focus', refresh);
         void supabase.removeChannel(channel);
       };
     });
-  }, [currentProject, realtimeUserId, realtimeToken]);
+    return () => {
+      active = false;
+      invalidateRequests();
+      unsubscribe();
+    };
+  }, [currentProject, realtimeUserId, realtimeToken, profile?.role, fetchData]);
 
   if (!currentProject) {
     return (
@@ -169,11 +195,11 @@ export function DashboardPage() {
   }
 
   const waterBalanceComparable = stats.waterBalanceComparable;
-  const correctedGap = stats.billedConsumption === stats.waterConsumption && waterBalanceComparable
+  const correctedGap = stats.measuredBalance ? stats.measuredBalance.gap : stats.billedConsumption === stats.waterConsumption && waterBalanceComparable
     ? stats.storageAdjustedGap : null;
-  const systemInput = stats.waterProduction !== null && stats.tankStorageDelta !== null
+  const systemInput = stats.measuredBalance ? stats.measuredBalance.input : stats.waterProduction !== null && stats.tankStorageDelta !== null
     ? stats.waterProduction - stats.tankStorageDelta : null;
-  const waterGapPercent = percent(correctedGap, systemInput);
+  const waterGapPercent = stats.measuredBalance ? stats.measuredBalance.percentage : percent(correctedGap, systemInput);
   const collectionRate = percent(stats.collectedRevenue,stats.newInvoiced);
   const openFaults = stats.faults.filter(f => f.status !== 'closed' && f.status !== 'resolved');
 

@@ -27,6 +27,7 @@ BEGIN
     SELECT * FROM (VALUES
       ('00000000-0000-4000-8000-000000000926'::uuid,'a3-alpha@test.invalid','operations_maintenance','00000000-0000-4000-8000-000000000922'::uuid,'00000000-0000-4000-8000-000000000924'::uuid,'A3 Alpha Operator'),
       ('00000000-0000-4000-8000-000000000927'::uuid,'a3-beta@test.invalid','operations_maintenance','00000000-0000-4000-8000-000000000923'::uuid,'00000000-0000-4000-8000-000000000925'::uuid,'A3 Beta Operator'),
+      ('00000000-0000-4000-8000-000000000931'::uuid,'a3-beta-manager@test.invalid','project_manager','00000000-0000-4000-8000-000000000923'::uuid,'00000000-0000-4000-8000-000000000925'::uuid,'A3 Beta Manager'),
       ('00000000-0000-4000-8000-000000000928'::uuid,'a3-central@test.invalid','central_governance','00000000-0000-4000-8000-000000000921'::uuid,null::uuid,'A3 Central Governor')
     ) AS seed(id,email,role,tenant_id,project_id,full_name)
   LOOP
@@ -63,6 +64,7 @@ INSERT INTO public.profiles(id,email,full_name,role,tenant_id,project_id,must_ch
 VALUES
  ('00000000-0000-4000-8000-000000000926','a3-alpha@test.invalid','A3 Alpha Operator','operations_maintenance','00000000-0000-4000-8000-000000000922','00000000-0000-4000-8000-000000000924',false),
  ('00000000-0000-4000-8000-000000000927','a3-beta@test.invalid','A3 Beta Operator','operations_maintenance','00000000-0000-4000-8000-000000000923','00000000-0000-4000-8000-000000000925',false),
+ ('00000000-0000-4000-8000-000000000931','a3-beta-manager@test.invalid','A3 Beta Manager','project_manager','00000000-0000-4000-8000-000000000923','00000000-0000-4000-8000-000000000925',false),
  ('00000000-0000-4000-8000-000000000928','a3-central@test.invalid','A3 Central Governor','central_governance','00000000-0000-4000-8000-000000000921',null,false)
 ON CONFLICT (id) DO UPDATE SET email=excluded.email, full_name=excluded.full_name, role=excluded.role, tenant_id=excluded.tenant_id, project_id=excluded.project_id, must_change_password=excluded.must_change_password;
 

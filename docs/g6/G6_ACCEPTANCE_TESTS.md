@@ -51,3 +51,15 @@
 - Rollback capability: INTACT.
 
 Source: [Owner-reported production deployment](../g7/15_DEPLOYMENT_LOG.md).
+
+## G8-P0 + WP-01..08 — Production Deployment (2026-12-14)
+
+- DB Migrations: 4/4 APPLIED.
+- Reference counts: PRESERVED (10/10).
+- DEC-RM-10 gate: PASSED (Owner Option A, documented PostGIS exception).
+- PR #140: MERGING / pending verification.
+- Frontend: PENDING.
+- Smoke tests: PENDING.
+- Local tests reported by Owner: 952/952 pgTAP, 106/106 Bun, 43/43 Playwright; GitHub CI deferred (Billing).
+- See [deployment log](../g8/DEPLOYMENT_LOG.md) and [G8-P1 backlog](../g8/G8_P1_BACKLOG.md).
+- This record is not formal G8 institutional UAT or acceptance.

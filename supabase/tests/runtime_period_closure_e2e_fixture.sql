@@ -39,6 +39,9 @@ INSERT INTO public.wells(id,project_id,code,name_ar,daily_output_m3)
 VALUES ('00000000-0000-4000-8000-000000007808','00000000-0000-4000-8000-000000007803','SEC6-WELL','Closure Well',500);
 INSERT INTO public.pumps(id,project_id,well_id,code,flow_rate_m3_h)
 VALUES ('00000000-0000-4000-8000-000000007809','00000000-0000-4000-8000-000000007803','00000000-0000-4000-8000-000000007808','SEC6-PUMP',10);
+INSERT INTO public.water_production_meters(id,project_id,well_id,pump_id,meter_number,serial_number)
+VALUES ('00000000-0000-4000-8000-000000007816','00000000-0000-4000-8000-000000007803',
+ '00000000-0000-4000-8000-000000007808','00000000-0000-4000-8000-000000007809','SEC6-PROD','SEC6PROD');
 INSERT INTO public.customers(id,project_id,name_ar,connection_date,household_members)
 VALUES ('00000000-0000-4000-8000-000000007810','00000000-0000-4000-8000-000000007803','Closure customer','2024-01-01',1);
 INSERT INTO public.meters(id,project_id,customer_id,meter_number,serial_number,installation_date)

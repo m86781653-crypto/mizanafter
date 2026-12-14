@@ -1,3 +1,4 @@
+import { differsFromOcr } from '../lib/reading-governance';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle, Cloud, CloudOff, Gauge, Loader2, Search, AlertTriangle, Save, Clock3 } from 'lucide-react';
@@ -39,8 +40,8 @@ export function ReadingsPage() {
   const { currentProject } = useProject();
   const { profile, user, session, loading: authLoading } = useAuth();
   const role = profile?.role;
-  const canCapture = role === 'meter_reader';
-  const canReview = role === 'project_manager' || role === 'platform_admin';
+  const canCapture = role === 'meter_reader' || role === 'tenant_manager';
+  const canReview = role === 'project_manager';
   const canException = role !== undefined && meterExceptionRoles.includes(role);
   const realtimeUserId = authLoading ? undefined : user?.id;
   const realtimeToken = authLoading ? undefined : session?.access_token;
@@ -57,6 +58,8 @@ export function ReadingsPage() {
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [ocrFailed, setOcrFailed] = useState(false);
   const [manualEntry, setManualEntry] = useState(false);
+  const ocrMismatch = !manualEntry && !!form.reading_value && !!form.ai_extracted_value &&
+    differsFromOcr(Number(form.reading_value), Number(form.ai_extracted_value));
   const [pageError, setPageError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -295,6 +298,10 @@ export function ReadingsPage() {
     setFormError(null);
     if (alreadyReadToday) { setFormError('لا يمكن تسجيل أكثر من قراءة لنفس العداد في نفس التاريخ.'); return; }
     if (!capturedPhoto) { setFormError('تصوير العداد مطلوب قبل الحفظ.'); return; }
+    if (!manualEntry && (ocrMismatch || !form.ai_extracted_value)) {
+      setFormError('القيمة المدخلة لا تطابق الصورة. راجع القراءة أو أعد التصوير.');
+      return;
+    }
     const value = Number(form.reading_value);
     const confidence = Number(form.ai_confidence);
     if (!Number.isFinite(value) || value < 0) { setFormError('القراءة الحالية غير صحيحة.'); return; }
@@ -321,7 +328,7 @@ export function ReadingsPage() {
         longitude: form.gps_lng ? Number(form.gps_lng) : null,
         accuracy: form.gps_accuracy ? Number(form.gps_accuracy) : null,
         readingSource: manualEntry ? 'MANUAL' : 'OCR',
-        aiExtractedValue: manualEntry ? null : value,
+        aiExtractedValue: manualEntry ? null : Number(form.ai_extracted_value),
         aiConfidence: manualEntry ? null : confidence,
         aiModel: manualEntry ? null : 'local-ocr',
         detectedMeterSerialNumber: manualEntry ? null : form.detected_meter_serial,
@@ -534,7 +541,7 @@ export function ReadingsPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div><label className="label-field">القراءة الحالية</label><input className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry} inputMode={manualEntry ? 'decimal' : undefined} onChange={(e) => setForm({ ...form, reading_value: e.target.value })} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
+            <div><label className="label-field" htmlFor="reading-current">القراءة الحالية</label><input id="reading-current" className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry && !form.ai_extracted_value} aria-invalid={ocrMismatch} inputMode="decimal" onChange={(e) => setForm({ ...form, reading_value: e.target.value })} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
             <div><label className="label-field">الاستهلاك المحسوب</label><div className="input-field bg-neutral-50 font-bold">{formatNumber(consumption)} م³</div></div>
             <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{manualEntry ? 'إدخال يدوي — دون ثقة OCR' : form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
           </div>
@@ -542,12 +549,16 @@ export function ReadingsPage() {
           <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر OCR وكيف تحققت من هوية العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
-          {canException && ocrFailed && capturedPhoto && !manualEntry && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج لكن تعذر إكمال OCR. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
+          {ocrMismatch && <p role="alert" className="text-error-700">
+            الفرق عن قراءة الصورة ({form.ai_extracted_value}) أكبر من 0.01. صحّح القيمة أو أعد التصوير.
+            {!canException && ' يتطلب الاستثناء اليدوي مستخدماً مخولاً.'}
+          </p>}
+          {canException && ((ocrFailed && capturedPhoto && !manualEntry) || (ocrMismatch && capturedPhoto)) && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج وتعذر اعتماد القراءة الآلية. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
           {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">يتطلب هذا المسار صلاحية meter.exception وتوثيق السبب. لا يسمح بتسجيل قراءة أقل من القراءة السابقة؛ تعارض انخفاض القراءة ينتظر إجراءً معتمداً منفصلاً.</div>}
 
           <div className="flex gap-3">
             <button className="btn-secondary flex-1" onClick={() => setSelectedMeter(null)}>إلغاء</button>
-            <button className="btn-primary flex-1" disabled={saving || ocrProcessing || alreadyReadToday || !form.reading_value || !capturedPhoto || (manualEntry && !canException)} onClick={save}>
+            <button className="btn-primary flex-1" disabled={saving || ocrProcessing || alreadyReadToday || !form.reading_value || !capturedPhoto || ocrMismatch || (manualEntry && (!canException || !form.notes.trim()))} onClick={save}>
               {saving ? <><Loader2 size={17} className="animate-spin"/> جاري الحفظ...</> : <><Save size={17}/> حفظ القراءة</>}
             </button>
           </div>

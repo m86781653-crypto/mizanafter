@@ -19,10 +19,11 @@ values
  ('00000000-0000-4000-8000-000000000521','authenticated','authenticated','mrx-retry-owner@test.invalid',now(),now(),now(),'{}'::jsonb),
  ('00000000-0000-4000-8000-000000000522','authenticated','authenticated','mrx-retry-other@test.invalid',now(),now(),now(),'{}'::jsonb);
 
-insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id)
+-- WP-SEC-01 requires explicit project membership for local actors.
+insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
 values
- ('00000000-0000-4000-8000-000000000521','mrx-retry-owner@test.invalid','MRX Retry Owner','meter_reader',false,'00000000-0000-4000-8000-000000000502'),
- ('00000000-0000-4000-8000-000000000522','mrx-retry-other@test.invalid','MRX Retry Other','meter_reader',false,'00000000-0000-4000-8000-000000000504');
+ ('00000000-0000-4000-8000-000000000521','mrx-retry-owner@test.invalid','MRX Retry Owner','meter_reader',false,'00000000-0000-4000-8000-000000000502','00000000-0000-4000-8000-000000000511'),
+ ('00000000-0000-4000-8000-000000000522','mrx-retry-other@test.invalid','MRX Retry Other','meter_reader',false,'00000000-0000-4000-8000-000000000504',null);
 
 insert into public.customers (
   id,project_id,customer_number,name_ar,customer_type,status,connection_date,household_members

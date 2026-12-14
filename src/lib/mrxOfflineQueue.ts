@@ -1,3 +1,4 @@
+import { captureFailure, type CaptureFailure } from './reading-governance';
 import { supabase } from '@/lib/supabase';
 
 export interface MRXCapture {
@@ -18,7 +19,8 @@ export interface MRXCapture {
   ai_model?: string | null;
   notes?: string | null;
   retry_count?: number;
-  status?: 'pending' | 'failed' | 'conflict';
+  status?: 'pending' | 'failed' | 'conflict' | 'rejected_durable';
+  error_class?: CaptureFailure | null;
   last_error?: string | null;
   /** Server accepted the capture as structurally valid but rejected it because the meter advanced while this capture was offline. */
   conflict_reason?: 'STALE_READING' | null;
@@ -195,7 +197,7 @@ async function assertServerCaptureOwner(capture: MRXCapture): Promise<void> {
   }
 }
 
-async function assertStoredCaptureOwner(capture: MRXCapture): Promise<void> {
+async function assertStoredCaptureOwner(capture: MRXCapture): Promise<MRXCapture> {
   await assertCaptureOwner(capture);
   const db = await openDb();
   try {
@@ -205,9 +207,13 @@ async function assertStoredCaptureOwner(capture: MRXCapture): Promise<void> {
       request.onsuccess = () => resolve(request.result as MRXCapture | undefined);
       request.onerror = () => reject(request.error ?? new Error('MRX_CAPTURE_QUEUE_READ_FAILED'));
     });
-    if (!stored || stored.owner_user_id !== capture.owner_user_id) {
+    if (!stored || stored.owner_user_id !== capture.owner_user_id || stored.project_id !== capture.project_id) {
       throw new Error('MRX_CAPTURE_OWNER_MISMATCH');
     }
+    if (stored.status !== 'pending' || stored.error_class === 'permanent_rejection') {
+      throw new Error('MRX_CAPTURE_NOT_RETRYABLE');
+    }
+    return stored;
   } finally {
     db.close();
   }
@@ -223,7 +229,8 @@ async function persistOwnedCapture(capture: MRXCapture): Promise<void> {
       const request = store.get(capture.client_capture_id);
       request.onsuccess = () => {
         const stored = request.result as MRXCapture | undefined;
-        if (!stored || stored.owner_user_id !== ownerUserId) {
+        if (!stored || stored.owner_user_id !== ownerUserId || stored.project_id !== capture.project_id ||
+            stored.status === 'rejected_durable') {
           tx.abort();
           reject(new Error('MRX_CAPTURE_OWNER_MISMATCH'));
           return;
@@ -273,23 +280,25 @@ export function isMRXConflictError(message: string): boolean {
 }
 
 export function isPermanentMRXError(message: string): boolean {
-  // Only classify deterministic business/data failures as permanent. Runtime,
-  // network, and OCR availability failures must remain retryable.
-  return /READING_DECREASE|DUPLICATE|METER_INACTIVE|PROJECT_ACCESS|UNAUTHORIZED|FORBIDDEN|IDENTITY|VALIDATION|CONFIDENCE|OCR_READING_NOT_DETECTED|OCR_READING_INVALID|OCR_IMAGE_MISSING/i.test(message);
+  return captureFailure(message) === 'permanent_rejection';
 }
 
-async function markCaptureRetry(capture: MRXCapture, errorMessage: string): Promise<void> {
+async function markCaptureRetry(capture: MRXCapture, errorMessage: string, status?: number): Promise<void> {
+  const reason = captureFailure(errorMessage, status);
+  const permanent = reason === 'permanent_rejection';
   await persistOwnedCapture({
     ...capture,
-    status: isMRXConflictError(errorMessage) ? 'conflict' : (isPermanentMRXError(errorMessage) ? 'failed' : 'pending'),
+    status: permanent ? 'rejected_durable' : 'pending',
+    error_class: reason,
     conflict_reason: isMRXConflictError(errorMessage) ? 'STALE_READING' : null,
     last_error: errorMessage,
-    retry_at: new Date(Date.now() + 30_000).toISOString(),
+    retry_at: permanent ? null : new Date(Date.now() + 30_000).toISOString(),
     retry_count: Number(capture.retry_count ?? 0) + 1,
   });
 }
 
 export async function queueMRXCapture(capture: Omit<MRXCapture, 'owner_user_id'>): Promise<void> {
+  if (!capture.client_capture_id || !capture.project_id) throw new Error('CAPTURE_IDENTITY_REQUIRED');
   const ownerUserId = await currentAuthenticatedUserId();
   const db = await openDb();
   try {
@@ -298,6 +307,7 @@ export async function queueMRXCapture(capture: Omit<MRXCapture, 'owner_user_id'>
       tx.objectStore(STORE).add({
         ...capture,
         owner_user_id: ownerUserId,
+        retry_count: 0, error_class: null, last_error: null, retry_at: null,
         status: 'pending',
         queued_at: new Date().toISOString(),
       });
@@ -310,7 +320,7 @@ export async function queueMRXCapture(capture: Omit<MRXCapture, 'owner_user_id'>
   }
 }
 
-async function listOwnedByStatus(status: 'pending' | 'conflict' | 'failed'): Promise<MRXCapture[]> {
+async function listOwnedByStatus(status: NonNullable<MRXCapture['status']>): Promise<MRXCapture[]> {
   const ownerUserId = await currentAuthenticatedUserId();
   const db = await openDb();
   try {
@@ -335,31 +345,37 @@ async function replaceQueuedMRXCapture(capture: MRXCapture): Promise<void> {
 }
 
 export async function syncMRXCapture(capture: MRXCapture): Promise<MRXSyncResult> {
-  await assertStoredCaptureOwner(capture);
-  await assertServerCaptureOwner(capture);
+  capture = await assertStoredCaptureOwner(capture);
   if (capture.ocr_pending) throw new Error('OCR_PENDING');
-  const { data, error } = await supabase.rpc('mrx_capture_meter_reading', {
-    p_meter_id: capture.meter_id,
-    p_reading_value: capture.reading_value,
-    p_reading_date: capture.reading_date,
-    p_reading_method: capture.reading_method,
-    p_image_url: capture.image_url ?? null,
-    p_ai_extracted_value: capture.ai_extracted_value ?? null,
-    p_ai_confidence: capture.ai_confidence ?? null,
-    p_ai_model: capture.ai_model ?? null,
-    p_gps_lat: capture.gps_lat ?? null,
-    p_gps_lng: capture.gps_lng ?? null,
-    p_gps_accuracy: capture.gps_accuracy ?? null,
-    p_notes: capture.notes ?? null,
-    p_client_capture_id: capture.client_capture_id,
-    p_detected_meter_number: capture.ai_detected_meter_number ?? null,
-  });
-
-  if (error) {
-    await markCaptureRetry(capture, error.message);
+  let response;
+  try {
+    await assertServerCaptureOwner(capture);
+    response = await supabase.rpc('mrx_capture_meter_reading', {
+      p_meter_id: capture.meter_id,
+      p_reading_value: capture.reading_value,
+      p_reading_date: capture.reading_date,
+      p_reading_method: capture.reading_method,
+      p_image_url: capture.image_url ?? null,
+      p_ai_extracted_value: capture.ai_extracted_value ?? null,
+      p_ai_confidence: capture.ai_confidence ?? null,
+      p_ai_model: capture.ai_model ?? null,
+      p_gps_lat: capture.gps_lat ?? null,
+      p_gps_lng: capture.gps_lng ?? null,
+      p_gps_accuracy: capture.gps_accuracy ?? null,
+      p_notes: capture.notes ?? null,
+      p_client_capture_id: capture.client_capture_id,
+      p_detected_meter_number: capture.ai_detected_meter_number ?? null,
+    });
+  } catch (error) {
+    const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : undefined;
+    await markCaptureRetry(capture, error instanceof Error ? error.message : 'MRX_SYNC_FAILED', status);
     throw error;
   }
-
+  const { data, error, status } = response;
+  if (error) {
+    await markCaptureRetry(capture, error.message, status);
+    throw error;
+  }
   await deleteCapture(capture.client_capture_id, capture.owner_user_id!);
   return { capture, reading: data };
 }
@@ -371,6 +387,7 @@ export async function listConflictMRXCaptures(): Promise<MRXCapture[]> {
 export async function retryConflictMRXCapture(clientCaptureId: string): Promise<void> {
   const conflict = (await listConflictMRXCaptures()).find((capture) => capture.client_capture_id === clientCaptureId);
   if (!conflict) throw new Error('CAPTURE_NOT_FOUND');
+  if (isPermanentMRXError(conflict.last_error ?? '')) throw new Error('MRX_CAPTURE_NOT_RETRYABLE');
   await persistOwnedCapture({ ...conflict, status: 'pending', last_error: null, conflict_reason: null, retry_at: null });
 }
 
@@ -384,6 +401,7 @@ export async function resolveConflictMRXCapture(
   const conflict = (await listConflictMRXCaptures()).find((capture) => capture.client_capture_id === clientCaptureId);
   if (!conflict) throw new Error('CAPTURE_NOT_FOUND');
 
+  if (!conflict.image_url?.trim()) throw new Error('EXCEPTION_EVIDENCE_REQUIRED');
   await persistOwnedCapture({
     ...conflict,
     reading_value: verifiedReading,
@@ -391,7 +409,8 @@ export async function resolveConflictMRXCapture(
     ai_extracted_value: null,
     ai_confidence: null,
     ai_model: null,
-    ai_detected_meter_number: conflict.ai_detected_meter_number ?? null,
+    ai_detected_meter_number: null,
+    error_class: null,
     notes: resolutionNotes.trim(),
     status: 'pending',
     last_error: null,
@@ -401,12 +420,22 @@ export async function resolveConflictMRXCapture(
 }
 
 export async function listFailedMRXCaptures(): Promise<MRXCapture[]> {
-  return listOwnedByStatus('failed');
+  return [...await listOwnedByStatus('failed'), ...await listOwnedByStatus('rejected_durable')];
+}
+
+export async function deleteRejectedMRXCapture(clientCaptureId: string): Promise<void> {
+  const owner = await currentAuthenticatedUserId();
+  const rows = await listOwnedByStatus('rejected_durable');
+  if (!rows.some(row => row.client_capture_id === clientCaptureId && row.owner_user_id === owner)) {
+    throw new Error('CAPTURE_NOT_FOUND');
+  }
+  await deleteCapture(clientCaptureId, owner);
 }
 
 export async function retryFailedMRXCapture(clientCaptureId: string): Promise<void> {
   const failed = (await listFailedMRXCaptures()).find((capture) => capture.client_capture_id === clientCaptureId);
   if (!failed) throw new Error('CAPTURE_NOT_FOUND');
+  if (failed.status === 'rejected_durable' || isPermanentMRXError(failed.last_error ?? '')) throw new Error('MRX_CAPTURE_NOT_RETRYABLE');
   await persistOwnedCapture({ ...failed, status: 'pending', last_error: null, retry_at: null });
 }
 

@@ -16,6 +16,8 @@ const ids = {
 const users = {
   alpha: 'a3-alpha@test.invalid',
   beta: 'a3-beta@test.invalid',
+  alphaManager: 'a3-project-manager@test.invalid',
+  betaManager: 'a3-beta-manager@test.invalid',
   central: 'a3-central@test.invalid',
 };
 
@@ -349,6 +351,8 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
 
   const alphaToken = await signIn(request, users.alpha);
   const betaToken = await signIn(request, users.beta);
+  const alphaManager = await signIn(request, users.alphaManager);
+  const betaManager = await signIn(request, users.betaManager);
   const centralToken = await signIn(request, users.central);
 
   // Operational users see their own profile, while authorized governance can also see its child-project users.
@@ -369,6 +373,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     '00000000-0000-4000-8000-000000000928',
     '00000000-0000-4000-8000-000000000929',
     '00000000-0000-4000-8000-000000000930',
+    '00000000-0000-4000-8000-000000000931',
   ]);
   expect(centralSubtenantProfiles.map((row) => row.id).sort()).toEqual([
     '00000000-0000-4000-8000-000000000926',
@@ -491,8 +496,13 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // Sample page readiness before any meter/file-input interaction; no page text or HTML is collected.
   await recordPreTimeoutCheckpoint('BEFORE_PRODUCTION_METER_CHECK', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
 
-  // A realtime observer is opened before the cycle; lack of automatic refresh is observational only.
+  // The second dashboard must receive a private invalidation before the new production is visible.
   const realtimePage = await page.context().newPage();
+  let productionSignal = false;
+  realtimePage.on('websocket', socket => socket.on('framereceived', ({payload}) => {
+    const frame = payload.toString();
+    if (frame.includes('mizan-metrics:' + ids.alphaProject) && frame.includes('production-changed')) productionSignal = true;
+  }));
   await realtimePage.goto('/');
   await realtimePage.getByRole('button', { name: 'لوحة القيادة' }).waitFor({ state: 'visible', timeout: 45_000 });
   await realtimePage.getByRole('navigation').getByRole('button', { name: 'البنية التحتية', exact: true }).click();
@@ -545,9 +555,11 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
 
   // A-AUTO-05 — record the actual UI behavior of the editable OCR reading field.
   await readingInput.fill('1001');
-  const manualOverrideAccepted = await readingInput.inputValue() === '1001';
+  await expect(readingInput).toHaveValue('1001');
+  await expect(page.getByRole('alert').filter({hasText:'القراءة لا تطابق الصورة'})).toBeVisible();
+  await expect(page.getByRole('button', { name: /بدء دورة التشغيل/ })).toBeDisabled();
   await readingInput.fill('1000');
-  if (!manualOverrideAccepted) throw new Error('A3 negative manual-edit probe could not observe the input behavior');
+  await expect(page.getByRole('button', { name: /بدء دورة التشغيل/ })).toBeEnabled();
 
   await page.getByRole('button', { name: /بدء دورة التشغيل/ }).click();
   cycleManualActionCount += 1;
@@ -576,31 +588,36 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   expect(capturedReadings.every((row) => row.captured_by === '00000000-0000-4000-8000-000000000926')).toBe(true);
   expect(capturedReadings.every((row) => typeof row.image_url === 'string' && row.image_url.length > 0)).toBe(true);
 
-  // C — governed operational report must aggregate the completed cycle for the cycle's UTC date.
+  // C — governed operational report must aggregate the completed cycle for the cycle's Aden date.
   const cycleDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden',
     year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(String(cycles[0].stopped_at)));
   const nextDate = new Date(Date.parse(`${cycleDate}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  const reportResponse = await report(request, alphaToken, ids.alphaProject, cycleDate, nextDate);
+  // M3 separates operator metrics from the manager's full report.
+  const deniedReport = await report(request, alphaToken, ids.alphaProject, cycleDate, nextDate);
+  expect(deniedReport.status()).toBe(403);
+  expect(await deniedReport.json()).toMatchObject({ code: '42501', message: 'REPORT_ACCESS_FORBIDDEN' });
+  const reportResponse = await report(request, alphaManager, ids.alphaProject, cycleDate, nextDate);
   if (!reportResponse.ok()) throw new Error(`A3 operational report RPC failed (HTTP ${reportResponse.status()})`);
   const operationalReport = await reportResponse.json() as { production_m3?: number; project_id?: string };
   expect(operationalReport.project_id).toBe(ids.alphaProject);
   expect(Number(operationalReport.production_m3)).toBe(125);
 
-  // D — On-Load dashboard check and Realtime observation; neither failure triggers app-code changes.
+  // D — Dashboard load and private Realtime delivery are mandatory.
   await page.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(page.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
   const dashboardProduction = page.getByText('الإنتاج المقاس (P)', { exact: true }).locator('..');
   await expect(dashboardProduction.getByText(productionLabel, { exact: true })).toBeVisible();
 
-  await page.waitForTimeout(5_000);
-  const realtimeUpdated = (await realtimePage.locator('body').innerText()).includes(productionLabel);
-  if (!realtimeUpdated) {
-    console.log('A3_OBSERVATION D-REALTIME: dashboard card did not update automatically during the observation window.');
-  }
+  await expect.poll(() => productionSignal, {timeout:15_000}).toBe(true);
+  const observedCard = realtimePage.getByText('الإنتاج المقاس (P)', {exact:true}).locator('..');
+  await expect(observedCard.getByText(productionLabel,{exact:true})).toBeVisible({timeout:15_000});
 
   // Trusted historical fixtures on either side of 21:00 UTC (midnight in Aden).
   for (const [start, end, expected] of [['2025-01-01', '2025-01-02', 7], ['2025-01-02', '2025-01-03', 11]] as const) {
-    const daily = await report(request, betaToken, ids.betaProject, start, end);
+    const deniedDaily = await report(request, betaToken, ids.betaProject, start, end);
+    expect(deniedDaily.status()).toBe(403);
+    expect(await deniedDaily.json()).toMatchObject({ code: '42501', message: 'REPORT_ACCESS_FORBIDDEN' });
+    const daily = await report(request, betaManager, ids.betaProject, start, end);
     expect(daily.ok()).toBe(true);
     expect(Number((await daily.json()).production_m3)).toBe(expected);
   }
@@ -620,6 +637,13 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await centralPage.getByRole('button',{name:'المشاريع',exact:true}).click();
   await centralPage.getByRole('button',{name:'فتح A3 Project Alpha'}).click();
   await expect(centralPage.getByRole('heading', { name: 'لوحة قيادة A3 Project Alpha' })).toBeVisible({ timeout: 30_000 });
+  await centralPage.getByRole('button',{name:'المشاريع',exact:true}).click();
+  await centralPage.getByRole('button',{name:'التقارير والتحليلات',exact:true}).click();
+  const summary = centralPage.getByRole('region',{name:'ملخص المحفظة'});
+  await expect(summary).toContainText('من 2');
+  await expect(summary).toContainText('الفاقد المائي NRW');
+  await expect(summary).toContainText('نسبة التحصيل');
+  await expect(centralPage.getByRole('table')).not.toContainText('A3 Out Of Scope');
   await centralContext.close();
 
   // A-AUTO-04 counts only the four primary capture/start/capture/stop workflow actions.
@@ -629,13 +653,13 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     'A-AUTO-02': 'PASS',
     'A-AUTO-03': 'PASS',
     'A-AUTO-04': actionCountStatus + ': primary manual action count=' + cycleManualActionCount + ', target=4',
-    'A-AUTO-05': 'OBSERVATION: OCR reading field manual override ' + (manualOverrideAccepted ? 'accepted' : 'not accepted') + '; original OCR value restored before submission',
+    'A-AUTO-05': 'PASS: mismatched OCR blocks submission until corrected',
     B: 'PASS: start capture -> Storage -> capture RPC -> start RPC -> stop capture -> Storage -> capture RPC -> stop RPC',
     C: 'PASS: mizan_operational_report production_m3=125',
-    D: 'PASS: Dashboard On-Load; Realtime=' + (realtimeUpdated ? 'updated' : 'no automatic update observed'),
+    D: 'PASS: Dashboard on load and private Realtime production update',
     E: 'PASS: independent subtenant sessions; cross-project reads empty; cross-tenant Storage upload denied',
     F: 'PASS: central governance navigated Alpha and Beta; unrelated tenant excluded',
-    G: 'BLOCKED / OUT OF SCOPE: Portfolio Aggregation and IWA excluded by approved A.3 scope',
+    G: 'PASS: authorized portfolio of two projects with IWA and collection indicators',
   }));
   await realtimePage.close();
 });

@@ -17,10 +17,11 @@ values
  ('00000000-0000-4000-8000-000000000621','authenticated','authenticated','mrx-manual-authorized@test.invalid',now(),now(),now(),'{}'::jsonb),
  ('00000000-0000-4000-8000-000000000622','authenticated','authenticated','mrx-manual-reader@test.invalid',now(),now(),now(),'{}'::jsonb);
 
-insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id)
+-- WP-SEC-01 requires explicit project membership for local actors.
+insert into public.profiles (id,email,full_name,role,must_change_password,tenant_id,project_id)
 values
- ('00000000-0000-4000-8000-000000000621','mrx-manual-authorized@test.invalid','MRX Manual Exception Officer','operations_officer',false,'00000000-0000-4000-8000-000000000602'),
- ('00000000-0000-4000-8000-000000000622','mrx-manual-reader@test.invalid','MRX Manual Reader','meter_reader',false,'00000000-0000-4000-8000-000000000602');
+ ('00000000-0000-4000-8000-000000000621','mrx-manual-authorized@test.invalid','MRX Manual Exception Officer','operations_officer',false,'00000000-0000-4000-8000-000000000602','00000000-0000-4000-8000-000000000611'),
+ ('00000000-0000-4000-8000-000000000622','mrx-manual-reader@test.invalid','MRX Manual Reader','meter_reader',false,'00000000-0000-4000-8000-000000000602','00000000-0000-4000-8000-000000000611');
 
 insert into public.customers (
  id,project_id,customer_number,name_ar,customer_type,status,connection_date,household_members

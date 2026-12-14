@@ -1,3 +1,4 @@
+import { captureFailure, canReplayCapture, type CaptureMetadata } from "./reading-governance";
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { validateEvidenceImage } from "./evidenceValidation";
@@ -9,7 +10,7 @@ type UserBoundClient = ReturnType<typeof createClient<any, "public">>;
 
 export type QueueStatus = "pending" | "syncing" | "synced" | "failed" | "rejected" | "conflict";
 
-export interface PendingReading {
+export interface PendingReading extends Partial<CaptureMetadata> {
   clientId: string;
   /** Immutable local ownership binding. Missing only on pre-upgrade legacy rows. */
   ownerUserId?: string;
@@ -76,11 +77,22 @@ export function classifyError(error: unknown): "retryable" | "rejected" {
   if (error instanceof RejectedReading) return "rejected";
   const status = errorStatus(error);
   if (status === 401) return "retryable";
-  const message = errorMessage(error).toLowerCase();
-  if (status === 400 || status === 403 || status === 422 ||
-      /row[- ]level security|access denied|permission denied/.test(message) ||
-      (message.includes("invalid") && message.includes("reading"))) return "rejected";
-  return "retryable";
+  return captureFailure(errorMessage(error), status) === "permanent_rejection" ? "rejected" : "retryable";
+}
+
+// Derive the persisted envelope for legacy rows without ever inferring an owner from the session.
+function envelope(item: PendingReading): CaptureMetadata {
+  const terminal = item.status === "rejected" || item.status === "conflict";
+  const errorClass = item.error_class ?? (item.lastError ? captureFailure(item.lastError) : null);
+  return {
+    client_capture_id: item.client_capture_id ?? item.clientId,
+    owner_user_id: item.owner_user_id ?? item.ownerUserId ?? "",
+    project_id: item.project_id ?? item.projectId,
+    retry_count: item.attempts,
+    error_class: errorClass,
+    lifecycle: terminal || errorClass === "permanent_rejection" ? "rejected_durable" :
+      item.lifecycle ?? (item.status === "synced" ? "synced" : "pending"),
+  };
 }
 
 async function currentSessionUserId(): Promise<string> {
@@ -116,7 +128,7 @@ async function assertCurrentSessionOwner(ownerUserId: string): Promise<void> {
 }
 
 export async function addPendingReading(
-  input: Omit<PendingReading, "clientId" | "ownerUserId" | "status" | "attempts" | "createdAt" | "hasPhoto">,
+  input: Omit<PendingReading, keyof CaptureMetadata | "clientId" | "ownerUserId" | "status" | "attempts" | "createdAt" | "hasPhoto">,
   photo: Blob | null,
   expectedOwnerUserId?: string
 ) {
@@ -147,6 +159,7 @@ export async function addPendingReading(
     photoType: photo?.type,
   };
   await assertCurrentSessionOwner(ownerUserId);
+  Object.assign(item, envelope(item));
   if (photo) await idbAddQueueWithPhoto(item as PendingReading & {ownerUserId:string}, photo);
   else await idbAddQueue(item as PendingReading & {ownerUserId:string});
   notify();
@@ -251,15 +264,23 @@ export async function syncPendingReadings(force = false) {
     const ownerUserId = await currentSessionUserId();
     // Read only the captured session owner's rows; never rewrite a foreign queue record.
     for (const item of await idbGetAllOwnedQueue<PendingReading>(ownerUserId)) {
-      if (item.status === "synced" || item.status === "conflict" || item.status === "rejected") continue;
+      const meta = envelope(item);
+      if (item.ownerUserId !== ownerUserId || meta.client_capture_id !== item.clientId ||
+          meta.owner_user_id !== ownerUserId || meta.project_id !== item.projectId || item.status === "synced") continue;
+      if (!canReplayCapture(meta, ownerUserId, item.projectId)) {
+        if (meta.lifecycle === "rejected_durable" && item.lifecycle !== "rejected_durable") {
+          await idbPutQueueIfOwned({ ...item, ...meta, status: "rejected" }, ownerUserId);
+        }
+        continue;
+      }
       if (!force && item.status === "failed" && item.lastAttemptAt) {
         const wait = Math.min(15 * 60_000, 30_000 * 2 ** Math.min(item.attempts, 5));
         if (Date.now() - Date.parse(item.lastAttemptAt) < wait) continue;
       }
       try {
-        await idbPutQueueIfOwned({ ...item, status: "syncing" }, ownerUserId);
+        await idbPutQueueIfOwned({ ...item, ...meta, status: "syncing", lifecycle: "syncing" }, ownerUserId);
         await syncOne(item, ownerUserId);
-        const completed: PendingReading = { ...item, ownerUserId, status: "synced", syncedAt: new Date().toISOString(), lastError: undefined };
+        const completed: PendingReading = { ...item, ...meta, ownerUserId, lifecycle: "synced", error_class: null, status: "synced", syncedAt: new Date().toISOString(), lastError: undefined };
         await idbPutQueueIfOwned(completed, ownerUserId);
         if (item.hasPhoto) await idbDeleteQueuePhotoIfOwned(item.clientId, ownerUserId);
         synced++;
@@ -269,11 +290,16 @@ export async function syncPendingReadings(force = false) {
           ? "READING_DECREASE_REQUIRES_EXCEPTION" as const
           : undefined;
         const attempts = Math.min(item.attempts + 1, MAX_ATTEMPTS);
-        const rejected = classifyError(error) === "rejected" || attempts >= MAX_ATTEMPTS;
+        const permanent = classifyError(error) === "rejected";
+        const rejected = permanent || attempts >= MAX_ATTEMPTS;
         await idbPutQueueIfOwned({
           ...item,
+          ...meta,
           ownerUserId,
-          status: rejected ? "rejected" : conflictReason ? "conflict" : "failed",
+          retry_count: attempts,
+          error_class: permanent ? "permanent_rejection" : "transient_network_error",
+          lifecycle: rejected ? "rejected_durable" : "pending",
+          status: rejected ? "rejected" : "failed",
           conflictReason,
           attempts,
           lastAttemptAt: new Date().toISOString(),

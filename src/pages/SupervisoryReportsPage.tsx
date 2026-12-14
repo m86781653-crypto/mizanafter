@@ -69,6 +69,20 @@ export function SupervisoryReportsPage() {
   }, [start,end,project,district]);
 
   const selected = reports[tab];
+  const summary = rows[0]?.portfolio_summary;
+  const indicators = [
+    ['production_m3', 'إجمالي الإنتاج', ' م³'],
+    ['system_input_m3', 'إدخال النظام', ' م³'],
+    ['billed_consumption_m3', 'الاستهلاك المفوتر', ' م³'],
+    ['nrw_m3', 'الفاقد المائي NRW', ' م³'],
+    ['nrw_percent', 'نسبة الفاقد', '%'],
+    ['period_new_invoiced_amount', 'صافي الفوترة', ' ر.ي'],
+    ['approved_collected_amount', 'التحصيل المعتمد', ' ر.ي'],
+    ['collection_efficiency_percent', 'نسبة التحصيل', '%'],
+    ['current_outstanding_amount', 'المستحقات الجارية', ' ر.ي'],
+    ['open_maintenance_count', 'أوامر الصيانة المفتوحة', ''],
+    ['open_service_interruption_count', 'الانقطاعات المفتوحة', ''],
+  ] as const;
   return <section dir="rtl" className="space-y-5">
     <h1 className="text-2xl font-bold print:hidden">التقارير والتحليلات</h1>
     <div className="flex flex-wrap gap-2 print:hidden">{reports.map((report,index) =>
@@ -91,6 +105,16 @@ export function SupervisoryReportsPage() {
         <div><p>هيئة مياه الريف — محافظة تعز</p><h2 className="text-xl font-bold">{selected.label}</h2><p><bdi>{start}</bdi> إلى <bdi>{end}</bdi></p></div>
         <button className="btn-secondary print:hidden" disabled={!rows.length} onClick={() => window.print()}>طباعة / PDF</button>
       </div>
+      {summary && <section aria-label="ملخص المحفظة" className="mt-4 space-y-3">
+        <h3 className="font-bold">ملخص المحفظة ضمن النطاق المحدد</h3>
+        <p>مشاريع تتوفر لها بيانات الفاقد {summary.nrw_project_count} من {summary.project_count}.
+          تظهر مؤشرات المياه المجمعة عند اكتمال بياناتها لكل المشاريع.</p>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {indicators.map(([key,label,unit]) => <div key={key} className="rounded-lg bg-neutral-50 p-3">
+            <dt>{label}</dt><dd className="font-bold">{showMetric(metric(summary[key]),unit)}</dd>
+          </div>)}
+        </dl>
+      </section>}
       {rows.length === 0 ? <p className="mt-4">لا توجد مشاريع تابعة نشطة تطابق المرشحات.</p> :
         <div className="mt-4 overflow-x-auto print:overflow-visible"><table className="w-full text-right text-sm">
           <thead><tr><th>المشروع</th><th>المديرية</th>{selected.columns.map(column=><th key={column} className="p-2">{column}</th>)}</tr></thead>

@@ -184,3 +184,16 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     expect(calls).toEqual(["get", "create", "mark", "upload"]);
   });
 });
+
+test("field restart evidence is persisted without approving restoration", async () => {
+  const current = state();
+  await completeInterruptionEvidence({
+    phase: "restart",
+    readState: async () => current,
+    capture: async () => {
+      current.restart_reading_id = "pending-manager";
+      return { reading_id: current.restart_reading_id };
+    },
+  });
+  expect(current).toMatchObject({ status: "open", restart_reading_id: "pending-manager" });
+});

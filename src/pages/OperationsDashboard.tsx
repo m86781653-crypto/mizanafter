@@ -1,3 +1,5 @@
+import { useAuth } from '@/context/AuthContext';
+import { startAuthenticatedRealtime, watchProduction } from '@/lib/realtime-subscription';
 import { useEffect, useState } from 'react';
 import { useProject } from '@/context/ProjectContext';
 import { supabase } from '@/lib/supabase';
@@ -7,29 +9,35 @@ import { metric, showMetric } from '@/lib/supervisory-reports';
 type Entry = { id: string; name_ar?: string; code?: string; description?: string; status: string };
 export function OperationsDashboard() {
   const { currentProject } = useProject();
+  const { session, loading, user } = useAuth();
+  const token = loading ? undefined : session?.access_token;
   const projectId = currentProject?.id;
   const [result, setResult] = useState<{ id:string; report:Record<string,unknown>; lists:Entry[][] }>();
   const [failed, setFailed] = useState<string>();
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !token || !user?.id) return;
+    let generation = 0;
     let active = true;
-    const today = getYemenBusinessDate();
     async function refresh() {
+      const request = ++generation;
+      const today = getYemenBusinessDate();
       const [report, wells, pumps, tanks, orders] = await Promise.all([
         supabase.rpc('mizan_operations_dashboard', { p_project_id: projectId, p_period_start: today, p_period_end: getExclusiveDateEnd(today) }),
         ...(['wells','pumps','tanks'] as const).map(table=>supabase.from(table).select(table === 'pumps' ? 'id,code,status' : 'id,name_ar,code,status').eq('project_id',projectId!)),
         supabase.from('maintenance_work_orders').select('id,description,status').eq('project_id',projectId!)
           .in('status',['open','in_progress','review_required']).limit(20),
       ]);
-      if (!active) return;
+      if (!active || request !== generation) return;
       if ([report,wells,pumps,tanks,orders].some(item=>item.error)) { setFailed(projectId); return; }
       setFailed(undefined);
       setResult({ id:projectId!, report:report.data ?? {}, lists:[wells,pumps,tanks,orders].map(item=>(item.data ?? []) as Entry[]) });
     }
     void refresh();
+    const unsubscribe = startAuthenticatedRealtime(supabase,token,() =>
+      watchProduction(supabase,projectId,() => { void refresh(); }));
     window.addEventListener('focus',refresh);
-    return () => { active = false; window.removeEventListener('focus',refresh); };
-  }, [projectId]);
+    return () => { active = false; unsubscribe(); window.removeEventListener('focus',refresh); };
+  }, [projectId, token, user?.id]);
   if (!currentProject) return <p>لا يوجد مشروع مرتبط بالحساب.</p>;
   if (failed === projectId) return <p role="alert">تعذر تحميل مؤشرات التشغيل.</p>;
   if (!result || result.id !== projectId) return <p role="status">جاري تحميل مؤشرات التشغيل…</p>;

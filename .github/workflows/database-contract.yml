@@ -64,6 +64,9 @@ jobs:
         with:
           version: 3.5.0
 
+      - name: Enforce canonical pgTAP manifest
+        run: bash scripts/ci/record-check.sh manifest node scripts/ci/check-contract-manifest.mjs
+
       - name: Validate migration ordering
         shell: bash
         run: |
@@ -76,7 +79,11 @@ jobs:
           declare -A seen=()
           previous=""
           for file in "${migrations[@]}"; do
-            stamp="${file:0:14}"
+            stamp="${file%%_*}"
+            # Normalize date-only versions to midnight for collision checks.
+            if [[ "$stamp" =~ ^[0-9]{8}$ ]]; then
+              stamp="${stamp}000000"
+            fi
             if [[ ! "$stamp" =~ ^[0-9]{14}$ ]]; then
               echo "Invalid migration timestamp prefix: $file" >&2
               exit 1
@@ -139,7 +146,7 @@ jobs:
             # Inbucket is the optional local SMTP test sink. No Database Contract
             # or runtime-integration step sends email; excluding it avoids binding
             # its fixed host port 54324, which collided on the hosted runner.
-            if supabase start --exclude inbucket > "$startup_log" 2>&1; then
+            if STARTUP_LOG="$startup_log" ATTEMPT="$attempt" bash scripts/ci/record-check.sh supabase-start --exclude inbucket; then
               exit 0
             fi
             python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" --attempt "$attempt" \
@@ -466,128 +473,128 @@ jobs:
           done
 
       - name: Run operational numbering trigger dispatch regression contract
-        run: supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
 
       - name: Run authorization security contract
-        run: supabase test db supabase/tests/013_authorization_surface_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/013_authorization_surface_contract.test.sql
 
       - name: Run update write-boundary contract
-        run: supabase test db supabase/tests/014_update_write_boundary_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/014_update_write_boundary_contract.test.sql
 
       - name: Run WP-05 field_tasks RLS behavior contract
-        run: supabase test db supabase/tests/070_wp05_field_tasks_rls_behavior.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/070_wp05_field_tasks_rls_behavior.test.sql
 
       - name: Run privilege minimization contract
-        run: supabase test db supabase/tests/015_privilege_minimization_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/015_privilege_minimization_contract.test.sql
 
       - name: Run billing and tariff contract
-        run: supabase test db supabase/tests/016_billing_tariff_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/016_billing_tariff_contract.test.sql
 
       - name: Run tariff engine contract
-        run: supabase test db supabase/tests/017_tariff_engine_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/017_tariff_engine_contract.test.sql
 
       - name: Run WP-04 fixed_fee finite-value contract
-        run: supabase test db supabase/tests/071_wp04_fixed_fee_finite_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/071_wp04_fixed_fee_finite_contract.test.sql
 
       - name: Run governed tariff creation contract
-        run: supabase test db supabase/tests/029_governed_tariff_creation_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/029_governed_tariff_creation_contract.test.sql
 
       - name: Run payment approval contract
-        run: supabase test db supabase/tests/018_payment_approval_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/018_payment_approval_contract.test.sql
 
       - name: Run central governance contract
-        run: supabase test db supabase/tests/019_central_governance_user_administration_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/019_central_governance_user_administration_contract.test.sql
 
       - name: Run subtenant role invariant contract
-        run: supabase test db supabase/tests/020_subtenant_production_role_invariant.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/020_subtenant_production_role_invariant.test.sql
 
       - name: Run fair variable-period billing contract
-        run: supabase test db supabase/tests/021_fair_variable_period_billing.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/021_fair_variable_period_billing.test.sql
 
       - name: Run field collection billing integrity contract
-        run: supabase test db supabase/tests/021_field_collection_billing_integrity.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/021_field_collection_billing_integrity.test.sql
 
       - name: Run subtenant production contract
-        run: supabase test db supabase/tests/021_subtenant_production_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/021_subtenant_production_contract.test.sql
 
       - name: Run authenticated helper privilege contract
-        run: supabase test db supabase/tests/022_authenticated_rls_helper_privilege_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/022_authenticated_rls_helper_privilege_contract.test.sql
 
       - name: Run root security write-boundary contract
-        run: supabase test db supabase/tests/023_root_security_write_boundaries.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/023_root_security_write_boundaries.test.sql
 
       - name: Run production integrity contract
-        run: supabase test db supabase/tests/024_production_integrity_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/024_production_integrity_contract.test.sql
 
       - name: Run automatic customer meter link date contract
-        run: supabase test db supabase/tests/025_customer_meter_link_date_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/025_customer_meter_link_date_contract.test.sql
 
       - name: Run meter identity contract
-        run: supabase test db supabase/tests/026_meter_identity_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/026_meter_identity_contract.test.sql
 
       - name: Run meter reading quality engine contract
-        run: supabase test db supabase/tests/027_meter_reading_quality_engine_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/027_meter_reading_quality_engine_contract.test.sql
 
       - name: Run meter reading quality review contract
-        run: supabase test db supabase/tests/028_meter_reading_quality_review_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/028_meter_reading_quality_review_contract.test.sql
 
       - name: Run water production measurement contract
-        run: supabase test db supabase/tests/029_water_production_measurement_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/029_water_production_measurement_contract.test.sql
 
       - name: Run WP-01 water balance availability and observation chronology contract
-        run: supabase test db supabase/tests/068_wp01_water_balance_availability_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/068_wp01_water_balance_availability_contract.test.sql
 
       - name: Run WP-01 authenticated water balance behavioral isolation test
-        run: supabase test db supabase/tests/069_wp01_water_balance_behavioral_isolation.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/069_wp01_water_balance_behavioral_isolation.test.sql
 
       - name: Run production reading OCR metadata contract
-        run: supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
 
       - name: Run no service-role application contract
-        run: supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
 
       - name: Run maintenance workflow contract
-        run: supabase test db supabase/tests/031_maintenance_workflow_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/031_maintenance_workflow_contract.test.sql
 
       - name: Run final maintenance lifecycle contract
-        run: supabase test db supabase/tests/032_maintenance_lifecycle_final_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/032_maintenance_lifecycle_final_contract.test.sql
 
       - name: Run operations maintenance work order ACL contract
-        run: supabase test db supabase/tests/ops_work_order_acl_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/ops_work_order_acl_contract.test.sql
 
       - name: Run extension schema security contract
-        run: supabase test db supabase/tests/033_extension_schema_security_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/033_extension_schema_security_contract.test.sql
 
       - name: Run governed operational reporting contract
-        run: supabase test db supabase/tests/034_governed_operational_reporting_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/034_governed_operational_reporting_contract.test.sql
 
       - name: Run MIZAN security definer contract
-        run: supabase test db supabase/tests/035_mizan_security_definer_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/035_mizan_security_definer_contract.test.sql
 
       - name: Run production operational governance contract
-        run: supabase test db supabase/tests/036_production_operational_governance_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/036_production_operational_governance_contract.test.sql
 
       - name: Run AI audit write path contract
-        run: supabase test db supabase/tests/037_ai_audit_write_path_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/037_ai_audit_write_path_contract.test.sql
 
       - name: Run project-scoped relationship contract
-        run: supabase test db supabase/tests/038_project_scoped_relationship_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/038_project_scoped_relationship_contract.test.sql
       - name: Run password state authority contract
-        run: supabase test db supabase/tests/039_password_state_authority_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/039_password_state_authority_contract.test.sql
       - name: Run governed existing-customer meter contract
-        run: supabase test db supabase/tests/040_existing_customer_meter_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/040_existing_customer_meter_contract.test.sql
       - name: Run invoker report schema usage contract
-        run: supabase test db supabase/tests/041_invoker_report_schema_usage_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/041_invoker_report_schema_usage_contract.test.sql
       - name: Run permission resolution contract
-        run: supabase test db supabase/tests/042_permission_resolution_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/042_permission_resolution_contract.test.sql
 
       - name: Run profile update policy recursion contract
-        run: supabase test db supabase/tests/043_profile_update_policy_recursion.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/043_profile_update_policy_recursion.test.sql
       - name: Run governed payment recording lock contract
-        run: supabase test db supabase/tests/044_payment_recording_lock_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/044_payment_recording_lock_contract.test.sql
 
       - name: Run payment idempotency payload scope contract
-        run: supabase test db supabase/tests/059_payment_idempotency_payload_scope.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/059_payment_idempotency_payload_scope.test.sql
 
       - name: Run payment idempotency independent-session race contract
         shell: bash
@@ -600,113 +607,141 @@ jobs:
             echo "Supabase local DB_URL was not provided by supabase status." >&2
             exit 1
           fi
-          bash supabase/tests/payment_idempotency_concurrency.sh "$DB_URL"
+          bash scripts/ci/record-check.sh payment-concurrency bash supabase/tests/payment_idempotency_concurrency.sh "$DB_URL"
 
       - name: Run customer history deletion contract
-        run: supabase test db supabase/tests/047_customer_history_delete_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/047_customer_history_delete_contract.test.sql
 
       - name: Run project lifecycle access contract
-        run: supabase test db supabase/tests/045_project_lifecycle_access_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/045_project_lifecycle_access_contract.test.sql
 
       - name: Run project lifecycle access behavior
-        run: supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
       - name: Run idempotent MRX retry state-order contract
-        run: supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
       - name: Run MRX retry-after-deactivation behavior test
-        run: supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
       - name: Run meter business-date contract
-        run: supabase test db supabase/tests/051_meter_business_date_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/051_meter_business_date_contract.test.sql
       - name: Run audit event identifier contract
-        run: supabase test db supabase/tests/052_audit_event_id_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/052_audit_event_id_contract.test.sql
       - name: Run governed manual meter exception behavior test
-        run: supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
       - name: Run tenant timezone consistency contract
-        run: supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
       - name: Run PostGIS API surface contract
-        run: supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
       - name: Run profile role provisioning alignment contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
 
       - name: Run operations maintenance profile role contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
 
       - name: Run four operational role invariant contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/060_four_operational_role_invariant.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/060_four_operational_role_invariant.test.sql
 
       - name: Run private trigger routine ACL contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
 
       - name: Run API role MAINTAIN privilege contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/065_api_role_maintain_acl_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/065_api_role_maintain_acl_contract.test.sql
 
 
       - name: Run reference admin RLS helper contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
 
       - name: Run profiles SELECT authorization contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
 
       - name: Run WP-06 four-role tenant authorization behavior matrix
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/072_wp06_four_role_tenant_authorization_behavior.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/072_wp06_four_role_tenant_authorization_behavior.test.sql
 
       - name: Run WP-07 Copilot RLS and project isolation contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/073_wp07_copilot_rls_project_isolation.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/073_wp07_copilot_rls_project_isolation.test.sql
 
       - name: Run onboarding claim no-rebinding contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/074_claim_prevent_rebinding_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/074_claim_prevent_rebinding_contract.test.sql
 
       - name: Run onboarding claim schema resolution contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/075_login_claim_schema_resolution.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/075_login_claim_schema_resolution.test.sql
 
       - name: Run tenant email uniqueness and invitation lifecycle contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/076_tenant_email_uniqueness.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/076_tenant_email_uniqueness.test.sql
 
       - name: Run A3 compatibility catalog contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/068_a3_rls_compatibility_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/068_a3_rls_compatibility_contract.test.sql
 
       - name: Run project period closure contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/077_project_period_closure_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/077_project_period_closure_contract.test.sql
 
       - name: Run G7 security hardening and API compatibility contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/078_g7_security_hardening_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/078_g7_security_hardening_contract.test.sql
 
       - name: Run G8 remediation contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/079_g8_root_cause_remediation_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/079_g8_root_cause_remediation_contract.test.sql
 
       - name: Run G8 production baseline upgrade contract on the full chain
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/080_g8_production_baseline_upgrade_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/080_g8_production_baseline_upgrade_contract.test.sql
 
       - name: Run G8 delivery contract gap closure
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/081_g8_contract_gap_closure_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/081_g8_contract_gap_closure_contract.test.sql
 
       - name: Run G8 reliability and accuracy contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/082_g8_reliability_and_accuracy_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/082_g8_reliability_and_accuracy_contract.test.sql
 
       - name: Run G8 tank storage and invoice identity contract
         if: always() && steps.local_supabase.outcome == 'success'
-        run: supabase test db supabase/tests/083_g8_tank_storage_invoice_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/083_g8_tank_storage_invoice_contract.test.sql
 
       - name: Run Wave 4 supervisory reporting contract
-        run: supabase test db supabase/tests/084_wave4_supervisory_contract.test.sql
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/084_wave4_supervisory_contract.test.sql
+
+      - name: Run collector billing authorization contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/085_aud01_collector_billing.test.sql
+
+      - name: Run financial continuity behavior contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/086_radical_financial_continuity.test.sql
+
+      - name: Run invoice cycle and period closure behavior contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/087_invoice_cycle_fix.test.sql
+
+      - name: Run targeted work order atomicity and isolation contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/088_wp_sync_01_targeted_work_order_contract.test.sql
+
+      - name: Run WP-SEC-01 isolation and separation of duties contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/089_wp_sec_01_security_hardening_contract.test.sql
+
+      - name: Run WP-CLOSURE-01 and WP-BASELINE-01 contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/090_wp_closure_and_baseline_contract.test.sql
+
+      - name: Run WP-METRICS-01 and final acceptance contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/091_wp_metrics_offline_and_acceptance_contract.test.sql
 
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
@@ -728,6 +763,22 @@ jobs:
           fi
           rmdir supabase/migrations_pending 2>/dev/null || true
           exit "$stop_status"
+
+      - name: Record job outcome
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
+      - name: Upload isolated job evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-postgres-contract-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 7
+          if-no-files-found: error
 
   g8-production-baseline:
     runs-on: ubuntu-24.04
@@ -763,10 +814,35 @@ jobs:
             supabase/migrations/20261208200000*.sql
             supabase/migrations/20261208213000*.sql
           )
+          # Successors depend on the removed G8 upgrades (notably tanks(project_id,id)).
+          # The replay script applies them after checking the historical snapshots.
+          export LC_ALL=C
+          for path in supabase/migrations/*.sql; do
+            file="${path##*/}"
+            if [[ "${file%%_*}" > 20261208213000 ]]; then
+              excluded+=("$path")
+            fi
+          done
           mv -- "${excluded[@]}" "$baseline/"
           printf '[]\n' > supabase/signing_keys.json
           supabase gen signing-key --algorithm ES256 --append
-          supabase start > "$RUNNER_TEMP/g8-baseline-start.log" 2>&1
+          STARTUP_LOG="$RUNNER_TEMP/g8-baseline-start.log" bash "$repository/scripts/ci/record-check.sh" supabase-start
           export DB_URL
           DB_URL="$(supabase status -o env | sed -n 's/^DB_URL="\(.*\)"$/\1/p')"
-          bash "$repository/scripts/ci/test-g8-production-baseline.sh"
+          bash "$repository/scripts/ci/record-check.sh" pgtap-baseline bash "$repository/scripts/ci/test-g8-production-baseline.sh"
+
+      - name: Record job outcome
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
+      - name: Upload isolated job evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-g8-production-baseline-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 7
+          if-no-files-found: error

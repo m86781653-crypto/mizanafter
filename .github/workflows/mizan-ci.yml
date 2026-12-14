@@ -15,10 +15,26 @@ jobs:
       - name: Fail closed without a backup database URL
         run: |
           status=0
-          DR_MODE=backup SUPABASE_DB_URL= bash scripts/ci/backup-dr.sh || status=$?
+          DR_MODE=backup SUPABASE_DB_URL= bash scripts/ci/record-check.sh backup bash scripts/ci/backup-dr.sh || status=$?
           test "$status" -eq 1
       - name: Verify encrypted database and evidence fixture restore
-        run: DR_MODE=fixture bash scripts/ci/backup-dr.sh
+        run: DR_MODE=fixture bash scripts/ci/record-check.sh backup bash scripts/ci/backup-dr.sh
+
+      - name: Record job outcome
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
+      - name: Upload isolated job evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-backup-restore-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 7
+          if-no-files-found: error
 
   quality:
     runs-on: ubuntu-24.04
@@ -29,27 +45,27 @@ jobs:
           node-version: 20
           cache: npm
       - name: Install lockfile-pinned dependencies
-        run: npm ci --no-audit --no-fund
+        run: bash scripts/ci/record-check.sh npm-ci npm ci --no-audit --no-fund
       - name: Set up Bun for existing lifecycle tests
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.20
       - name: Run meter-reading lifecycle tests
-        run: bun test src/lib/meter-reading-lifecycle.test.ts src/lib/meter-ocr-queue.test.ts src/lib/meter-ocr.test.ts src/lib/interruption-evidence-lifecycle.test.ts src/pages/billing-payment-idempotency.test.ts src/lib/payment-idempotency.test.ts src/lib/water-balance-context.test.ts src/lib/copilot-authoritative-data.test.ts src/lib/copilot-numeric-verification.test.ts src/lib/copilot-source-attribution.test.ts src/lib/report-utils.test.ts src/lib/invoice-print.test.ts src/lib/maintenance-print.test.ts src/lib/utils-format.test.ts src/lib/page-access.test.ts src/lib/water-production-reconcile.test.ts src/lib/realtime-subscription.test.ts
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm run build
+        run: bash scripts/ci/record-check.sh bun npm test
+      - run: bash scripts/ci/record-check.sh typecheck npm run typecheck
+      - run: bash scripts/ci/record-check.sh lint npm run lint
+      - run: bash scripts/ci/record-check.sh build npm run build
       - name: Install Chromium and Arabic font fallback for browser tests
         run: |
           npx playwright install --with-deps chromium
           sudo apt-get install -y --no-install-recommends fonts-noto-core
       - name: Verify MRX persistence and ambiguous-outcome recovery in Chromium
-        run: npx playwright test --config=playwright.mrx.config.ts
+        run: bash scripts/ci/record-check.sh playwright-mrx npx playwright test --config=playwright.mrx.config.ts --reporter=list,junit
       - name: Verify onboarding and authenticated-route behavior in Chromium
-        run: npx playwright test --config=playwright.onboarding.config.ts
+        run: bash scripts/ci/record-check.sh playwright-onboarding npx playwright test --config=playwright.onboarding.config.ts --reporter=list,github,junit
       - name: Verify offline photo acknowledgement ordering
         run: |
-          node --input-type=module <<'NODE'
+          bash scripts/ci/record-check.sh source-contracts node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const sync = fs.readFileSync('src/lib/mirrorSync.ts', 'utf8');
           const db = fs.readFileSync('src/lib/mirrorOfflineDb.ts', 'utf8');
@@ -82,7 +98,7 @@ jobs:
           NODE
       - name: Verify Copilot single authority contract
         run: |
-          node --input-type=module <<'NODE'
+          bash scripts/ci/record-check.sh source-contracts node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const page = fs.readFileSync('src/pages/CopilotPage.tsx', 'utf8');
           const edge = fs.readFileSync('supabase/functions/mizan-copilot/index.ts', 'utf8');
@@ -126,8 +142,13 @@ jobs:
           if (!(edge.includes("project.status !== 'active'") || edge.includes("!isCopilotProjectActive(project.status)")) || !edge.includes("projectTenant.status !== 'active'") || !edge.includes("parentTenant.status !== 'active'")) {
             throw new Error('Copilot must reject archived project, sub-tenant, and parent-authority contexts');
           }
-          if (!edge.includes("profile.tenant_id !== parentTenant.id") || !edge.includes("'operations_maintenance'")) {
-            throw new Error('Copilot central access must be parent-tenant scoped and project roles must follow the approved four-role model');
+          // Match the two-role allowlist enforced by page-access.test.ts. OM must be denied.
+          if (!edge.includes("profile.tenant_id !== parentTenant.id") ||
+              !edge.includes(".eq('id', projectTenant.parent_tenant_id)") ||
+              !edge.includes("const localRole = profile.role === 'project_manager';") ||
+              !edge.includes('localRole && profile.tenant_id === project.tenant_id && profile.project_id === project_id') ||
+              !/if \(profile\.role !== 'central_governance' && profile\.role !== 'project_manager'\) \{\s*return json\([^;]*, 403\);/.test(edge)) {
+            throw new Error('Copilot requires parent scope for central governance and matching tenant and project for PM');
           }
           if (edge.includes(".limit(1000)")) {
             throw new Error('Copilot KPIs must not be calculated from a truncated reading sample');
@@ -141,7 +162,10 @@ jobs:
           if (!edge.includes('getCopilotDataFailure(') || !edge.includes('operational.data')) {
             throw new Error('Copilot must not return partial metrics when any authoritative data query fails');
           }
-          if (!edge.includes('open_faults: faults.count ?? null') || !edge.includes('open_interruptions: interruptions.count ?? null') ||
+          if (!edge.includes("const central = profile.role === 'central_governance'") ||
+              !edge.includes("ctx.supabase.rpc('mizan_central_supervisory_report'") ||
+              !edge.includes('open_faults: central ? readOfficialNumber(report.open_fault_count) : faults.count ?? null') ||
+              !edge.includes('open_interruptions: central ? readOfficialNumber(report.open_service_interruption_count) : interruptions.count ?? null') ||
               !edge.includes("select('fault_number,severity,status,fault_type,description', { count: 'exact' })") ||
               !edge.includes("select('interruption_number,severity,status,interruption_type,started_at,affected_subscribers,estimated_water_loss_m3,description', { count: 'exact' })")) {
             throw new Error('Copilot incident counts must come from exact filtered queries; missing counts must stay unavailable');
@@ -177,7 +201,7 @@ jobs:
           NODE
       - name: Verify reports, RTL, accessibility and performance contracts
         run: |
-          node --input-type=module <<'NODE'
+          bash scripts/ci/record-check.sh source-contracts node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
           const utils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
@@ -200,7 +224,7 @@ jobs:
           NODE
       - name: Verify UI source-of-truth contracts
         run: |
-          node --input-type=module <<'NODE'
+          bash scripts/ci/record-check.sh source-contracts node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const reports = fs.readFileSync('src/pages/ReportsPage.tsx', 'utf8');
           const reportUtils = fs.readFileSync('src/lib/report-utils.ts', 'utf8');
@@ -216,7 +240,7 @@ jobs:
       - name: Verify PostgREST relationship hints
         # Regression: PostgREST must never infer between duplicate project-scoped and legacy FK paths.
         run: |
-          node --input-type=module <<'NODE'
+          bash scripts/ci/record-check.sh source-contracts node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const expectations = [
             ['src/pages/MaintenancePage.tsx', 'faults!fk_work_orders_project_fault('],
@@ -246,6 +270,22 @@ jobs:
 
 
 
+      - name: Record job outcome
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
+      - name: Upload isolated job evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-quality-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 7
+          if-no-files-found: error
+
   period-closure:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -260,7 +300,7 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - run: bash scripts/ci/record-check.sh npm-ci npm ci --no-audit --no-fund
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -278,7 +318,7 @@ jobs:
           archived="$(mktemp "$RUNNER_TEMP/section6-legacy.XXXXXX")"
           mv "$legacy" "$archived"
           trap 'mv "$archived" "$legacy"' EXIT
-          supabase start > "$RUNNER_TEMP/section6-supabase-start.log" 2>&1
+          STARTUP_LOG="$RUNNER_TEMP/section6-supabase-start.log" bash scripts/ci/record-check.sh supabase-start
       - name: Install Chromium for period closure
         run: npx playwright install --with-deps chromium
       - name: Verify period closure and next opening in Chromium
@@ -291,7 +331,23 @@ jobs:
           : "${public_key:?Missing isolated public API key}"
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql >/dev/null
           export MIZAN_CLOSURE_SUPABASE_URL="$API_URL" MIZAN_CLOSURE_SUPABASE_ANON_KEY="$public_key"
-          npx playwright test --config=playwright.period-closure.config.ts
+          bash scripts/ci/record-check.sh playwright-period-closure npx playwright test --config=playwright.period-closure.config.ts --reporter=list,junit
       - name: Stop isolated Supabase
         if: always()
         run: supabase stop --no-backup
+
+      - name: Record job outcome
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
+      - name: Upload isolated job evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mizan-period-closure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 7
+          if-no-files-found: error

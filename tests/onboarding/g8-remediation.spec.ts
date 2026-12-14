@@ -96,15 +96,29 @@ async function openFieldHome(page: Page, role: Parameters<typeof routeFieldApi>[
 test('G8 Realtime waits for authenticated bootstrap and unsubscribes on sign out', async ({ page }) => {
   let releaseProfile!: () => void;
   const profilePending = new Promise<void>(resolve => { releaseProfile = resolve; });
+  const changes = new Map<string, () => void>();
   const joins: string[] = [];
   const leaves: string[] = [];
   await page.routeWebSocket('wss://test.supabase.co/**', socket => {
     socket.onMessage(message => {
       const { join_ref, ref, topic, event, payload } = JSON.parse(String(message));
+      // RealtimeChannel routes postgres_changes only to truthy binding IDs.
       const response = event === 'phx_join'
-        ? { postgres_changes: payload.config.postgres_changes.map((change: object, id: number) => ({ ...change, id })) }
+        ? { postgres_changes: payload.config.postgres_changes.map((change: object, id: number) => ({ ...change, id: id + 1 })) }
         : {};
-      if (event === 'phx_join') joins.push(payload.access_token);
+      if (event === 'phx_join') {
+        joins.push(payload.access_token);
+        for (const change of response.postgres_changes ?? []) {
+          if (change.filter !== 'project_id=eq.' + project.id) continue;
+          changes.set(change.table, () => socket.send(JSON.stringify({
+            join_ref, ref: null, topic, event: 'postgres_changes',
+            payload: { ids: [change.id], data: {
+              schema:'public', table:change.table, type:'INSERT', columns:[],
+              commit_timestamp:new Date().toISOString(), record:{project_id:project.id}, old_record:{},
+            } },
+          })));
+        }
+      }
       if (event === 'phx_leave') leaves.push(topic);
       socket.send(JSON.stringify({
         join_ref, ref, topic, event: 'phx_reply', payload: { status: 'ok', response },
@@ -125,6 +139,17 @@ test('G8 Realtime waits for authenticated bootstrap and unsubscribes on sign out
   }
   await expect(page.getByRole('heading', { name: `لوحة قيادة ${project.name_ar}` })).toBeVisible();
   await expect.poll(() => joins[0]).toBe(session.access_token);
+  await expect.poll(() => [...changes.keys()].sort()).toEqual(['invoices','meter_readings','payments']);
+  let invoiceTotal = 1800;
+  await page.route('**/rpc/mizan_operational_report', route => route.fulfill({
+    json: {invoiced_amount:invoiceTotal, period_new_invoiced_amount:1250},
+  }));
+  const card = page.getByText('إجمالي الفواتير شاملاً المتأخرات',{exact:true}).locator('..');
+  for (const table of ['invoices','meter_readings','payments']) {
+    invoiceTotal++;
+    changes.get(table)!();
+    await expect(card).toContainText(invoiceTotal.toLocaleString('en-US'));
+  }
   await page.getByRole('button', { name: 'قائمة المستخدم' }).click();
   await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
   await expect(page.locator('input[type=email]')).toBeVisible();
@@ -242,8 +267,10 @@ test('G8 records a calibrated tank height and displays the governed history', as
 
 test('G8 invoice print uses issuance identity and not the current customer projection', async ({ page }) => {
   await openFieldHome(page);
-  await page.route('https://test.supabase.co/rest/v1/invoices?*', route => route.fulfill({ json: [{
-    id: 'invoice-pr-b', invoice_number: 'HIST-001', issue_date: '2026-12-04T10:00:00Z',
+  await page.route('https://test.supabase.co/rest/v1/invoices?*', route => route.fulfill({
+    headers: { 'content-range': '0-0/1', 'access-control-expose-headers': 'content-range' },
+    json: [{
+    id: 'invoice-pr-b', customer_id: 'customer-pr-b', project_id: project.id, invoice_number: 'HIST-001', issue_date: '2026-12-04T10:00:00Z',
     due_date: '2027-01-03', billing_period_start: '2026-11-04', billing_period_end: '2026-12-04',
     customers: { name_ar: 'اسم المشترك الحالي' }, status: 'unpaid', previous_balance: 5, total_amount: 10,
     grand_total: 15, amount_paid: 0, balance: 15, fixed_fee: 1, consumption_fee: 9, consumption_m3: 10, billing_days: 30,

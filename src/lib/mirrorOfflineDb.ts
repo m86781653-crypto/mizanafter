@@ -75,15 +75,16 @@ export async function idbAddQueueWithPhoto<T extends {clientId:string;ownerUserI
 }
 
 /** Update only an existing row whose immutable owner binding matches. */
-export async function idbPutQueueIfOwned<T extends {clientId:string;ownerUserId?:string}>(value:T,ownerUserId:string):Promise<void>{
+export async function idbPutQueueIfOwned<T extends {clientId:string;ownerUserId?:string;projectId?:string}>(value:T,ownerUserId:string):Promise<void>{
   await openDb().then(db=>new Promise<void>((resolve,reject)=>{
     const transaction=db.transaction(STORE_QUEUE,"readwrite");
     const store=transaction.objectStore(STORE_QUEUE);
     const request=store.get(value.clientId);
     let rejected=false;
     request.onsuccess=()=>{
-      const existing=request.result as {ownerUserId?:string}|undefined;
-      if(!existing||existing.ownerUserId!==ownerUserId||value.ownerUserId!==ownerUserId){
+      const existing=request.result as {ownerUserId?:string;projectId?:string;lifecycle?:string;status?:string}|undefined;
+      if(!existing||existing.ownerUserId!==ownerUserId||value.ownerUserId!==ownerUserId ||
+         existing.projectId !== value.projectId || existing.lifecycle === 'rejected_durable' || existing.status === 'synced'){
         rejected=true;
         try{transaction.abort();}catch{/* transaction already inactive */}
         reject(new Error("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH"));
