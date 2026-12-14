@@ -1,14 +1,46 @@
+import { toArabicError } from '@/lib/arabic-error';
 import { AccountMfa } from '@/components/AccountMfa';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth, roleLabels } from '@/context/AuthContext';
-import { Badge } from '@/components/ui/Badge';
-import { formatDateTime, formatRelativeTime } from '@/lib/utils';
-import { Settings, Shield, Database, Bot, Bell, FileText, Activity, History, Cpu, CheckCircle, AlertCircle, KeyRound, Lock, Eye, EyeOff, User } from 'lucide-react';
+import { displayLabel, formatRelativeTime } from '@/lib/utils';
+import { Settings, Bell, History, Cpu, CheckCircle, AlertCircle, KeyRound, Lock, Eye, EyeOff, User } from 'lucide-react';
 import type { AuditLog, AiLog, Notification, UserRole } from '@/types';
 
-type Tab = 'general' | 'security' | 'audit' | 'ai_logs' | 'notifications' | 'system';
+type Tab = 'general' | 'security' | 'audit' | 'ai_logs' | 'notifications';
+
+const auditTables = {
+  projects: 'المشاريع', tenants: 'الجهات', profiles: 'حسابات المستخدمين',
+  subtenant_user_slots: 'دعوات المستخدمين', customers: 'المشتركون', meters: 'العدادات',
+  meter_readings: 'قراءات العدادات', invoice: 'الفواتير', invoices: 'الفواتير',
+  payments: 'الدفعات', tariffs: 'التعرفة', asset: 'الأصول', assets: 'الأصول',
+  fault: 'الأعطال', faults: 'الأعطال', maintenance_work_order: 'أوامر الصيانة',
+  maintenance_work_orders: 'أوامر الصيانة', service_interruption: 'انقطاعات الخدمة',
+  service_interruptions: 'انقطاعات الخدمة', mizan_project_period_closures: 'إقفالات الفترات',
+};
+const auditActions = {
+  create: 'إنشاء', insert: 'إضافة', update: 'تعديل', delete: 'حذف',
+  row_insert: 'إضافة', row_update: 'تعديل', row_delete: 'حذف',
+  mrx_capture: 'تسجيل قراءة', mrx_quality_review: 'مراجعة قراءة',
+  payment_recorded: 'تسجيل دفعة', payment_approved: 'اعتماد دفعة', payment_rejected: 'رفض دفعة',
+  invoice_created: 'إصدار فاتورة', invoice_created_automatically: 'إصدار فاتورة آلياً',
+  asset_registered: 'تسجيل أصل', fault_reported: 'تسجيل عطل',
+  work_order_created: 'إنشاء أمر صيانة', work_order_assigned: 'إسناد أمر صيانة',
+  work_order_status_changed: 'تغيير حالة أمر صيانة', work_order_executed: 'تنفيذ أمر صيانة',
+  work_order_closed: 'إغلاق أمر صيانة', maintenance_memo_issued: 'إصدار مذكرة صيانة',
+  project_period_closed: 'إقفال فترة', service_interruption_restored: 'استعادة الخدمة',
+};
+const aiOperations = { mizan_copilot: 'سؤال مساعد ميزان' };
+
+function auditColor(action: string) {
+  switch (action.toLowerCase()) {
+    case 'insert': case 'row_insert': case 'create': return 'bg-success-100 text-success-700';
+    case 'update': case 'row_update': return 'bg-warning-100 text-warning-700';
+    case 'delete': case 'row_delete': return 'bg-error-100 text-error-700';
+    default: return 'bg-neutral-100 text-neutral-700';
+  }
+}
 
 export function SettingsPage() {
   const { currentProject } = useProject();
@@ -16,7 +48,7 @@ export function SettingsPage() {
   const [selectedTab, setTab] = useState<Tab>('general');
   const isCentral = profile?.role === 'central_governance';
   const tab = isCentral || selectedTab === 'security' ? selectedTab : 'general';
-  const [activityError,setActivityError] = useState(false);
+  const [activityError,setActivityError] = useState<string | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [aiLogs, setAiLogs] = useState<AiLog[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -33,13 +65,13 @@ export function SettingsPage() {
   useEffect(() => {
     if (!isCentral) return;
     let active = true;
-    setActivityError(false);
+    setActivityError(null);
     setAuditLogs([]);
     setAiLogs([]);
     setNotifications([]);
     void supabase.rpc('mizan_central_admin_activity',{p_project_id:currentProject?.id ?? null}).then(({data,error}) => {
       if (!active) return;
-      setActivityError(Boolean(error));
+      setActivityError(error ? toArabicError(error) : null);
       setAuditLogs(data?.audit ?? []);
       setAiLogs(data?.ai_logs ?? []);
       setNotifications(data?.notifications ?? []);
@@ -60,7 +92,7 @@ export function SettingsPage() {
     try {
       const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
       if (updateError) {
-        setPwdError(updateError.message);
+        setPwdError(toArabicError(updateError));
         return;
       }
 
@@ -71,11 +103,12 @@ export function SettingsPage() {
       }
 
       setPwdSuccess(true);
-    } catch {
-      setPwdError('تعذر إكمال تغيير كلمة المرور. يرجى المحاولة مرة أخرى.');
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
+    } catch (error) {
+      setPwdError(toArabicError(error));
+    } finally {
+      setPwdLoading(false);
     }
-    setPwdLoading(false);
-    setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
   };
 
   const tabs = [
@@ -84,7 +117,6 @@ export function SettingsPage() {
     { id: 'audit' as Tab, label: 'سجل التدقيق', icon: History },
     { id: 'ai_logs' as Tab, label: 'سجل الذكاء الاصطناعي', icon: Cpu },
     { id: 'notifications' as Tab, label: 'الإشعارات الإدارية', icon: Bell },
-    { id: 'system' as Tab, label: 'حالة النظام', icon: Activity },
   ];
 
   return (
@@ -106,37 +138,15 @@ export function SettingsPage() {
       </div>
 
       {tab === 'general' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="max-w-md">
           {/* User Profile Card */}
           <div className="card p-5">
             <div className="flex items-center gap-2 mb-4"><User size={20} className="text-primary-600" /><h3 className="font-bold text-neutral-800">معلومات الحساب</h3></div>
             <div className="space-y-2 text-sm">
               <div className="flex justify-between"><span className="text-neutral-400">الاسم</span><span className="font-medium text-neutral-700">{profile?.full_name || '—'}</span></div>
               <div className="flex justify-between items-center"><span className="text-neutral-400">الدور</span><span className="px-2 py-0.5 rounded-md bg-primary-50 text-primary-700 text-xs font-medium">{profile ? roleLabels[profile.role as UserRole] : '—'}</span></div>
-              {profile?.phone && <div className="flex justify-between"><span className="text-neutral-400">الهاتف</span><span className="font-medium text-neutral-700" dir="ltr" style={{ textAlign: 'right' }}>{profile.phone}</span></div>}
-            </div>
-          </div>
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-4"><Shield size={20} className="text-primary-600" /><h3 className="font-bold text-neutral-800">إعدادات الأمان</h3></div>
-            <div className="space-y-3">
-              <ToggleRow label="المصادقة الثنائية (MFA)" desc="طبقة حماية إضافية لتسجيل الدخول" enabled={false} />
-              <ToggleRow label="انتهاء الجلسة التلقائي" desc="تسجيل خروج بعد 30 دقيقة من عدم النشاط" enabled={true} />
-              <ToggleRow label="تقييد الوصول بعنوان IP" desc="السماح بالوصول من عناوين محددة فقط" enabled={false} />
-            </div>
-          </div>
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-4"><Bot size={20} className="text-accent-600" /><h3 className="font-bold text-neutral-800">إعدادات الذكاء الاصطناعي</h3></div>
-            <div className="space-y-3">
-              <ToggleRow label="استخراج القراءة بالذكاء الاصطناعي" desc="استخدام OCR/Vision لقراءة العدادات" enabled={true} />
-              <ToggleRow label="كشف الشذوذ التلقائي" desc="تنبيه عند الاستهلاك غير الاعتيادي" enabled={true} />
-            </div>
-          </div>
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-4"><FileText size={20} className="text-neutral-600" /><h3 className="font-bold text-neutral-800">معلومات النظام</h3></div>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between"><span className="text-neutral-400">الإصدار</span><span className="font-medium text-neutral-700">1.0.0</span></div>
-              <div className="flex justify-between"><span className="text-neutral-400">قاعدة البيانات</span><span className="font-medium text-neutral-700">PostgreSQL + PostGIS</span></div>
               <div className="flex justify-between"><span className="text-neutral-400">المشروع الحالي</span><span className="font-medium text-neutral-700">{currentProject?.name_ar || '—'}</span></div>
+              {profile?.phone && <div className="flex justify-between"><span className="text-neutral-400">الهاتف</span><span className="font-medium text-neutral-700" dir="ltr" style={{ textAlign: 'right' }}>{profile.phone}</span></div>}
             </div>
           </div>
         </div>
@@ -188,7 +198,7 @@ export function SettingsPage() {
       {tab === 'security' && <AccountMfa key={user?.id}/> }
 
       {activityError && (tab === 'audit' || tab === 'ai_logs' || tab === 'notifications') &&
-        <p role="alert">تعذر تحميل السجل الإداري.</p>}
+        <p role="alert">{activityError}</p>}
       {tab === 'audit' && (
         <div className="card overflow-x-auto">
           {auditLogs.length === 0 ? (
@@ -205,8 +215,8 @@ export function SettingsPage() {
               <tbody className="divide-y divide-neutral-100">
                 {auditLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-neutral-50 transition-smooth">
-                    <td className="px-4 py-3"><span className={`badge ${log.action === 'insert' ? 'bg-success-100 text-success-700' : log.action === 'update' ? 'bg-warning-100 text-warning-700' : 'bg-error-100 text-error-700'}`}>{log.action === 'insert' ? 'إضافة' : log.action === 'update' ? 'تعديل' : log.action === 'delete' ? 'حذف' : log.action}</span></td>
-                    <td className="px-4 py-3 font-medium text-neutral-700">{log.table_name}</td>
+                    <td className="px-4 py-3"><span className={`badge ${auditColor(log.action)}`}>{displayLabel(auditActions, log.action.toLowerCase())}</span></td>
+                    <td className="px-4 py-3 font-medium text-neutral-700">{displayLabel(auditTables, log.table_name)}</td>
                     <td className="px-4 py-3 text-xs text-neutral-400">{formatRelativeTime(log.created_at)}</td>
                   </tr>
                 ))}
@@ -225,9 +235,8 @@ export function SettingsPage() {
               <thead>
                 <tr className="text-right text-xs text-neutral-400 border-b border-neutral-200 bg-neutral-50">
                   <th className="px-4 py-3 font-medium">العملية</th>
-                  <th className="px-4 py-3 font-medium">النموذج</th>
                   <th className="px-4 py-3 font-medium">الثقة</th>
-                  <th className="px-4 py-3 font-medium">المدة (ms)</th>
+                  <th className="px-4 py-3 font-medium">المدة (مللي ثانية)</th>
                   <th className="px-4 py-3 font-medium">الحالة</th>
                   <th className="px-4 py-3 font-medium">الوقت</th>
                 </tr>
@@ -235,10 +244,9 @@ export function SettingsPage() {
               <tbody className="divide-y divide-neutral-100">
                 {aiLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-neutral-50 transition-smooth">
-                    <td className="px-4 py-3 font-medium text-neutral-700">{log.operation}</td>
-                    <td className="px-4 py-3 text-neutral-600">{log.model || '—'}</td>
+                    <td className="px-4 py-3 font-medium text-neutral-700">{displayLabel(aiOperations, log.operation)}</td>
                     <td className="px-4 py-3 text-neutral-600">{log.confidence != null ? `${log.confidence}%` : '—'}</td>
-                    <td className="px-4 py-3 text-neutral-600">{log.duration_ms || '—'}</td>
+                    <td className="px-4 py-3 text-neutral-600">{log.duration_ms ?? '—'}</td>
                     <td className="px-4 py-3">{log.success ? <CheckCircle size={16} className="text-success-600" /> : <AlertCircle size={16} className="text-error-600" />}</td>
                     <td className="px-4 py-3 text-xs text-neutral-400">{formatRelativeTime(log.created_at)}</td>
                   </tr>
@@ -274,48 +282,6 @@ export function SettingsPage() {
         </div>
       )}
 
-      {tab === 'system' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-3"><Database size={20} className="text-success-600" /><h3 className="font-bold text-neutral-800">قاعدة البيانات</h3></div>
-            <div className="flex items-center gap-2"><CheckCircle size={18} className="text-success-600" /><span className="text-sm text-neutral-600">تعمل بشكل طبيعي</span></div>
-            <p className="text-xs text-neutral-400 mt-2">PostgreSQL + PostGIS</p>
-          </div>
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-3"><Activity size={20} className="text-success-600" /><h3 className="font-bold text-neutral-800">واجهة API</h3></div>
-            <div className="flex items-center gap-2"><CheckCircle size={18} className="text-success-600" /><span className="text-sm text-neutral-600">تعمل بشكل طبيعي</span></div>
-            <p className="text-xs text-neutral-400 mt-2">Supabase REST API</p>
-          </div>
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-3"><Shield size={20} className="text-success-600" /><h3 className="font-bold text-neutral-800">الأمان (RLS)</h3></div>
-            <div className="flex items-center gap-2"><CheckCircle size={18} className="text-success-600" /><span className="text-sm text-neutral-600">مفعّل - عزل كامل للمشاريع</span></div>
-            <p className="text-xs text-neutral-400 mt-2">Row Level Security + Project Isolation</p>
-          </div>
-          <div className="card p-5">
-            <div className="flex items-center gap-2 mb-3"><History size={20} className="text-primary-600" /><h3 className="font-bold text-neutral-800">سجل التدقيق</h3></div>
-            <div className="flex items-center gap-2"><CheckCircle size={18} className="text-success-600" /><span className="text-sm text-neutral-600">{auditLogs.length} سجل مسجل</span></div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ToggleRow({ label, desc, enabled }: { label: string; desc: string; enabled: boolean }) {
-  const [on, setOn] = useState(enabled);
-  return (
-    <div className="flex items-center justify-between py-1">
-      <div>
-        <p className="text-sm font-medium text-neutral-700">{label}</p>
-        <p className="text-xs text-neutral-400">{desc}</p>
-      </div>
-      <button
-        onClick={() => setOn(!on)}
-        className={`relative w-11 h-6 rounded-full transition-smooth ${on ? 'bg-primary-600' : 'bg-neutral-300'}`}
-        aria-label={label}
-      >
-        <span className={`absolute top-0.5 w-5 h-5 bg-white rounded-full shadow transition-smooth ${on ? 'left-0.5' : 'right-0.5'}`} />
-      </button>
     </div>
   );
 }

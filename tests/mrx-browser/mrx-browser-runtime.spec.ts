@@ -678,9 +678,9 @@ test('project_manager can read and recover a rejected capture without capture co
   await expect(page.getByRole('button', { name: 'الانتقال إلى الإدخال اليدوي الاستثنائي' })).toHaveCount(0);
 
   const rejected = page.getByRole('region', { name: 'القراءات المرفوضة' });
-  await expect(rejected.getByText('METER_NOT_ACTIVE')).toBeVisible();
+  await expect(rejected.getByText('العداد غير نشط. راجع مدير المشروع.')).toBeVisible();
   const downloadEvent = page.waitForEvent('download');
-  await rejected.getByRole('button', { name: 'تصدير JSON' }).click();
+  await rejected.getByRole('button', { name: 'حفظ نسخة من بيانات القراءة' }).click();
   const download = await downloadEvent;
   const exported = JSON.parse(await readFile((await download.path())!, 'utf8'));
   expect(exported).toEqual({ meterNumber: 'M-TEST-1', current: 123, readingDate: expect.any(String), readingSource: 'OCR' });

@@ -58,11 +58,22 @@ export const customerTypeLabels: Record<string, string> = {
   other: 'أخرى',
 };
 
+// Display labels are separate from the editable customer type options.
+export function displayLabel(labels: Record<string, string>, value: string | null | undefined) {
+  return value && Object.prototype.hasOwnProperty.call(labels, value) ? labels[value] : 'غير محددة';
+}
+
+const classificationLabels = { ...customerTypeLabels, institutional: 'مؤسسي' };
+export function customerClassification(value: string | null | undefined) {
+  return displayLabel(classificationLabels, value);
+}
+
 export const projectStatusLabels: Record<string, string> = {
   active: 'نشط',
   inactive: 'غير نشط',
   suspended: 'موقف',
   under_construction: 'قيد الإنشاء',
+  archived: 'مؤرشف',
 };
 
 export const meterStatusLabels: Record<string, string> = {

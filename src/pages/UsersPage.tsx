@@ -1,3 +1,4 @@
+import { toArabicError } from '@/lib/arabic-error';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Check, RefreshCw, ShieldCheck, UserCog } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -75,11 +76,11 @@ function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: 
         supabase.rpc('mizan_list_project_users', { p_project_id: projectId }),
         canManage ? supabase.rpc('mizan_list_subtenant_user_slots', { p_project_id: projectId }) : { data: [], error: null },
       ]);
-      if (userResult.error || slotResult.error) throw new Error('تعذر تحميل مستخدمي المشروع ودعواته.');
+      if (userResult.error || slotResult.error) throw userResult.error || slotResult.error;
       setUsers((userResult.data?.users || []) as ProjectUser[]);
       setSlots((slotResult.data || []) as Slot[]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر تحميل مستخدمي المشروع.');
+      setError(toArabicError(e));
     } finally {
       setLoading(false);
     }
@@ -106,7 +107,7 @@ function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: 
       setNotice('تم تحديث بيانات المستخدم وتسجيل العملية في سجل التدقيق.');
       await loadUsers();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل تحديث المستخدم.');
+      setError(toArabicError(e));
     } finally {
       setWorking(null);
     }
@@ -137,16 +138,12 @@ function ProjectUsers({ projectId, canManage }: { projectId: string; canManage: 
         ? { p_project_id: projectId, p_role: issueRole, p_full_name: inviteName, p_email: inviteEmail }
         : { p_project_id: projectId, p_slot_id: slot?.id };
       const { data, error: rpcError } = await supabase.rpc(`mizan_${action}_subtenant_user_slot`, params);
-      if (rpcError) {
-        throw new Error(rpcError.message === 'EMAIL_NOT_AVAILABLE'
-          ? 'البريد الإلكتروني غير متاح'
-          : 'تعذر إتمام إجراء الدعوة.');
-      }
+      if (rpcError) throw rpcError;
       setIssueRole(null);
       setIssuedToken(data?.onboarding_token ?? null);
       await loadUsers();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'تعذر إتمام إجراء الدعوة.');
+      setError(toArabicError(e));
     } finally {
       setWorking(null);
     }

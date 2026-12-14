@@ -1,3 +1,4 @@
+import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { DashboardMetricChart } from '@/components/DashboardMetricChart';
 import { showMetric, percent, metric } from '@/lib/supervisory-reports';
 import { getCurrentOutstandingAmount } from '@/lib/report-utils';
@@ -15,7 +16,7 @@ import {
 } from 'lucide-react';
 import {
   formatNumber, formatCurrency, formatRelativeTime, statusColor,
-  faultStatusLabels, invoiceStatusLabels,
+  displayLabel, faultStatusLabels, invoiceStatusLabels, workOrderStatusLabels,
 } from '@/lib/utils';
 import type { Invoice, Fault, WorkOrder, MeterReading, Well, Pump } from '@/types';
 
@@ -90,7 +91,7 @@ export function DashboardPage() {
       if (operational.error) throw operational.error;
       const central = profile?.role === 'central_governance';
       const child = central ? operational.data?.[0] : null;
-      if (central && !child) throw new Error('المشروع غير متاح للتقارير الإشرافية.');
+      if (central && !child) throw new FieldError('المشروع غير متاح للتقارير الإشرافية.');
       const operationalReport = (central ? child.operation : operational.data || {}) as any;
       const totalRev = Number(operationalReport.invoiced_amount || 0);
       const collectedRev = Number(operationalReport.approved_collected_amount || 0);
@@ -130,8 +131,8 @@ export function DashboardPage() {
         } : null,
         waterBalanceComparable: operationalReport.data_quality?.water_balance_is_comparable === true,
       });
-    } catch (err: any) {
-      if (request === generation.current) setError(err?.message || 'حدث خطأ غير متوقع أثناء تحميل البيانات');
+    } catch (err) {
+      if (request === generation.current) setError(toArabicError(err));
     } finally {
       if (request === generation.current) setLoading(false);
     }
@@ -310,7 +311,7 @@ export function DashboardPage() {
                     <span className="font-medium text-neutral-700">{w.work_order_number}</span>
                     <p className="text-xs text-neutral-400 truncate">{w.description}</p>
                   </div>
-                  <Badge status={w.status} label={w.status === 'open' ? 'مفتوح' : w.status === 'in_progress' ? 'قيد التنفيذ' : w.status === 'completed' ? 'مكتمل' : w.status} />
+                  <Badge status={w.status} label={displayLabel(workOrderStatusLabels, w.status)} />
                 </div>
               ))}
             </div>
@@ -347,7 +348,7 @@ export function DashboardPage() {
                       <td className="py-2.5 font-medium text-neutral-700">{inv.invoice_number}</td>
                       <td className="py-2.5 text-neutral-600">{formatCurrency(inv.grand_total)}</td>
                       <td className="py-2.5">
-                        <Badge status={inv.status} label={invoiceStatusLabels[inv.status] || inv.status} />
+                        <Badge status={inv.status} label={displayLabel(invoiceStatusLabels, inv.status)} />
                       </td>
                       <td className="py-2.5 text-xs text-neutral-400">{formatRelativeTime(inv.issue_date)}</td>
                     </tr>
@@ -382,7 +383,7 @@ export function DashboardPage() {
                     <p className="text-xs text-neutral-500 mt-1 truncate">{f.description}</p>
                     <p className="text-[10px] text-neutral-400 mt-0.5">{formatRelativeTime(f.reported_at)}</p>
                   </div>
-                  <Badge status={f.status} label={faultStatusLabels[f.status] || f.status} />
+                  <Badge status={f.status} label={displayLabel(faultStatusLabels, f.status)} />
                 </div>
               ))}
             </div>

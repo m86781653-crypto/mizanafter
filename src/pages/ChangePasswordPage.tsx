@@ -1,3 +1,4 @@
+import { toArabicError } from '@/lib/arabic-error';
 import { useState } from 'react';
 import { Lock, Eye, EyeOff, CheckCircle, AlertCircle, KeyRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -57,12 +58,7 @@ export function ChangePasswordPage() {
       const { error: updateError } = await supabase.auth.updateUser(passwordAttributes);
 
       if (updateError) {
-        const message = updateError.message.toLowerCase();
-        if (message.includes('current password')) {
-          setError('كلمة المرور الحالية غير صحيحة.');
-        } else {
-          setError(updateError.message);
-        }
+        setError(toArabicError(updateError));
         return;
       }
 
@@ -74,8 +70,8 @@ export function ChangePasswordPage() {
       }
 
       setSuccess(true);
-    } catch {
-      setError('تعذر إكمال تغيير كلمة المرور. يرجى المحاولة مرة أخرى.');
+    } catch (error) {
+      setError(toArabicError(error));
     } finally {
       setLoading(false);
     }

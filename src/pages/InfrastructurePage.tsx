@@ -1,3 +1,4 @@
+import { toArabicError } from '@/lib/arabic-error';
 import { WaterProductionPage } from './WaterProductionPage';
 import { AncillaryAssets } from './AncillaryAssets';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -9,7 +10,7 @@ import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
 import { formatDateTime, formatNumber } from '@/lib/utils';
-import { Plus, Droplets, Activity, Database, Gauge, Power, Cpu } from 'lucide-react';
+import { Plus, Droplets, Activity, Database, Gauge, Cpu } from 'lucide-react';
 import type { Well, Pump, Tank } from '@/types';
 
 type Tab = 'wells' | 'pumps' | 'tanks' | 'production' | 'assets';
@@ -80,7 +81,7 @@ export function InfrastructurePage() {
       setPumps((p.data as Pump[])||[]);
       setTanks((t.data as Tank[])||[]);
     } catch(err) {
-      if(isCurrent())setError(err instanceof Error?err.message:'تعذر تحميل البيانات');
+      if(isCurrent())setError(toArabicError(err));
     } finally { if(isCurrent())setLoading(false); }
   },[currentProject?.id]);
 
@@ -204,7 +205,7 @@ export function InfrastructurePage() {
         if (tabSnapshot === 'tanks') setTanks((rows) => [...rows, data as Tank]);
       }
     } catch (err) {
-      if (isCurrent()) setFormError(err instanceof Error ? err.message : 'تعذر حفظ البيانات');
+      if (isCurrent()) setFormError(toArabicError(err));
     } finally {
       if (isCurrent()) setSaving(false);
     }
@@ -298,7 +299,7 @@ export function InfrastructurePage() {
                   <th className="px-4 py-3 font-medium">الرمز</th>
                   <th className="px-4 py-3 font-medium">المصنع</th>
                   <th className="px-4 py-3 font-medium">الموديل</th>
-                  <th className="px-4 py-3 font-medium">القدرة (kW)</th>
+                  <th className="px-4 py-3 font-medium">القدرة (كيلوواط)</th>
                   <th className="px-4 py-3 font-medium">التدفق (م³/ساعة)</th>
                   <th className="px-4 py-3 font-medium">ساعات التشغيل</th>
                   <th className="px-4 py-3 font-medium">الكفاءة</th>
@@ -426,7 +427,7 @@ export function InfrastructurePage() {
               <FormInput label="المصنع" field="manufacturer" form={form} setForm={setForm} placeholder="Grundfos" />
               <FormInput label="الموديل" field="model" form={form} setForm={setForm} placeholder="SP30-10" />
               <FormInput label="الرقم التسلسلي" field="serial_number" form={form} setForm={setForm} />
-              <FormInput label="القدرة (kW)" field="power_kw" form={form} setForm={setForm} type="number" />
+              <FormInput label="القدرة (كيلوواط)" field="power_kw" form={form} setForm={setForm} type="number" />
               <FormInput label="التدفق (م³/ساعة)" field="flow_rate_m3_h" form={form} setForm={setForm} type="number" />
               <FormInput label="الرفع الديناميكي الكلي (م)" field="head_m" form={form} setForm={setForm} type="number" />
               <FormSelect label="الحالة" field="status" form={form} setForm={setForm} options={[{ v: 'operational', l: 'تعمل' }, { v: 'stopped', l: 'متوقف' }, { v: 'maintenance', l: 'صيانة' }]} />

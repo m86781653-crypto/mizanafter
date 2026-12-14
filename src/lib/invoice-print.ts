@@ -1,4 +1,4 @@
-import { customerTypeLabels, formatCurrency, formatDate, formatNumber } from './utils';
+import { customerClassification, formatCurrency, formatDate, formatNumber } from './utils';
 import type { Invoice } from '../types';
 
 function escapeHtml(value: unknown): string {
@@ -59,7 +59,7 @@ export function renderInvoicePrint(invoice: Invoice, logo: string): string {
   ${snapshot ? '' : '<p class="notice">فاتورة سابقة لحفظ اللقطة التاريخية. تظهر الحقول المحفوظة في الفاتورة فقط، وتُترك الهوية وتفاصيل الشرائح غير الموثقة فارغة.</p>'}
   <h2>المشترك والعداد</h2><table><tbody>
   ${row('الاسم', customer?.name)}${row('رقم المشترك', customer?.number)}
-  ${row('التصنيف', customer?.classification ? customerTypeLabels[customer.classification] ?? customer.classification : null)}
+  ${row('التصنيف', customerClassification(customer?.classification))}
   ${row('أفراد الأسرة عند الإصدار', customer?.household_members)}${row('العنوان / العزلة', customer?.address)}
   ${row('رقم العداد التشغيلي', meter?.operational_number)}${row('الرقم التسلسلي الفيزيائي', meter?.physical_serial)}
   ${row('القراءة السابقة',number(invoice.previous_reading))}${row('القراءة الحالية',number(invoice.current_reading))}

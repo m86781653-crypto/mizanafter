@@ -377,7 +377,7 @@ describe("meter reading lifecycle contracts", () => {
     expect(runOcr).toBeGreaterThan(clearOldResult);
     expect(capture).toContain("if (result.readingAmbiguous || result.readingValue == null)");
     expect(capture).toContain("if (!result.meterNumberMatch)");
-    expect(capture).toContain("setFormError(err instanceof Error ? err.message : 'تعذر تحليل صورة العداد')");
+    expect(capture).toContain("setFormError(toArabicError(err))");
     expect(capture).toContain("finally");
     expect(capture).toContain("setOcrProcessing(false)");
   });

@@ -1,3 +1,4 @@
+import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -5,7 +6,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
-import { formatNumber, formatDateTime, customerTypeLabels, meterStatusLabels } from '@/lib/utils';
+import { formatNumber, formatDateTime, customerClassification, customerTypeLabels, displayLabel, meterStatusLabels } from '@/lib/utils';
 import { Plus, Users, Gauge, Search, Phone, MapPin, Ban, CheckCircle2, Home } from 'lucide-react';
 import type { Customer, Meter } from '@/types';
 
@@ -78,7 +79,7 @@ export function CustomersPage() {
       setCustomers((c.data||[]) as Customer[]);
       setMeters((m.data||[]) as MeterRow[]);
     } catch(err) {
-      if(isCurrent())setError(err instanceof Error?err.message:'تعذر تحميل بيانات المشتركين والعدادات');
+      if(isCurrent())setError(toArabicError(err));
     } finally { if(isCurrent())setLoading(false); }
   },[currentProject?.id]);
 
@@ -118,8 +119,8 @@ export function CustomersPage() {
     setSaving(true); setFormError(null);
     try {
       if (modeSnapshot === 'customer-meter') {
-        if (!formSnapshot.name_ar?.trim()) throw new Error('اسم المشترك مطلوب');
-        if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
+        if (!formSnapshot.name_ar?.trim()) throw new FieldError('اسم المشترك مطلوب');
+        if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new FieldError('الرقم التسلسلي للعداد مطلوب للعداد النشط');
         const { error: rpcError } = await supabase.rpc('mizan_create_customer_with_meter', {
           p_project_id: projectId,
           p_customer_name: formSnapshot.name_ar,
@@ -136,8 +137,8 @@ export function CustomersPage() {
         });
         if (rpcError) throw rpcError;
       } else {
-        if (!formSnapshot.customer_id) throw new Error('اختر المشترك أولاً');
-        if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new Error('الرقم التسلسلي للعداد مطلوب للعداد النشط');
+        if (!formSnapshot.customer_id) throw new FieldError('اختر المشترك أولاً');
+        if ((formSnapshot.meter_status || 'active') === 'active' && !formSnapshot.meter_serial_number?.trim()) throw new FieldError('الرقم التسلسلي للعداد مطلوب للعداد النشط');
         const { error: rpcError } = await supabase.rpc('mizan_add_meter_to_customer', {
           p_project_id: projectId,
           p_customer_id: formSnapshot.customer_id,
@@ -150,7 +151,7 @@ export function CustomersPage() {
       }
       if (isCurrent()) { closeForm(); await fetchData(); }
     } catch (err) {
-      if (isCurrent()) setFormError(err instanceof Error ? err.message : 'فشل حفظ البيانات');
+      if (isCurrent()) setFormError(toArabicError(err));
     } finally { if (isCurrent()) setSaving(false); }
   };
 
@@ -161,7 +162,7 @@ export function CustomersPage() {
     const isCurrent = beginWrite(`handleToggleStatus:${customerId}`, projectId);
     const next = currentStatus === 'active' ? 'suspended' : 'active';
     const { error: updError } = await supabase.from('customers').update({ status: next }).eq('id', customerId).eq('project_id', projectId);
-    if (updError) { if (isCurrent()) setError('فشل تحديث الحالة: ' + updError.message); }
+    if (updError) { if (isCurrent()) setError(toArabicError(updError)); }
     else if (isCurrent()) await fetchData();
   };
 
@@ -201,13 +202,13 @@ export function CustomersPage() {
             <tbody className="divide-y divide-neutral-100">
               {filteredRows.map(({customer, meter}) => (
                 <tr key={customer.id} className="hover:bg-neutral-50">
-                  <td className="px-4 py-3"><div className="font-semibold">{customer.name_ar}</div><div className="text-xs text-neutral-400">{customer.customer_number}</div><div className="text-xs text-neutral-500 mt-1">{customerTypeLabels[customer.customer_type]||customer.customer_type}</div></td>
+                  <td className="px-4 py-3"><div className="font-semibold">{customer.name_ar}</div><div className="text-xs text-neutral-400">{customer.customer_number}</div><div className="text-xs text-neutral-500 mt-1">{customerClassification(customer.customer_type)}</div></td>
                   <td className="px-4 py-3"><div className="font-medium">{formatDateTime(customer.created_at)}</div><div className="text-xs text-neutral-400">يُسجّل تلقائياً من وقت إنشاء السجل</div></td>
                   <td className="px-4 py-3"><div className="flex items-center gap-1.5">{customer.phone && <><Phone size={13}/>{customer.phone}</>}</div><div className="flex items-center gap-1.5 text-neutral-500 mt-1">{customer.address && <><MapPin size={13}/>{customer.address}</>}</div></td>
                   <td className="px-4 py-3 font-semibold">{customer.household_members ?? 0}</td>
                   <td className="px-4 py-3">{meter ? <div className="font-semibold">{meter.serial_number || 'لا توجد هوية مسجلة'}</div> : <span className="text-neutral-400">غير مرتبط</span>}</td>
                   <td className="px-4 py-3 text-neutral-600">{meter ? <><div>{meter.meter_type==='mechanical'?'ميكانيكي':meter.meter_type==='digital'?'رقمي':'فوق صوتي'}</div><div className="text-xs">{meter.size_mm ? formatNumber(meter.size_mm) + ' مم' : '—'}</div></> : '—'}</td>
-                  <td className="px-4 py-3"><div className="flex gap-1 flex-wrap">{meter && meter.status !== customer.status ? <><Badge status={customer.status} label={customer.status==='active'?'المشترك: نشط':customer.status==='suspended'?'المشترك: موقف':'المشترك: غير نشط'}/><Badge status={meter.status} label={`العداد: ${meterStatusLabels[meter.status]||meter.status}`}/></> : <Badge status={customer.status} label={customer.status==='active'?'نشط':customer.status==='suspended'?'موقف':'غير نشط'}/>}</div></td>
+                  <td className="px-4 py-3"><div className="flex gap-1 flex-wrap">{meter && meter.status !== customer.status ? <><Badge status={customer.status} label={customer.status==='active'?'المشترك: نشط':customer.status==='suspended'?'المشترك: موقف':'المشترك: غير نشط'}/><Badge status={meter.status} label={`العداد: ${displayLabel(meterStatusLabels, meter.status)}`}/></> : <Badge status={customer.status} label={customer.status==='active'?'نشط':customer.status==='suspended'?'موقف':'غير نشط'}/>}</div></td>
                   <td className="px-4 py-3"><div className="flex items-center gap-1">
                     <button className="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100" title="إضافة عداد لهذا المشترك" onClick={()=>openNew('meter-existing',customer.id)}><Gauge size={16}/></button>
                     <button className="p-2 rounded-lg text-neutral-500 hover:bg-neutral-100" title={customer.status==='active'?'إيقاف المشترك':'تفعيل المشترك'} onClick={()=>handleToggleStatus(customer.id,customer.status)}>{customer.status==='active'?<Ban size={16}/>:<CheckCircle2 size={16}/>}</button>

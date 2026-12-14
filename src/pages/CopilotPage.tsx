@@ -70,7 +70,7 @@ export function CopilotPage() {
     console.error('MIZAN Copilot request failed:', aiError);
     return {
       role: 'assistant',
-      content: 'تعذر الوصول إلى مساعد ميزان الخادمي. لم يتم استخدام بديل يحسب المؤشرات محلياً حتى لا تظهر بيانات متعارضة مع مصادر الحقيقة التشغيلية.',
+      content: 'تعذر الوصول إلى مساعد ميزان. أعد المحاولة عند عودة الاتصال.',
     };
   };
 
@@ -91,7 +91,7 @@ export function CopilotPage() {
       if (requestScopeVersion !== projectScopeVersion.current) return;
       setMessages((prev) => [...prev, {
         role: 'assistant',
-        content: 'تعذر إكمال التحليل بسبب خطأ في الاتصال. لم يتم استخدام بيانات بديلة أو احتساب مؤشرات محلياً.',
+        content: 'تعذر الوصول إلى مساعد ميزان. أعد المحاولة عند عودة الاتصال.',
       }]);
     } finally {
       if (requestScopeVersion === projectScopeVersion.current && requestProjectId === activeProjectId.current) {

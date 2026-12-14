@@ -1,3 +1,4 @@
+import { toArabicError } from './arabic-error';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 
@@ -37,7 +38,7 @@ export function useQuery<T>(
     }
     const { data: result, error: err } = await query;
     if (err) {
-      setError(err.message);
+      setError(toArabicError(err));
       setData([]);
     } else {
       setData((result || []) as T[]);
@@ -79,7 +80,7 @@ export function useMultiQuery<T extends Record<string, unknown[]>>(
           query = query.limit(q.limit);
         }
         const { data: result, error: err } = await query;
-        return { key: q.key, data: result || [], error: err?.message || null };
+        return { key: q.key, data: result || [], error: err ? toArabicError(err) : null };
       })
     );
     const obj: Record<string, unknown[]> = {};
@@ -119,7 +120,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
         </div>
         <p className="text-sm text-neutral-700 font-medium mb-1">حدث خطأ أثناء تحميل البيانات</p>
-        <p className="text-xs text-neutral-400 mb-4">{message}</p>
+        <p className="text-xs text-neutral-400 mb-4">{/^[\u0600-\u06ff\s0-9.،؛:!؟()—-]+$/u.test(message) ? message : toArabicError(message)}</p>
         {onRetry && (
           <button onClick={onRetry} className="btn-secondary text-sm">إعادة المحاولة</button>
         )}

@@ -449,7 +449,7 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
             <img src={previewUrl} alt="معاينة صورة العداد" className="w-full h-full object-contain" />
           </div>
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs text-center">
-            تم التقاط صورة أصلية عالية الجودة. الصورة الأصلية محفوظة كما التقطت؛ أي نسخة معالجة لاحقاً هي نسخة عمل مشتقة فقط.
+            تم التقاط الصورة. راجعها قبل الحفظ.
           </div>
           <div className="flex flex-wrap gap-2 justify-center">
             <button

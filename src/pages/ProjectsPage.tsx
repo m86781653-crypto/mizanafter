@@ -1,3 +1,4 @@
+import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
 import { metric,showMetric,type SupervisoryRow } from '@/lib/supervisory-reports';
 import { suggestEnglishProjectName, taizDistrictNames } from '@/lib/taiz-districts';
@@ -8,9 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { formatNumber, formatDate, projectStatusLabels } from '@/lib/utils';
+import { formatNumber, formatDate, displayLabel, projectStatusLabels } from '@/lib/utils';
 import { Plus, Building2, MapPin, Users, Droplets, Calendar, Check, UserCheck, Copy, AlertCircle, KeyRound } from 'lucide-react';
-import type { Project } from '@/types';
 
 interface CreatedCredential {
   role: string;
@@ -107,10 +107,7 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
       });
 
       if (setupError || !setup) {
-        const message = setupError?.message === 'EMAIL_NOT_AVAILABLE'
-          ? 'البريد الإلكتروني غير متاح'
-          : 'فشل إنشاء المستأجر والمشروع والحسابات.';
-        throw new Error(message);
+        throw setupError || new FieldError('فشل إنشاء المستأجر والمشروع والحسابات.');
       }
 
       const credentials: CreatedCredential[] = (setup?.user_slots || []).map((slot: any) => ({
@@ -130,7 +127,7 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
       setEnglishEdited(false);
       setForm({name_ar:'',name_en:'',funding_source:'',funding_currency:'',funding_amount:'',donor:'',beneficiary_count:'',design_capacity:'',district_id:'',address:'',established_date:'',manager_name:'',manager_email:'',reader_name:'',reader_email:'',collector_name:'',collector_email:'',operations_name:'',operations_email:''});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع');
+      setError(toArabicError(err));
     } finally {
       setSaving(false);
     }
@@ -185,7 +182,7 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
             <thead><tr>{['المشروع','المديرية','الحالة','الطاقة التصميمية (م³/يوم)','أوامر الصيانة المفتوحة','فتح المشروع'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
             <tbody>{projects.map(p => <tr key={p.id} className="border-t">
               <th className="p-3">{p.name_ar}</th><td>{districts.find(d => d.id === p.district_id)?.name_ar ?? 'غير محددة'}</td>
-              <td><Badge status={p.status} label={projectStatusLabels[p.status] || p.status}/></td><td>{showCapacity(p.design_capacity)}</td><td>{showMetric(metric(portfolio?.find(row=>row.project_id===p.id)?.operation.open_maintenance_count))}</td>
+              <td><Badge status={p.status} label={displayLabel(projectStatusLabels, p.status)}/></td><td>{showCapacity(p.design_capacity)}</td><td>{showMetric(metric(portfolio?.find(row=>row.project_id===p.id)?.operation.open_maintenance_count))}</td>
               <td><button className="btn-secondary" onClick={() => { setCurrentProjectId(p.id); onOpenProject(); }}>فتح {p.name_ar}</button></td>
             </tr>)}</tbody>
           </table></div>
@@ -202,7 +199,7 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                 <div className="p-2.5 rounded-xl bg-primary-50 text-primary-700">
                   <Building2 size={24} />
                 </div>
-                <Badge status={p.status} label={projectStatusLabels[p.status] || p.status} />
+                <Badge status={p.status} label={displayLabel(projectStatusLabels, p.status)} />
               </div>
               <h3 className="font-bold text-lg text-neutral-900 mb-1">{p.name_ar}</h3>
               {p.name_en && <p className="text-xs text-neutral-400 mb-3">{p.name_en}</p>}

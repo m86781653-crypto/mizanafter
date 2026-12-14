@@ -1,3 +1,4 @@
+import { toArabicError } from '@/lib/arabic-error';
 import { metric, showMetric } from '@/lib/supervisory-reports';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
@@ -98,7 +99,7 @@ export function ReportsPage() {
       });
     } catch (err) {
       if (requestGeneration !== fetchGeneration.current) return;
-      setError(err instanceof Error ? err.message : 'فشل تحميل البيانات');
+      setError(toArabicError(err));
     } finally {
       if (requestGeneration === fetchGeneration.current) setLoading(false);
     }
@@ -115,7 +116,7 @@ export function ReportsPage() {
       p_period_end: periodEndExclusive,
     }).then(({ data: result, error: rpcError }) => {
       if (!active) return;
-      if (rpcError) setError(rpcError.message);
+      if (rpcError) setError(toArabicError(rpcError));
       else setMaintenanceReport(result as any);
     });
     return () => { active = false; };
@@ -345,7 +346,7 @@ export function ReportsPage() {
           <Droplets size={20} className="text-primary-600" />
           <h2 className="text-lg font-bold text-neutral-800">ميزان المياه</h2>
         </div>
-        <section aria-label="مؤشرات IWA" className="mb-4 space-y-3">
+        <section aria-label="مؤشرات ميزان المياه" className="mb-4 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard title="إدخال النظام" value={showMetric(metric(report.system_input_m3),' م³')} icon={Droplets}/>
             <StatCard title="تغيّر الخزانات" value={tankStorageLabel} icon={Droplets}/>

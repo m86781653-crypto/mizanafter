@@ -1,6 +1,7 @@
+import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { differsFromOcr } from '@/lib/reading-governance';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckCircle2, Clock3, Droplets, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
+import { CheckCircle2, Clock3, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { useAuth } from '@/context/AuthContext';
@@ -185,7 +186,7 @@ export function WaterProductionPage() {
         cycles: c.error ? 'error' : 'success',
       });
       const firstError=m.error||p.error||w.error||c.error;
-      if(firstError)throw new Error('PRODUCTION_QUERY_FAILED');
+      if(firstError)throw firstError;
       const meterRows=(m.data??[]) as ProductionMeter[];
       const rows=(c.data??[]) as ProductionCycle[];
       setMeters(meterRows);setPumps((p.data??[]) as Pump[]);setWells((w.data??[]) as Well[]);setCycles(rows);
@@ -197,7 +198,7 @@ export function WaterProductionPage() {
       if(isCurrent()) {
         setReadiness('error');
         setQueryStatuses(current => Object.fromEntries(Object.entries(current).map(([key, status]) => [key, status === 'pending' ? 'unavailable' : status])) as ProductionQueryStatuses);
-        setError('تعذر تحميل بيانات إنتاج المياه. يرجى المحاولة لاحقاً.');
+        setError(toArabicError(e));
       }
     }
   };
@@ -253,7 +254,7 @@ export function WaterProductionPage() {
         previousReading: phaseSnapshot === 'stop' && cycleSnapshot ? undefined : meterSnapshot?.initial_reading,
       });
       if (result.readingValue == null || result.readingAmbiguous) {
-        throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
+        throw new FieldError('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
       }
       if (isCurrent()) {
         setOcrValue(result.readingValue);
@@ -262,7 +263,7 @@ export function WaterProductionPage() {
         setOcrConfidence(result.readingConfidence);
       }
     } catch (e) {
-      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر تحليل صورة عداد الإنتاج.');
+      if (isCurrent()) setError(toArabicError(e));
     } finally {
       if (isCurrent()) setOcrProcessing(false);
     }
@@ -276,7 +277,7 @@ export function WaterProductionPage() {
       contentType: file.type || 'image/jpeg',
       upsert: false,
     });
-    if (result.error) throw new Error(`تعذر حفظ صورة عداد الإنتاج: ${result.error.message}`);
+    if (result.error) throw result.error;
     return path;
   };
 
@@ -369,13 +370,13 @@ export function WaterProductionPage() {
           deleteEvidenceOnCaptureFailure = true;
           throw captureResponse.error;
         } else {
-          throw new Error('حالة حفظ قراءة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+          throw new FieldError('حالة حفظ قراءة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
         }
       } else {
         serverWriteConfirmed = true;
       }
 
-      if (!readingId) throw new Error('لم يُرجع الخادم معرّف قراءة إنتاج صالحاً.');
+      if (!readingId) throw new FieldError('لم يُرجع الخادم معرّف قراءة إنتاج صالحاً.');
 
       if (phaseSnapshot === 'start') {
         const { error: startError } = await supabase.rpc('mizan_start_pump_operation_cycle', {
@@ -406,13 +407,13 @@ export function WaterProductionPage() {
           } else if (reconciliation.action === 'treat-as-failure') {
             throw startError;
           } else {
-            throw new Error('حالة بدء دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+            throw new FieldError('حالة بدء دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
           }
         } else {
           serverWriteConfirmed = true;
         }
       } else {
-        if (!cycleSnapshot) throw new Error('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
+        if (!cycleSnapshot) throw new FieldError('لا توجد دورة تشغيل مفتوحة لهذه المضخة.');
         const { error: stopError } = await supabase.rpc('mizan_stop_pump_operation_cycle', {
           p_cycle_id: cycleSnapshot.id,
           p_reading_id: readingId,
@@ -441,7 +442,7 @@ export function WaterProductionPage() {
           } else if (reconciliation.action === 'treat-as-failure') {
             throw stopError;
           } else {
-            throw new Error('حالة إيقاف دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
+            throw new FieldError('حالة إيقاف دورة الإنتاج غير مؤكدة. أعد فتح الصفحة للتحقق قبل إعادة المحاولة.');
           }
         } else {
           serverWriteConfirmed = true;
@@ -466,7 +467,7 @@ export function WaterProductionPage() {
       }
       if (isCurrent()) {
         if (serverWriteConfirmed) await load();
-        setError(e instanceof Error ? e.message : 'تعذر حفظ دورة إنتاج المياه.');
+        setError(toArabicError(e));
       }
     } finally {
       if (isCurrent()) setSaving(false);
@@ -508,7 +509,7 @@ export function WaterProductionPage() {
         setSelectedMeterId(data);
       }
     } catch (e) {
-      if (isCurrent()) setError(e instanceof Error ? e.message : 'تعذر تسجيل عداد الإنتاج.');
+      if (isCurrent()) setError(toArabicError(e));
     } finally {
       if (isCurrent()) setSaving(false);
     }

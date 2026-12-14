@@ -1,3 +1,4 @@
+import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { differsFromOcr } from '../lib/reading-governance';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +14,7 @@ import { MeterCamera } from '@/components/MeterCamera';
 import { recognizeMeterImage } from '@/lib/meter-ocr';
 import { addPendingReading, getPendingReadings, startMeterReadingSync, subscribeToMeterQueue, syncPendingReadings, type PendingReading } from '@/lib/mirrorSync';
 import { idbDeleteOwnedQueueWithPhoto, readFieldCache, saveFieldCache } from '@/lib/mirrorOfflineDb';
-import { formatDateTime, formatNumber, formatRelativeTime, readingStatusLabels, syncStatusLabels } from '@/lib/utils';
+import { formatDateTime, formatNumber, formatRelativeTime, readingStatusLabels, displayLabel } from '@/lib/utils';
 import type { Customer, Meter, MeterReading } from '@/types';
 import { toast } from 'sonner';
 
@@ -88,7 +89,7 @@ export function ReadingsPage() {
     } catch {
       if (generation !== queueRefreshGeneration.current) return;
       setQueuedReadings([]);
-      setQueueReadError('تعذر قراءة طابور المزامنة المحلي. لم يتم اعتبار الطابور فارغاً؛ تحقق من التخزين المحلي قبل متابعة العمل.');
+      setQueueReadError('تعذر فتح القراءات المحفوظة. تحقق من مساحة الهاتف قبل المتابعة.');
     }
   }, [currentProject?.id, user?.id]);
 
@@ -97,9 +98,9 @@ export function ReadingsPage() {
     setQueueSyncError(null);
     try {
       const result = await syncPendingReadings(true);
-      if (result.failed > 0) setQueueSyncError(`تعذرت مزامنة ${result.failed} قراءة. احتفظ النظام بالقراءات المحلية؛ راجع تفاصيل الخطأ وأعد المحاولة بعد معالجة السبب.`);
+      if (result.failed > 0) setQueueSyncError(`تعذرت مزامنة ${result.failed} قراءة. راجع القراءات قبل إعادة المحاولة.`);
     } catch (error) {
-      setQueueSyncError(error instanceof Error ? error.message : 'تعذرت قراءة الطابور أو بدء المزامنة.');
+      setQueueSyncError(toArabicError(error));
     } finally {
       setQueueRefreshing(false);
       await refreshQueue();
@@ -178,7 +179,7 @@ export function ReadingsPage() {
         setReadings(cached.data.readings);
         toast.info('تم فتح آخر نسخة ميدانية محفوظة على الجهاز.');
       } else {
-        setPageError(err instanceof Error ? err.message : 'فشل تحميل بيانات القراءة');
+        setPageError(toArabicError(err));
       }
     } finally {
       if (generation === rosterLoadGeneration.current) setLoading(false);
@@ -271,10 +272,10 @@ export function ReadingsPage() {
         previousReading: selectedMeter.last_reading,
       });
       if (result.readingAmbiguous || result.readingValue == null) {
-        throw new Error('تعذر استخراج قراءة واحدة موثوقة. أعد التصوير مع ظهور رقم العداد والقراءة بوضوح.');
+        throw new FieldError('تعذر استخراج قراءة واحدة موثوقة. أعد التصوير مع ظهور رقم العداد والقراءة بوضوح.');
       }
       if (!result.meterNumberMatch) {
-        throw new Error('تعذر إثبات هوية العداد من الصورة.');
+        throw new FieldError('تعذر إثبات هوية العداد من الصورة.');
       }
       setForm((f) => ({
         ...f,
@@ -287,7 +288,7 @@ export function ReadingsPage() {
       toast.success('تم التحقق من هوية العداد واستخراج القراءة آلياً.');
     } catch (err) {
       setOcrFailed(true);
-      setFormError(err instanceof Error ? err.message : 'تعذر تحليل صورة العداد');
+      setFormError(toArabicError(err));
     } finally {
       setOcrProcessing(false);
     }
@@ -352,21 +353,19 @@ export function ReadingsPage() {
         await syncPendingReadings(true);
         const latest = (await getPendingReadings()).find((item) => item.clientId === queued.clientId);
         if (latest?.status === 'synced') {
-          toast.success('تم تسجيل القراءة وحساب الفاتورة تلقائياً. الاعتماد المالي يكون عند التحصيل.');
+          toast.success('تم تسجيل القراءة.');
           void load();
         } else if (latest?.status === 'rejected') {
-          toast.warning('توقفت مزامنة القراءة. يمكنك تصديرها أو حذفها من قسم القراءات المرفوضة.');
+          toast.warning('توقفت المزامنة. راجع القراءة في قسم القراءات المرفوضة.');
         } else {
-          const detail = latest?.lastError ? ` التفاصيل: ${latest.lastError}` : '';
-          toast.warning(`حُفظت القراءة والصورة محلياً، لكن لم يتأكد اكتمال المزامنة. ستبقى محفوظة لإعادة المحاولة.${detail}`);
+          toast.warning(toArabicError(latest?.lastError, { savedLocally: true }));
         }
       } catch (syncError) {
-        const detail = syncError instanceof Error ? syncError.message : String(syncError);
-        toast.warning(`حُفظت القراءة والصورة محلياً، لكن تعذر التحقق من المزامنة. لا تعاود إدخال القراءة؛ ستبقى في الطابور المحلي. التفاصيل: ${detail}`);
+        toast.warning(toArabicError(syncError, { savedLocally: true }));
       }
       return;
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'تعذر تسجيل القراءة');
+      setFormError(toArabicError(err));
     } finally {
       setSaving(false);
     }
@@ -395,7 +394,7 @@ export function ReadingsPage() {
       if (err && typeof err === 'object' && 'message' in err && err.message === 'READING_INTERVAL_ALREADY_BILLED') {
         toast.error('شملت فاتورة قراءة لاحقة هذه الفترة. تعذّر تأكيد القراءة حتى لا يُحتسب الاستهلاك مرتين.');
       } else {
-        toast.error(err instanceof Error ? err.message : 'تعذر حفظ قرار المراجعة');
+        toast.error(toArabicError(err));
       }
     } finally {
       setReviewSaving(null);
@@ -447,14 +446,14 @@ export function ReadingsPage() {
           <p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar}</p>
         </div>
         <div className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium ${online ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
-          {online ? <><Cloud size={16}/> متصل</> : <><CloudOff size={16}/> وضع العمل دون اتصال</>}
+          {online ? <><Cloud size={16}/> متصل بالإنترنت</> : <><CloudOff size={16}/> غير متصل</>}
         </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <StatCard title="عدادات نشطة" value={formatNumber(meters.length)} icon={Gauge} color="primary"/>
         <StatCard title="قراءات مسجلة" value={formatNumber(readings.length)} icon={CheckCircle} color="success"/>
-        <StatCard title="حالة الاتصال" value={online ? 'متصل' : 'محلي'} icon={Clock3} color={online ? 'success' : 'warning'}/>
+        <StatCard title="حالة الاتصال" value={online ? 'متصل بالإنترنت' : 'غير متصل'} icon={Clock3} color={online ? 'success' : 'warning'}/>
       </div>
 
       <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">
@@ -465,7 +464,7 @@ export function ReadingsPage() {
         {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}
         {queueSyncError && <div role="alert" className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueSyncError}</div>}
         {!queueReadError && unresolvedQueue.length === 0 && <p className="text-sm text-success-700">لا توجد قراءات محلية بانتظار المزامنة لهذا المشروع.</p>}
-        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'conflict' ? 'text-warning-800 font-semibold' : item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'conflict' ? 'تتطلب مراجعة قبل الإرسال' : item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.status === 'conflict' && <p className="mt-1 text-xs text-warning-800">لم تُعتمد القراءة ولم تُحذف الصورة. لا تعاود إدخالها ولا تُعد إرسالها تلقائياً؛ يلزم التحقق من القراءة السابقة واتباع إجراء الاستثناء المعتمد.</p>}{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">تفاصيل الخطأ: {item.lastError}</p>}</li>)}</ul>}
+        {unresolvedQueue.length > 0 && <ul className="space-y-2">{unresolvedQueue.slice(0, 5).map((item) => <li key={item.clientId} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">العداد {item.meterNumber}</span><span className={item.status === 'conflict' ? 'text-warning-800 font-semibold' : item.status === 'failed' ? 'text-error-700' : 'text-warning-700'}>{item.status === 'conflict' ? 'تتطلب مراجعة قبل الإرسال' : item.status === 'failed' ? 'فشلت المزامنة' : item.status === 'syncing' ? 'جارٍ المزامنة' : 'بانتظار المزامنة'}</span></div>{item.status === 'conflict' && <p className="mt-1 text-xs text-warning-800">لا تُدخل القراءة مجدداً. اطلب مراجعة القراءة السابقة من مدير المشروع.</p>}{item.lastError && <p className="mt-1 text-xs text-error-700 break-words">{toArabicError(item.lastError)}</p>}</li>)}</ul>}
         {unresolvedQueue.length > 5 && <p className="text-xs text-neutral-500">تُعرض أول 5 قراءات من أصل {formatNumber(unresolvedQueue.length)} قراءة غير متزامنة.</p>}
       </section>
 
@@ -473,10 +472,10 @@ export function ReadingsPage() {
         <h2 className="font-bold">القراءات المرفوضة</h2>
         <ul className="space-y-2">{rejectedQueue.map(item => <li key={item.clientId} className="rounded-lg border p-3">
           <p className="font-medium">العداد {item.meterNumber}</p>
-          <p className="text-sm text-error-700">{item.lastError || 'رُفضت مزامنة القراءة.'}</p>
+          <p className="text-sm text-error-700">{item.lastError ? toArabicError(item.lastError) : 'رُفضت مزامنة القراءة.'}</p>
           <time className="text-sm" dateTime={item.readingDate}>{formatDateTime(item.readingDate)}</time>
           <div className="flex flex-wrap gap-2 mt-2">
-            <button className="btn-secondary" onClick={() => exportRejected(item)}>تصدير JSON</button>
+            <button className="btn-secondary" onClick={() => exportRejected(item)}>حفظ نسخة من بيانات القراءة</button><span className="text-xs text-neutral-500">النسخة لا تشمل الصورة.</span>
             <button className="btn-secondary text-error-700" onClick={() => void deleteRejected(item)}>حذف السجل</button>
           </div>
         </li>)}</ul>
@@ -543,18 +542,18 @@ export function ReadingsPage() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div><label className="label-field" htmlFor="reading-current">القراءة الحالية</label><input id="reading-current" className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry && !form.ai_extracted_value} aria-invalid={ocrMismatch} inputMode="decimal" onChange={(e) => setForm({ ...form, reading_value: e.target.value })} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
             <div><label className="label-field">الاستهلاك المحسوب</label><div className="input-field bg-neutral-50 font-bold">{formatNumber(consumption)} م³</div></div>
-            <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{manualEntry ? 'إدخال يدوي — دون ثقة OCR' : form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
+            <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{manualEntry ? 'إدخال يدوي' : form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
           </div>
 
-          <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر OCR وكيف تحققت من هوية العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
+          <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر قراءة الصورة وكيف تحققت من العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
           {ocrMismatch && <p role="alert" className="text-error-700">
             الفرق عن قراءة الصورة ({form.ai_extracted_value}) أكبر من 0.01. صحّح القيمة أو أعد التصوير.
             {!canException && ' يتطلب الاستثناء اليدوي مستخدماً مخولاً.'}
           </p>}
-          {canException && ((ocrFailed && capturedPhoto && !manualEntry) || (ocrMismatch && capturedPhoto)) && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">الصورة محفوظة في النموذج وتعذر اعتماد القراءة الآلية. يمكن استخدام الإدخال اليدوي الاستثنائي إذا كنت مخولاً بذلك؛ يتحقق الخادم من الصلاحية قبل التسجيل، ويظل الدليل المصوّر مرتبطاً بالقراءة.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
-          {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">يتطلب هذا المسار صلاحية meter.exception وتوثيق السبب. لا يسمح بتسجيل قراءة أقل من القراءة السابقة؛ تعارض انخفاض القراءة ينتظر إجراءً معتمداً منفصلاً.</div>}
+          {canException && ((ocrFailed && capturedPhoto && !manualEntry) || (ocrMismatch && capturedPhoto)) && <div className="rounded-lg border border-warning-300 bg-warning-50 p-3 space-y-2"><p className="text-sm text-warning-900">أعد التصوير أو أدخل القراءة يدوياً مع السبب. يتحقق الخادم من الصلاحية قبل التسجيل.</p><button type="button" className="btn-secondary text-sm" disabled={saving || ocrProcessing} onClick={() => { setManualEntry(true); setForm((current) => ({ ...current, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' })); setFormError(null); }}>الانتقال إلى الإدخال اليدوي الاستثنائي</button></div>}
+          {manualEntry && <div role="note" className="rounded-lg border border-warning-300 bg-warning-50 p-3 text-sm text-warning-900">الإدخال اليدوي متاح للمخولين فقط. اذكر السبب. إذا كانت القراءة أقل من السابقة، اطلب مراجعة مدير المشروع.</div>}
 
           <div className="flex gap-3">
             <button className="btn-secondary flex-1" onClick={() => setSelectedMeter(null)}>إلغاء</button>
@@ -563,9 +562,6 @@ export function ReadingsPage() {
             </button>
           </div>
 
-          <div className="text-xs text-neutral-500">
-            عند الحفظ: القراءة تُعتمد، وتُصدر الفاتورة آلياً، وتُرحّل المتأخرات، وتُحدّث بيانات المشترك والمؤشرات ضمن نفس المعاملة.
-          </div>
         </section>
       )}
 
@@ -579,7 +575,7 @@ export function ReadingsPage() {
               const meter = meters.find((m) => m.id === r.meter_id);
               return <tr key={r.id}><td className="px-4 py-3">{meter?.customers.name_ar || '—'}</td><td className="px-4 py-3">{meter?.serial_number || '—'}</td><td className="px-4 py-3">{formatNumber(r.previous_reading)}</td><td className="px-4 py-3 font-semibold">{formatNumber(r.reading_value)}</td><td className="px-4 py-3">{formatNumber(r.consumption)} م³</td><td className="px-4 py-3">
   <div className="flex flex-wrap gap-1 items-center">
-    <Badge status={r.status} label={readingStatusLabels[r.status] || r.status}/>
+    <Badge status={r.status} label={displayLabel(readingStatusLabels, r.status)}/>
     {r.anomaly_flag && <Badge status="warning" label={r.quality_review_status === 'pending' ? 'مراجعة مطلوبة' : `مراجعة: ${r.quality_review_status}`}/>}
   </div>
   {r.anomaly_flag && r.anomaly_reason && <div className="text-[11px] text-warning-700 mt-1">{r.anomaly_reason}</div>}

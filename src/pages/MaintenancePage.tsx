@@ -12,7 +12,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
 import { MeterCamera } from '@/components/MeterCamera';
-import { formatDateTime, formatDate, formatRelativeTime, formatCurrency, severityLabels, faultStatusLabels, workOrderStatusLabels, workOrderTypeLabels, workOrderPriorityLabels, statusColor } from '@/lib/utils';
+import { formatDate, formatRelativeTime, severityLabels, faultStatusLabels, workOrderStatusLabels, workOrderPriorityLabels, statusColor } from '@/lib/utils';
 import type { Asset, Fault, Pump, Well, WorkOrder } from '@/types';
 
 interface MaintenanceAssignee {
@@ -82,6 +82,8 @@ export function MaintenancePage() {
   const [error,setError] = useState<string|null>(null);
   const [loading,setLoading] = useState(true);
   const [formError,setFormError] = useState<string|null>(null);
+  const [submittingExecution, setSubmittingExecution] = useState(false);
+  const executionPendingRef = useRef(false);
   const [executionOrder,setExecutionOrder] = useState<WorkOrder|null>(null);
   const [executionForm,setExecutionForm] = useState<Record<string,string>>({});
 
@@ -137,6 +139,8 @@ export function MaintenancePage() {
     setSelectedAssigneeId('');
     setScheduledDateInput('');
     setAssignmentSaving(false);
+    executionPendingRef.current = false;
+    setSubmittingExecution(false);
     setExecutionOrder(null);
     setExecutionForm({});
     setLoading(Boolean(projectId));
@@ -449,20 +453,35 @@ export function MaintenancePage() {
   };
 
   const recordExecution=async()=>{
-    if(!executionOrder)return;
+    if (!executionOrder || executionPendingRef.current) return;
     const projectId = currentProject?.id;
     const orderId = executionOrder.id;
     const executionSnapshot = { ...executionForm };
     const isCurrent = beginWrite('recordExecution', projectId);
-    const {error:e}=await supabase.rpc('mizan_record_work_order_execution',{
-      p_work_order_id:orderId,
-      p_downtime_hours:executionSnapshot.downtime_hours===''?null:Number(executionSnapshot.downtime_hours||0),
-      p_parts_used:executionSnapshot.parts_used||null,
-      p_cost:Number(executionSnapshot.cost||0),
-      p_notes:executionSnapshot.notes||null,
-    });
-    if(e){if(isCurrent())setError(maintenanceError(e, 'تعذر إكمال إجراء الصيانة.'));return;}
-    if (isCurrent()) { setExecutionOrder(null);setExecutionForm({});await load(); }
+    executionPendingRef.current = true;
+    setSubmittingExecution(true);
+    try {
+      const { error } = await supabase.rpc('mizan_record_work_order_execution', {
+        p_work_order_id: orderId,
+        p_downtime_hours: executionSnapshot.downtime_hours === '' ? null : Number(executionSnapshot.downtime_hours || 0),
+        p_parts_used: executionSnapshot.parts_used || null,
+        p_cost: Number(executionSnapshot.cost || 0),
+        p_notes: executionSnapshot.notes || null,
+      });
+      if (error) throw error;
+      if (isCurrent()) {
+        setExecutionOrder(null);
+        setExecutionForm({});
+        await load();
+      }
+    } catch (error) {
+      if (isCurrent()) setError(maintenanceError(error, 'تعذر إكمال إجراء الصيانة. تحقق من حالة الأمر قبل إعادة المحاولة.'));
+    } finally {
+      if (isCurrent()) {
+        executionPendingRef.current = false;
+        setSubmittingExecution(false);
+      }
+    }
   };
 
   const needsRestoration = (order: WorkOrder) => Boolean(order.fault_id &&
@@ -675,8 +694,8 @@ export function MaintenancePage() {
           <div className="md:col-span-2"><label className="label-field">الأجزاء/المواد المستخدمة</label><textarea className="input-field min-h-20" value={executionForm.parts_used||''} onChange={e=>setExecutionForm({...executionForm,parts_used:e.target.value})}/></div>
           <div className="md:col-span-2"><label className="label-field">نتيجة التنفيذ والملاحظات</label><textarea className="input-field min-h-24" value={executionForm.notes||''} onChange={e=>setExecutionForm({...executionForm,notes:e.target.value})}/></div>
         </div>
-        <div className="text-xs text-neutral-500">هذه الحقول تمثل حقائق ميدانية لا يستطيع النظام استنتاجها بأمان. الحسابات والتحقق من القيم السالبة يتمان داخل قاعدة البيانات.</div>
-        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setExecutionOrder(null)}>إلغاء</button><button className="btn-primary flex-1" onClick={recordExecution}>اعتماد التنفيذ وإرساله للإغلاق</button></div>
+        <div className="text-xs text-neutral-500">أدخل مدة التوقف والأعمال المنفذة.</div>
+        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setExecutionOrder(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={submittingExecution} onClick={recordExecution}>{submittingExecution ? 'جارٍ الاعتماد...' : 'اعتماد التنفيذ وإرساله للإغلاق'}</button></div>
       </div>}
     </Modal>
     <Modal open={!!evidenceInterruption} onClose={()=>setEvidenceInterruption(null)} title={evidencePhase==='stop'?'توثيق قراءة عداد عند التوقف':'توثيق قراءة عداد عند إعادة التشغيل'} size="lg">
