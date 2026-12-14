@@ -109,7 +109,7 @@ Copilot and dashboards must use the same governed reporting semantics as the ope
 ## 10. Security boundary
 
 - No application path uses Supabase `service_role`.
-- SECURITY DEFINER functions require authentication and authorization. New functions use an empty `search_path` and schema-qualified references. The approved §6 period closure and closure lookup RPCs retain their explicitly pinned `SET search_path = pg_catalog, public` from migration `20261207210000`.
+- SECURITY DEFINER functions require authentication and authorization. New functions use an empty `search_path` and schema-qualified references. The approved §6 period closure and closure lookup RPCs (`mizan_close_project_period` and `mizan_get_project_period_closure`) use `SET search_path = ''` with schema-qualified application references, as hardened by migration `20261217020000` and approved by the owner on 2026-12-14; this supersedes the earlier pinned `pg_catalog, public` setting from migration `20261207210000`.
 - Tenant/project isolation is enforced in the database, not only in the UI.
 - Storage paths are project-scoped and evidence-specific.
 - Legacy direct operational RPCs are retired when replaced by governed lifecycle RPCs.
@@ -131,8 +131,8 @@ Before client handoff:
 
 ## 12. Current development branch
 
-The current implementation branch is:
+The current owner-approved production release branch is `main`.
 
-`feature/production-operational-governance-final`
+Historical audit reference: `feature/production-operational-governance-final`.
 
 Its review PR is intentionally separate from `main`. Production deployment must not be treated as updated until the branch is merged and a new production deployment is verified.
