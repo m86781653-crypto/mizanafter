@@ -36,3 +36,8 @@ test('does not fabricate zero from an absent or invalid database value', () => {
     expect(readOfficialNumber(value)).toBeNull();
   }
 });
+
+test('DEEP-T23 a missing frozen metric cannot be presented as recorded zero',()=>{
+ expect(verifyCopilotNumbers('[{"metric":"water_balance_gap_m3","value":0}]',reference)).toBeNull();
+ expect(verifyCopilotNumbers('[{"metric":"anomalies","value":0}]',reference)).not.toBeNull();
+});

@@ -576,7 +576,7 @@ begin
     'design_capacity_m3_day',frozen.snapshot#>'{report_snapshot,identity,design_capacity_m3_day}',
     'days',p_period_end-p_period_start,
     'operation',frozen.snapshot#>'{report_snapshot,operation}',
-    'assets',coalesce(frozen.snapshot#>'{report_snapshot,supervisory,assets}','[{"active":null,"down":null,"total":null},{"active":null,"down":null,"total":null},{"active":null,"down":null,"total":null}]'::jsonb),
+    'assets',coalesce(nullif(frozen.snapshot#>'{report_snapshot,supervisory,assets}','null'::jsonb),'[{"active":null,"down":null,"total":null},{"active":null,"down":null,"total":null},{"active":null,"down":null,"total":null}]'::jsonb),
     'mttr_hours',frozen.snapshot#>'{report_snapshot,supervisory,mttr_hours}',
     'period_closed',true,'report_source',frozen.snapshot->'report_source',
     'closure_id',frozen.snapshot->'closure_id','snapshot_version',frozen.snapshot->'snapshot_version',

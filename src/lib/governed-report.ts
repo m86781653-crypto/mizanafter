@@ -54,5 +54,6 @@ export function parseGovernedReport(value: unknown, projectId: string, start: st
 export function reportSourceLabel(report: Pick<GovernedReport,'report_source'|'closure_id'|'snapshot_version'>): string {
   if (report.report_source==='live') return 'بيانات حية — ليست لقطة إغلاق معتمدة';
   if (report.report_source==='closed_legacy') return 'لقطة إغلاق تاريخية (v1) — الحقول المحفوظة فقط';
-  return 'نتيجة دورة تشغيل مغلقة ومعتمدة (v2)';
+  if(report.report_source==='closed') return 'نتيجة دورة تشغيل مغلقة ومعتمدة (v2)';
+  return 'مصدر التقرير غير محدد';
 }

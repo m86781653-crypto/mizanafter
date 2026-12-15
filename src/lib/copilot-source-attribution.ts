@@ -11,6 +11,9 @@ export const COPILOT_SOURCE_LABELS = {
 export type CopilotSourceId = keyof typeof COPILOT_SOURCE_LABELS;
 
 export interface CopilotSourceAttribution {
+  report_source?: 'live' | 'closed' | 'closed_legacy';
+  snapshot_version?: 1 | 2 | null;
+  closure_id?: string | null;
   period_start: string;
   period_end: string;
   timezone: 'Asia/Aden';
@@ -49,7 +52,14 @@ export function parseCopilotSourceAttribution(value: unknown): CopilotSourceAttr
   );
   if (validSources.length !== sources.length) return null;
 
+  const {report_source, snapshot_version, closure_id}=value;
+  let provenance: Pick<CopilotSourceAttribution,'report_source'|'snapshot_version'|'closure_id'>={};
+  if(report_source==='live' && snapshot_version===null && closure_id===null) provenance={report_source,snapshot_version,closure_id};
+  else if((report_source==='closed' && snapshot_version===2 || report_source==='closed_legacy' && snapshot_version===1) && typeof closure_id==='string' && closure_id.length>0)
+    provenance={report_source,snapshot_version,closure_id};
+  else if(report_source!==undefined || snapshot_version!==undefined || closure_id!==undefined) return null;
   return {
+    ...provenance,
     period_start,
     period_end,
     timezone,

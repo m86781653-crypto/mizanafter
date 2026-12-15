@@ -51,3 +51,10 @@ describe('Copilot source attribution', () => {
     expect(result?.sources).toEqual(['faults', 'customers']);
   });
 });
+
+test('DEEP-T23 source version must agree with provenance; legacy responses remain readable',()=>{
+ expect(parseCopilotSourceAttribution({...validAttribution,report_source:'live',snapshot_version:null,closure_id:null})?.report_source).toBe('live');
+ expect(parseCopilotSourceAttribution({...validAttribution,report_source:'closed',snapshot_version:1,closure_id:'c'})).toBeNull();
+ expect(parseCopilotSourceAttribution({...validAttribution,report_source:'closed_legacy',snapshot_version:1,closure_id:'c'})?.snapshot_version).toBe(1);
+ expect(parseCopilotSourceAttribution({...validAttribution,report_source:'closed',snapshot_version:2,closure_id:'c'})?.snapshot_version).toBe(2);
+});

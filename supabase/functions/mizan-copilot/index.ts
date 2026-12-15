@@ -109,7 +109,12 @@ export default {
       ctx.supabase.from('wells').select('code,name_ar,status').eq('project_id', project_id),
       central
         ? ctx.supabase.rpc('mizan_central_supervisory_report', { p_project_id:project_id,p_period_start:periodStart,p_period_end:periodEndExclusive })
-          .then(({data,error})=>({data:data?.[0]?.operation ?? null,error}))
+          .then(({data,error})=>{
+            const row=data?.[0];
+            // Copilot combines live incident and meter context; never mix a frozen report with it.
+            if(row?.report_source && row.report_source!=='live') return {data:null,error:{message:'COPILOT_LIVE_REPORT_REQUIRED'}};
+            return {data:row?.operation ?? null,error};
+          })
         : ctx.supabase.rpc('mizan_operational_report', { p_project_id: project_id, p_period_start: periodStart, p_period_end: periodEndExclusive }),
     ]);
 
@@ -204,6 +209,7 @@ export default {
       answer,
       model: 'gemini-3.8-flash',
       data_context: {
+        report_source: 'live', snapshot_version: null, closure_id: null,
         anomalies: context.kpis.anomalies,
         open_faults: context.kpis.open_faults,
         open_interruptions: context.kpis.open_interruptions,

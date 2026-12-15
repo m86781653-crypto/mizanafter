@@ -122,6 +122,8 @@ export function CopilotPage() {
                   <div className="mt-3 border-t border-neutral-200/70 pt-2 text-[11px] leading-relaxed text-neutral-500">
                     <p>مصادر البيانات: {getCopilotSourceLabels(msg.source).join('، ')}</p>
                     <p>الفترة: {msg.source.period_start} إلى {msg.source.period_end} ({msg.source.timezone})</p>
+                    <p>نوع المصدر: {msg.source.report_source==='live'?'بيانات جارية — غير مقفلة':msg.source.report_source==='closed'?'دورة مغلقة (v2)':msg.source.report_source==='closed_legacy'?'لقطة تاريخية (v1)':'غير محدد'}</p>
+                    {msg.source.closure_id && <p>مرجع الإقفال: <bdi>{msg.source.closure_id}</bdi></p>}
                     <p>وقت جمع البيانات: {formatDateTime(msg.source.generated_at)}</p>
                     {!msg.source.water_balance_comparable && <p>تنبيه: بيانات الإنتاج والاستهلاك غير قابلة للمقارنة لهذه الفترة.</p>}
                   </div>
