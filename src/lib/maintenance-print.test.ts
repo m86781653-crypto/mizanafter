@@ -21,5 +21,6 @@ test('prints scoped maintenance details, safety checks, and signatures with West
 
 test('DEEP-T20 memo context and notes remain text',()=>{
  const payload='<svg onload="alert(1)">';const html=renderMaintenanceMemo({work_order_number:payload,notes:payload} as WorkOrder,{project:payload,district:null,target:null,diagnosis:payload});
+ expect(html).toContain('الإصدار —');
  expect(html).not.toContain('<svg');expect(html).toContain('&lt;svg');expect(html).toContain('table-header-group');
 });

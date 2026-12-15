@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { formatDateTime } from '@/lib/utils';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange } from '@/lib/report-utils';
@@ -33,6 +34,17 @@ function cells(row: SupervisoryRow, report: number) {
 
 export function SupervisoryReportsPage() {
   const { projects } = useProject();
+  const issuedAt = useRef<HTMLTimeElement>(null);
+  useEffect(() => {
+    const stamp = () => {
+      const stampNode = issuedAt.current;
+      if (!stampNode) return;
+      stampNode.dateTime = new Date().toISOString();
+      stampNode.textContent = formatDateTime(stampNode.dateTime);
+    };
+    window.addEventListener('beforeprint', stamp);
+    return () => window.removeEventListener('beforeprint', stamp);
+  }, []);
   const today = getYemenBusinessDate();
   const [start, setStart] = useState(today.slice(0, 8) + '01');
   const [end, setEnd] = useState(today);
@@ -105,7 +117,9 @@ export function SupervisoryReportsPage() {
     {status === 'ready' && loadedKey===selectionKey && <div className="card p-4" id="supervisory-print">
       <style>{'@media print{@page{size:A4 landscape;margin:10mm}body:has(#supervisory-print) aside,body:has(#supervisory-print) header{display:none!important} #supervisory-print tr{break-inside:avoid} #supervisory-print thead{display:table-header-group}}'}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><p>هيئة مياه الريف — محافظة تعز</p><h2 className="text-xl font-bold">{selected.label}</h2><p><bdi>{start}</bdi> إلى <bdi>{end}</bdi></p></div>
+        <div><p>هيئة مياه الريف — محافظة تعز</p><h2 className="text-xl font-bold">{selected.label}</h2><p><bdi>{start}</bdi> إلى <bdi>{end}</bdi></p>
+          <p className="hidden print:block">تاريخ الإصدار بتوقيت عدن <time ref={issuedAt} dir="ltr" /></p>
+        </div>
         <button className="btn-secondary print:hidden" disabled={!rows.length} onClick={() => window.print()}>طباعة / PDF</button>
       </div>
       {summary && <section aria-label="ملخص المحفظة" className="mt-4 space-y-3">
@@ -122,7 +136,9 @@ export function SupervisoryReportsPage() {
       {rows.length === 0 ? <p className="mt-4">لا توجد مشاريع تابعة نشطة تطابق المرشحات.</p> :
         <div className="mt-4 overflow-x-auto print:overflow-visible"><table className="w-full text-right text-sm">
           <thead><tr><th>المشروع</th><th>المديرية</th><th>مصدر التقرير</th>{selected.columns.map(column=><th key={column} className="p-2">{column}</th>)}</tr></thead>
-          <tbody>{rows.map(row=><tr key={row.project_id} className="border-t"><th className="py-2">{row.project_name}</th><td>{row.district ?? 'غير محددة'}</td><td>{row.report_source==='closed' ? 'دورة مغلقة (v2)' : row.report_source==='closed_legacy' ? 'لقطة v1 — حقول محفوظة فقط' : row.report_source==='live' ? 'بيانات جارية' : 'مصدر غير محدد'}{row.closure_id && <div><bdi>{row.closure_id}</bdi></div>}</td>{cells(row,tab).map((cell,index)=><td className="p-2" key={index}>{cell}</td>)}</tr>)}</tbody>
+          <tbody>{rows.map(row=><tr key={row.project_id} className="border-t"><th className="py-2">{row.project_name}</th><td>{row.district ?? 'غير محددة'}</td><td>{row.report_source==='closed' ? 'دورة مغلقة (v2)' : row.report_source==='closed_legacy' ? 'لقطة v1 — حقول محفوظة فقط' : row.report_source==='live' ? 'بيانات جارية' : 'مصدر غير محدد'}{row.closure_id && <div><bdi>{row.closure_id}</bdi></div>}
+            {row.observed_at && <div>وقت الملاحظة بتوقيت عدن <bdi>{formatDateTime(row.observed_at)}</bdi></div>}
+          </td>{cells(row,tab).map((cell,index)=><td className="p-2" key={index}>{cell}</td>)}</tr>)}</tbody>
         </table></div>}
       <p className="mt-3 text-sm text-neutral-600">تُعرض المقاييس لكل مشروع. «غير متاح» تعني أن المصدر أو التغطية اللازمة للحساب غير متوفرة.</p>
     </div>}

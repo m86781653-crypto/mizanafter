@@ -14,12 +14,12 @@ export default {
   fetch: withSupabase({ auth: 'user' }, async (req, ctx) => {
     if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
     if (req.method !== 'POST') return json({ error: 'POST required' }, 405);
-    if (!ctx.userClaims?.sub) return json({ error: 'المصادقة مطلوبة' }, 401);
+    if (!ctx.userClaims?.id) return json({ error: 'المصادقة مطلوبة' }, 401);
     const { project_id, question } = await req.json().catch(() => ({}));
     if (typeof project_id !== 'string' || typeof question !== 'string' || !question.trim()) return json({ error: 'project_id و question مطلوبان' }, 400);
     if (question.length > 1500) return json({ error: 'السؤال طويل جداً' }, 400);
 
-    const { data: profile, error: profileError } = await ctx.supabase.from('profiles').select('role,tenant_id,project_id').eq('id', ctx.userClaims.sub).maybeSingle();
+    const { data: profile, error: profileError } = await ctx.supabase.from('profiles').select('role,tenant_id,project_id').eq('id', ctx.userClaims.id).maybeSingle();
     if (profileError) return json({ error: 'تعذر التحقق من صلاحيات المستخدم' }, 502);
     if (!profile) return json({ error: 'ملف المستخدم غير موجود' }, 403);
 

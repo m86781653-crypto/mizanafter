@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
@@ -226,7 +227,8 @@ test('G8 report details include the last second of the selected Aden business da
   await expect(popup.getByText('<img src=x data-print-probe>', { exact: true })).toBeVisible();
   await expect(popup.locator('[data-print-probe]')).toHaveCount(0);
   await expect(popup.locator('html')).toHaveAttribute('dir', 'rtl');
-  await expect(popup.getByText('بيانات حية — ليست لقطة إغلاق معتمدة')).toBeVisible();
+  await expect(popup.locator('.meta').getByText('بيانات حية — ليست لقطة إغلاق معتمدة', { exact: true })).toBeVisible();
+  await expect(popup.locator('div.footer')).toHaveText('تم إنشاء التقرير من MIZAN AI — بيانات حية — ليست لقطة إغلاق معتمدة');
 });
 
 test('G8 maintenance cards and printed memos display Arabic enum labels', async ({ page }) => {
@@ -430,6 +432,10 @@ test('Wave 4 central governance compares only project rows and prints the scoped
   await expect(row).toContainText('متطابقة');
   await expect(row.getByRole('cell',{name:'20',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'طباعة / PDF'})).toBeEnabled();
+  await expect(row).toContainText('2026-12-15 13:00');
+  const pdf = await page.pdf({ preferCSSPageSize: true });
+  await expect(page.locator('#supervisory-print time')).toHaveAttribute('datetime', /T.*Z$/);
+  expect(execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' })).toContain('2026-12-15');
 });
 
 test('DEEP-T21/T22 governed coverage and provenance match UI, print and CSV',async ({page})=>{
@@ -445,7 +451,8 @@ test('DEEP-T21/T22 governed coverage and provenance match UI, print and CSV',asy
   const popup=await popupPromise;
   await expect(popup.locator('html')).toHaveAttribute('dir','rtl');
   await expect(popup.getByText('تغطية القراءات',{exact:true}).locator('..')).toContainText('50%');
-  await expect(popup.getByText('بيانات حية — ليست لقطة إغلاق معتمدة')).toBeVisible();
+  await expect(popup.locator('.meta').getByText('بيانات حية — ليست لقطة إغلاق معتمدة', { exact: true })).toBeVisible();
+  await expect(popup.locator('div.footer')).toHaveText('تم إنشاء التقرير من MIZAN AI — بيانات حية — ليست لقطة إغلاق معتمدة');
   const css=await popup.locator('style').allTextContents();
   expect(css.join('')).toContain('table-header-group');
   expect(css.join('')).toContain('break-inside:avoid');
@@ -456,4 +463,63 @@ test('DEEP-T21/T22 governed coverage and provenance match UI, print and CSV',asy
   const csv=await readFile((await download.path())!,'utf8');
   expect(csv).toContain('تغطية القراءات (%)');
   expect(csv).toContain('"50","بيانات حية — ليست لقطة إغلاق معتمدة"');
+});
+
+test('DEEP-T21/T22 Arabic maintenance PDF paginates without dropping rows or executing field text', async ({ page }, testInfo) => {
+  await openFieldHome(page);
+  const numbers = Array.from({ length: 125 }, (_, i) => 'WO' + String(i + 1000));
+  const hostile = '<img src=x data-print-probe onerror="window.printProbe=true">';
+  await page.route('**/rpc/mizan_governed_report', async route => {
+    const { p_project_id, p_period_start, p_period_end } = route.request().postDataJSON();
+    const orders = numbers.map(work_order_number => ({
+      ...workOrder, work_order_number, assigned_to: 'فريق الصيانة',
+      closed_at: p_period_start + 'T12:00:00+03:00',
+    }));
+    orders[0].assigned_to = hostile;
+    await route.fulfill({ json: {
+      project_id: p_project_id, report_source: 'closed', snapshot_version: 2,
+      closure_id: 'DEEP-CLOSED-002', observed_at: '2026-12-15T10:00:00Z',
+      period_start: p_period_start, period_end_exclusive: p_period_end, timezone: 'Asia/Aden',
+      report_snapshot: {
+        identity: { project_id: p_project_id, project_name: 'مشروع اختبار الطباعة' },
+        operation: { project_id: p_project_id }, maintenance: { work_orders_closed: orders.length },
+        details: { customers: 1, meters: 1, readingCount: 0, faultCount: 0, wellCount: 0, pumpCount: 0,
+          assetCount: 0, invoices: [], faults: [], assets: [], interruptions: [], workOrders: orders },
+      },
+    } });
+  });
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) popup.print = () => {};
+      return popup;
+    };
+  });
+  await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button', { name: /PDF.*الصيانة|الصيانة.*PDF/ }).click();
+  const popup = await opened;
+  await popup.emulateMedia({ media: 'print' });
+  await expect(popup.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(popup.locator('html')).toHaveAttribute('lang', 'ar');
+  await expect(popup.locator('.meta')).toContainText('DEEP-CLOSED-002');
+  await expect(popup.locator('.meta')).toContainText('نتيجة دورة تشغيل مغلقة ومعتمدة (v2)');
+  await expect(popup.locator('thead')).toHaveCSS('display', 'table-header-group');
+  await expect(popup.locator('tbody tr')).toHaveCount(numbers.length);
+  await expect(popup.getByText(hostile, { exact: true })).toBeVisible();
+  await expect(popup.locator('[data-print-probe]')).toHaveCount(0);
+  expect(await popup.evaluate(() => Reflect.has(window, 'printProbe'))).toBe(false);
+  const pdf = await popup.pdf({ preferCSSPageSize: true, path: testInfo.outputPath('maintenance-rtl.pdf') });
+  const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' });
+  const pages = text.split('\f').filter(p => p.trim());
+  expect(pages.length).toBeGreaterThan(1);
+  expect(text.match(/WO\d{4}/g)).toEqual(numbers);
+  for (const printPage of pages.filter(p => /WO\d{4}/.test(p))) {
+    expect(printPage).toMatch(/[\u0600-\u06ff]/);
+    const normalized = printPage.normalize('NFKC').replace(/[\u202a-\u202e]/g, '');
+    expect(normalized).toContain('المسؤول');
+    expect(normalized).toContain('رقم');
+  }
+  await popup.close();
 });

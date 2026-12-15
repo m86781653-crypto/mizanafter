@@ -58,7 +58,7 @@ jobs:
       - name: Install Chromium and Arabic font fallback for browser tests
         run: |
           npx playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends fonts-noto-core
+          sudo apt-get install -y --no-install-recommends fonts-noto-core poppler-utils
       - name: Verify MRX persistence and ambiguous-outcome recovery in Chromium
         run: bash scripts/ci/record-check.sh playwright-mrx npx playwright test --config=playwright.mrx.config.ts --reporter=list,junit
       - name: Verify onboarding and authenticated-route behavior in Chromium

@@ -9,7 +9,7 @@ function memoModel(order:WorkOrder,context:Context):LegalPrintDocument{
   return {title:'مذكرة صيانة '+text(order.work_order_number),style:STYLE,body:[
     el('header',{},el('strong',{},'هيئة مياه الريف — محافظة تعز'),el('div',{},text(context.project),el('br'),'المديرية · '+text(context.district))),
     el('h1',{},'مذكرة أمر صيانة ميداني ',el('span',{lang:'en',dir:'ltr'},'(Maintenance Work Order)')),
-    el('p',{},'الإصدار '+text(order.memo_version??1)+' · '+text(formatDateTime(order.memo_issued_at))),
+    el('p',{},'الإصدار '+text(order.memo_version)+' · '+text(formatDateTime(order.memo_issued_at))),
     table(row('رقم الأمر',order.work_order_number),row('النوع',workOrderTypeLabels[order.type]??'غير محدد'),
       row('الأولوية',workOrderPriorityLabels[order.priority]??'غير محددة'),row('الحالة',workOrderStatusLabels[order.status]??'غير محددة'),
       row('الأصل المتضرر ورمزه',context.target),row('المنفذ المكلّف',order.assigned_to),row('التاريخ المجدول',formatDate(order.scheduled_date))),

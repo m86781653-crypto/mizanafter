@@ -24,7 +24,10 @@ body{font-family:Arial,Tahoma,sans-serif;color:#17202a;line-height:1.6;font-size
 h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 8px;border-bottom:1px solid #ddd;padding-bottom:5px;break-after:avoid}
 .meta{color:#667085;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .card{border:1px solid #ddd;padding:9px;break-inside:avoid}.label{color:#667085;font-size:10px}.value{font-size:16px;font-weight:700}
-table{width:100%;border-collapse:collapse;margin-top:8px;table-layout:auto}thead{display:table-header-group}
+table{width:100%;border-collapse:collapse;margin-top:8px;table-layout:fixed}
+table:has(thead){font-size:11px}
+table:has(thead) :is(th,td){padding:4px}
+thead{display:table-header-group}
 tr{break-inside:avoid}th,td{border:1px solid #ddd;padding:6px;text-align:right;overflow-wrap:anywhere}th{background:#f5f5f5}
 .footer{margin-top:22px;color:#667085;font-size:10px}`;
 

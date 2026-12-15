@@ -756,6 +756,11 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/093_wp_deep_reporting_snapshot_contract.test.sql
 
+      - name: Rehearse DEEP-T24 first-close race and DEEP-T25 upgrade and rollback
+        env:
+          MIZAN_ALLOW_LOCAL_TEST_DB: '1'
+        run: bash scripts/ci/record-check.sh deep-rehearsal python3 scripts/ci/deep-closure-rehearsal.py
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash

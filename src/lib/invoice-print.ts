@@ -8,15 +8,16 @@ function invoiceModel(invoice:Invoice):LegalPrintDocument{
   const amount=(n:number)=>text(formatCurrency(n)),number=(n:number|null|undefined)=>text(formatNumber(n));
   const row=(label:string,value:unknown)=>el('tr',{},el('th',{scope:'row'},label),el('td',{},text(value)));
   const table=(...rows:PrintNode[])=>el('table',{},el('tbody',{},...rows));
+  // Only tier lines store pre-round amounts. The snapshot stores base_fee after rounding.
   const tierRows=(snapshot?.tariff_snapshot??[]).flatMap(segment=>{
     const tierLine=(...cells:string[])=>el('tr',{},...cells.map(c=>el('td',{},c)));
     return [
       el('h3',{},text(segment.tariff_name)+' · الإصدار '+text(segment.tariff_version)+' · '+text(segment.start_date)+' إلى '+text(segment.end_date)),
       el('table',{},el('thead',{},el('tr',{},...['البند','الكمية (م³)','السعر (ر.ي/م³)','القيمة قبل التقريب (ر.ي)'].map(h=>el('th',{},h)))),
-        el('tbody',{},tierLine('التعرفة الأساسية',number(segment.included_m3),number(segment.base_price_per_m3),number(segment.included_m3*(segment.base_price_per_m3??0))),
+        el('tbody',{},tierLine('التعرفة الأساسية',number(segment.included_m3),number(segment.base_price_per_m3),'غير محفوظة قبل التقريب'),
         ...segment.tier_lines.map(line=>tierLine(line.to_m3==null?'أكثر من '+number(line.from_m3)+' م³':'من '+number(line.from_m3)+' إلى '+number(line.to_m3)+' م³',number(line.quantity_m3),number(line.price_per_m3),number(line.amount))))),
       ...(segment.allowance_m3==null?[]:[el('p',{},'الحد الأساسي للفترة '+number(segment.allowance_m3)+' م³ · '+number(segment.days)+' من '+number(segment.reference_period_days)+' يومًا مرجعيًا')]),
-      el('p',{},'الاستهلاك بعد التقريب '+amount(segment.base_fee+segment.tiered_fee)+' · الرسوم الثابتة '+amount(segment.fixed_fee))
+      el('p',{},'بعد التقريب · التعرفة الأساسية '+amount(segment.base_fee)+' · الشرائح '+amount(segment.tiered_fee)+' · الرسوم الثابتة '+amount(segment.fixed_fee))
     ];
   });
   const bdi=(v:unknown)=>el('bdi',{dir:'ltr'},text(v));
@@ -40,5 +41,7 @@ function invoiceModel(invoice:Invoice):LegalPrintDocument{
   ]};
 }
 // The legacy logo argument is deliberately not interpreted as markup.
-export function renderInvoicePrint(invoice:Invoice,_logo?:string):string{return serializeLegalPrint(invoiceModel(invoice));}
+export function renderInvoicePrint(...[invoice]: [Invoice, string?]): string {
+  return serializeLegalPrint(invoiceModel(invoice));
+}
 export function renderInvoicePrintDocument(doc:Document,invoice:Invoice):void{renderLegalPrint(doc,invoiceModel(invoice));}
