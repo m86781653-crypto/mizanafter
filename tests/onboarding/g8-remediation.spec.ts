@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const user = {
   id: '00000000-0000-4000-8000-000000008000',
@@ -21,6 +23,14 @@ const workOrder = {
   closed_at: '2026-12-05T20:59:59.000Z', created_at: '2026-11-30T18:00:00.000Z',
 };
 
+const completionOnlyOrders = [
+  { ...workOrder, id: 'synthetic-completed-in-period', work_order_number: 'G8-COMPLETE-IN',
+    status: 'completed', completed_date: '2026-12-05T20:59:59.999Z', closed_at: null,
+    assigned_to: '<img src=x data-print-probe>' },
+  { ...workOrder, id: 'synthetic-completed-at-end', work_order_number: 'G8-COMPLETE-OUT',
+    status: 'completed', completed_date: '2026-12-05T21:00:00.000Z', closed_at: null },
+];
+
 async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'project_manager' | 'platform_admin' | 'operations_maintenance' | 'central_governance' = 'project_manager') {
   await page.route('https://test.supabase.co/**', async route => {
     const url = new URL(route.request().url());
@@ -40,7 +50,8 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     if (resource === 'mizan_central_supervisory_report') return route.fulfill({json:[{
       project_id:project.id, project_name:project.name_ar, design_capacity_m3_day:30, days:1,
       district:'المسراخ', billed_consumption_m3:10, mttr_hours:null, period_closed:false,
-      operation:{production_m3:25,tank_storage_delta_m3:5,tank_storage_adjusted:true,water_balance_has_production:true,
+      report_source:'live',closure_id:null,snapshot_version:null,observed_at:'2026-12-15T10:00:00Z',
+      operation:{production_m3:25,system_input_m3:20,nrw_m3:10,nrw_percent:50,tank_storage_delta_m3:5,tank_storage_adjusted:true,water_balance_has_production:true,
         recorded_consumption_m3:10,data_quality:{water_balance_is_comparable:true}},
       assets:[{active:0,down:0,total:0},{active:0,down:0,total:0},{active:0,down:0,total:0}],
     }]});
@@ -56,10 +67,35 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     if (resource === 'mizan_list_tank_level_readings') return route.fulfill({ json: [
       { id: 'reading-pr-b', observed_at: '2026-12-04T16:00:00Z', volume_m3: 40 },
     ] });
+    if (resource === 'mizan_list_reporting_cycles') return route.fulfill({json:[{closure_id:'cycle-test',period_start:'2026-12-01',period_end_exclusive:'2026-12-08',snapshot_version:2,production_m3:null,recorded_consumption_m3:0,water_balance_adjusted_gap_m3:null,tank_storage_delta_m3:null,water_balance_is_comparable:false}]});
     if (resource === 'mizan_water_balance') return route.fulfill({ json: [
       { project_id: project.id, period_date: '2026-12-05', production_m3: 0,
         recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: false, has_consumption: true },
     ] });
+    if (resource === 'mizan_governed_report') {
+      const args = route.request().postDataJSON();
+      const start = Date.parse(args.p_period_start+'T00:00:00+03:00');
+      const end = Date.parse(args.p_period_end+'T00:00:00+03:00');
+      const orders = [workOrder,...completionOnlyOrders].filter(order =>
+        ['created_at','completed_date','closed_at'].some(key => {
+          const value = order[key as keyof typeof order];
+          return typeof value==='string' && Date.parse(value)>=start && Date.parse(value)<end;
+        }));
+      return route.fulfill({json:{
+        project_id:project.id,report_source:'live',closure_id:null,snapshot_version:null,observed_at:'2026-12-15T10:00:00Z',
+        period_start:args.p_period_start,period_end_exclusive:args.p_period_end,timezone:'Asia/Aden',
+        report_snapshot:{
+          identity:{project_id:project.id,project_name:project.name_ar},
+          operation:{project_id:project.id,current_outstanding_amount:1284.5,service_interruption_count:1,coverage_equivalent_person_days:42,
+            invoiced_amount:1800,period_new_invoiced_amount:1250,production_m3:200,recorded_consumption_m3:100,water_balance_gap_m3:100,
+            water_balance_has_production:true,water_balance_has_consumption:true,data_quality:{water_balance_is_comparable:false},
+            reading_coverage_percent:50},
+          maintenance:{total_maintenance_cost:null,average_resolution_hours:null,in_period_interruption_hours:24},
+          details:{customers:1,meters:2,readingCount:1,faultCount:0,wellCount:0,pumpCount:0,assetCount:0,invoices:[],faults:[],
+            workOrders:orders,assets:[],interruptions:[{interruption_number:'INT-001',started_at:'2026-12-05T17:00:00Z',coverage_equivalent_person_days:42}]},
+        },
+      }});
+    }
     if (resource === 'mizan_operational_report') return route.fulfill({ json: {
       current_outstanding_amount: 1284.5, service_interruption_count: 1, coverage_equivalent_person_days: 42,
       invoiced_amount: 1800, period_new_invoiced_amount: 1250,
@@ -75,11 +111,18 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     if (route.request().method() === 'HEAD') {
       return route.fulfill({ status: 200, headers: { 'content-range': '*/0' } });
     }
-    const window = url.searchParams.get('or')?.match(/closed_at\.gte\.([^,]+),closed_at\.lt\.([^)]+)/);
-    const includesLastOrder = !url.searchParams.has('or') ||
-      (window && Date.parse(window[1]) <= Date.parse(workOrder.closed_at) &&
-        Date.parse(workOrder.closed_at) < Date.parse(window[2]));
-    const rows = resource === 'maintenance_work_orders' && includesLastOrder ? [workOrder] : [];
+    const filter = url.searchParams.get('or');
+    const rows = resource === 'maintenance_work_orders'
+      ? !filter ? [workOrder] : [workOrder, ...completionOnlyOrders].filter(order =>
+        ['created_at', 'completed_date', 'closed_at'].some(column => {
+          const bounds = filter.match(new RegExp(column + '\\.gte\\.([^,]+),' + column + '\\.(lt|lte)\\.([^)]+)'));
+          const value = order[column as keyof typeof order];
+          if (!bounds || typeof value !== 'string') return false;
+          const timestamp = Date.parse(value);
+          return Date.parse(bounds[1]) <= timestamp &&
+            (bounds[2] === 'lt' ? timestamp < Date.parse(bounds[3]) : timestamp <= Date.parse(bounds[3]));
+        }))
+      : [];
     return route.fulfill({ json: rows, headers: { 'content-range': rows.length ? '0-0/1' : '*/0', 'access-control-expose-headers': 'content-range' } });
   });
 }
@@ -168,18 +211,24 @@ test('G8 report details include the last second of the selected Aden business da
   await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
   await expect(page.getByLabel('بداية الفترة')).toHaveAttribute('dir', 'ltr');
   await page.getByLabel('بداية الفترة').fill('2026-12-01');
-  const details = page.waitForRequest(request => {
-    const url = new URL(request.url());
-    return url.pathname.endsWith('/maintenance_work_orders') &&
-      (url.searchParams.get('or') || '').includes('closed_at.lt.2026-12-05T21:00:00.000Z');
-  });
+  const details = page.waitForRequest(request => request.url().endsWith('/rpc/mizan_governed_report') &&
+    request.postDataJSON().p_period_end==='2026-12-06');
   await page.getByLabel('نهاية الفترة').fill('2026-12-05');
-  const filters = new URL((await details).url()).searchParams.get('or')!;
-  expect(filters).toContain('closed_at.gte.');
+  const args=(await details).postDataJSON();
+  expect(args.p_period_start).toBe('2026-12-01');
+  expect(args.p_period_end).toBe('2026-12-06');
   const afterLoad = page.getByRole('button', { name: /PDF.*الصيانة|الصيانة.*PDF/ });
   const popupPromise = page.waitForEvent('popup');
   await afterLoad.click();
-  await expect((await popupPromise).getByText(workOrder.work_order_number)).toBeVisible();
+  const popup = await popupPromise;
+  await expect(popup.getByText(workOrder.work_order_number)).toBeVisible();
+  await expect(popup.getByText('G8-COMPLETE-IN', { exact: true })).toBeVisible();
+  await expect(popup.getByText('G8-COMPLETE-OUT', { exact: true })).toHaveCount(0);
+  await expect(popup.getByText('<img src=x data-print-probe>', { exact: true })).toBeVisible();
+  await expect(popup.locator('[data-print-probe]')).toHaveCount(0);
+  await expect(popup.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(popup.locator('.meta').getByText('بيانات حية — ليست لقطة إغلاق معتمدة', { exact: true })).toBeVisible();
+  await expect(popup.locator('div.footer')).toHaveText('تم إنشاء التقرير من MIZAN AI — بيانات حية — ليست لقطة إغلاق معتمدة');
 });
 
 test('G8 maintenance cards and printed memos display Arabic enum labels', async ({ page }) => {
@@ -383,4 +432,94 @@ test('Wave 4 central governance compares only project rows and prints the scoped
   await expect(row).toContainText('متطابقة');
   await expect(row.getByRole('cell',{name:'20',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'طباعة / PDF'})).toBeEnabled();
+  await expect(row).toContainText('2026-12-15 13:00');
+  const pdf = await page.pdf({ preferCSSPageSize: true });
+  await expect(page.locator('#supervisory-print time')).toHaveAttribute('datetime', /T.*Z$/);
+  expect(execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' })).toContain('2026-12-15');
+});
+
+test('DEEP-T21/T22 governed coverage and provenance match UI, print and CSV',async ({page})=>{
+  await openFieldHome(page);
+  await page.getByRole('button',{name:'التقارير والتحليلات',exact:true}).click();
+  await expect(page.getByText('تغطية القراءات',{exact:true}).locator('..')).toContainText('50%');
+  await page.evaluate(()=>{
+    const open=window.open.bind(window);
+    window.open=(...args)=>{const popup=open(...args);if(popup)popup.print=()=>{};return popup;};
+  });
+  const popupPromise=page.waitForEvent('popup');
+  await page.getByRole('button',{name:'PDF للفترة',exact:true}).click();
+  const popup=await popupPromise;
+  await expect(popup.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(popup.getByText('تغطية القراءات',{exact:true}).locator('..')).toContainText('50%');
+  await expect(popup.locator('.meta').getByText('بيانات حية — ليست لقطة إغلاق معتمدة', { exact: true })).toBeVisible();
+  await expect(popup.locator('div.footer')).toHaveText('تم إنشاء التقرير من MIZAN AI — بيانات حية — ليست لقطة إغلاق معتمدة');
+  const css=await popup.locator('style').allTextContents();
+  expect(css.join('')).toContain('table-header-group');
+  expect(css.join('')).toContain('break-inside:avoid');
+  await popup.close();
+  const downloading=page.waitForEvent('download');
+  await page.getByRole('button',{name:'تصدير تقرير جودة البيانات بصيغة CSV'}).click();
+  const download=await downloading;
+  const csv=await readFile((await download.path())!,'utf8');
+  expect(csv).toContain('تغطية القراءات (%)');
+  expect(csv).toContain('"50","بيانات حية — ليست لقطة إغلاق معتمدة"');
+});
+
+test('DEEP-T21/T22 Arabic maintenance PDF paginates without dropping rows or executing field text', async ({ page }, testInfo) => {
+  await openFieldHome(page);
+  const numbers = Array.from({ length: 125 }, (_, i) => 'WO' + String(i + 1000));
+  const hostile = '<img src=x data-print-probe onerror="window.printProbe=true">';
+  await page.route('**/rpc/mizan_governed_report', async route => {
+    const { p_project_id, p_period_start, p_period_end } = route.request().postDataJSON();
+    const orders = numbers.map(work_order_number => ({
+      ...workOrder, work_order_number, assigned_to: 'فريق الصيانة',
+      closed_at: p_period_start + 'T12:00:00+03:00',
+    }));
+    orders[0].assigned_to = hostile;
+    await route.fulfill({ json: {
+      project_id: p_project_id, report_source: 'closed', snapshot_version: 2,
+      closure_id: 'DEEP-CLOSED-002', observed_at: '2026-12-15T10:00:00Z',
+      period_start: p_period_start, period_end_exclusive: p_period_end, timezone: 'Asia/Aden',
+      report_snapshot: {
+        identity: { project_id: p_project_id, project_name: 'مشروع اختبار الطباعة' },
+        operation: { project_id: p_project_id }, maintenance: { work_orders_closed: orders.length },
+        details: { customers: 1, meters: 1, readingCount: 0, faultCount: 0, wellCount: 0, pumpCount: 0,
+          assetCount: 0, invoices: [], faults: [], assets: [], interruptions: [], workOrders: orders },
+      },
+    } });
+  });
+  await page.evaluate(() => {
+    const open = window.open.bind(window);
+    window.open = (...args) => {
+      const popup = open(...args);
+      if (popup) popup.print = () => {};
+      return popup;
+    };
+  });
+  await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
+  const opened = page.waitForEvent('popup');
+  await page.getByRole('button', { name: /PDF.*الصيانة|الصيانة.*PDF/ }).click();
+  const popup = await opened;
+  await popup.emulateMedia({ media: 'print' });
+  await expect(popup.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(popup.locator('html')).toHaveAttribute('lang', 'ar');
+  await expect(popup.locator('.meta')).toContainText('DEEP-CLOSED-002');
+  await expect(popup.locator('.meta')).toContainText('نتيجة دورة تشغيل مغلقة ومعتمدة (v2)');
+  await expect(popup.locator('thead')).toHaveCSS('display', 'table-header-group');
+  await expect(popup.locator('tbody tr')).toHaveCount(numbers.length);
+  await expect(popup.getByText(hostile, { exact: true })).toBeVisible();
+  await expect(popup.locator('[data-print-probe]')).toHaveCount(0);
+  expect(await popup.evaluate(() => Reflect.has(window, 'printProbe'))).toBe(false);
+  const pdf = await popup.pdf({ preferCSSPageSize: true, path: testInfo.outputPath('maintenance-rtl.pdf') });
+  const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' });
+  const pages = text.split('\f').filter(p => p.trim());
+  expect(pages.length).toBeGreaterThan(1);
+  expect(text.match(/WO\d{4}/g)).toEqual(numbers);
+  for (const printPage of pages.filter(p => /WO\d{4}/.test(p))) {
+    expect(printPage).toMatch(/[\u0600-\u06ff]/);
+    const normalized = printPage.normalize('NFKC').replace(/[\u202a-\u202e]/g, '');
+    expect(normalized).toContain('المسؤول');
+    expect(normalized).toContain('رقم');
+  }
+  await popup.close();
 });

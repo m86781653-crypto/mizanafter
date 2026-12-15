@@ -2,7 +2,7 @@ name: MIZAN CI
 
 on:
   push:
-    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126", "docs/delivery-closure-pack"]
+    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126", "docs/delivery-closure-pack", "feat/deep-reporting-integrity"]
   pull_request:
     branches: ["main"]
 
@@ -58,7 +58,7 @@ jobs:
       - name: Install Chromium and Arabic font fallback for browser tests
         run: |
           npx playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends fonts-noto-core
+          sudo apt-get install -y --no-install-recommends fonts-noto-core poppler-utils
       - name: Verify MRX persistence and ambiguous-outcome recovery in Chromium
         run: bash scripts/ci/record-check.sh playwright-mrx npx playwright test --config=playwright.mrx.config.ts --reporter=list,junit
       - name: Verify onboarding and authenticated-route behavior in Chromium
@@ -217,8 +217,11 @@ jobs:
           if (!utils.includes('isValidDateRange') || !utils.includes('assertReportRowsComplete') || !reports.includes('requestGeneration !== fetchGeneration.current')) throw new Error('Reports must validate date ranges, reject truncated datasets, and ignore stale fetches');
           if (!reports.includes('aria-invalid={!validPeriod}') || !reports.includes('report-period-error')) throw new Error('Invalid report periods must be exposed accessibly');
           if (!reportTests.includes('isValidDateRange') || !reportTests.includes('assertReportRowsComplete')) throw new Error('Report date and truncation regression tests are missing');
+          const contract = fs.readFileSync('src/lib/governed-report.ts', 'utf8');
+          const migration = fs.readFileSync('supabase/migrations/20261221001000_wp_deep_governed_reporting_snapshots.sql', 'utf8');
+          if (!reports.includes("rpc('mizan_governed_report'") || !reports.includes('parseGovernedReport(') || !contract.includes('validDetails(')) throw new Error('Missing validated governed report contract');
           for (const table of ['invoices', 'faults', 'maintenance_work_orders', 'assets', 'service_interruptions']) {
-            if (!reports.includes("from('" + table + "').select(")) throw new Error('Missing report query: ' + table);
+            if (reports.includes("from('" + table + "').select(") || !migration.includes('public.' + table)) throw new Error('Report details must be captured server-side: ' + table);
           }
           console.log('Reports, RTL, accessibility and query-efficiency contracts: PASS');
           NODE

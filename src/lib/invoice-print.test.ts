@@ -36,6 +36,13 @@ test('historical print escapes snapshot identity and includes authoritative tier
   expect(html).toContain('أكثر من 10 م³');
   expect(html).not.toMatch(/[٠-٩۰-۹]/);
   expect(html).toContain('القيمة قبل التقريب');
+  expect(html).toContain('غير محفوظة قبل التقريب');
+  expect(html).toContain('بعد التقريب · التعرفة الأساسية 4 ر.ي · الشرائح 6 ر.ي');
   expect(html).toContain('2026-02-03');
   expect(html).toContain('size:A4 portrait');
+});
+
+test('DEEP-T19 invoice logo markup and hostile title cannot execute',()=>{
+ const html=renderInvoicePrint({...invoice,invoice_number:'</title><script>alert(1)</script>'},'<img src=x onerror=alert(1)>');
+ expect(html).not.toContain('<script>');expect(html).not.toContain('<img');expect(html).toContain('&lt;/title&gt;');
 });

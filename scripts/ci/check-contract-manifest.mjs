@@ -46,14 +46,14 @@ const security = read('supabase/tests/089_wp_sec_01_security_hardening_contract.
 const dependencies = [...security.matchAll(/'(private\.[^']+)'::regprocedure/g)].map(match => match[1]);
 assert.equal(dependencies.length, 15, 'DEC-RM-10 is a closed list');
 assert.equal(new Set(dependencies).size, 15, 'Duplicate private dependency');
-const gaps = Array.from({ length: 91 }, (_, i) => String(i + 1).padStart(3, '0'))
+const gaps = Array.from({ length: 93 }, (_, i) => String(i + 1).padStart(3, '0'))
   .filter(id => !files.some(file => file.startsWith(id + '_')));
 const content = [
   '# Canonical test manifest — WP-ACCEPTANCE-01A / WP-SYNC-01 / WP-SEC-01 / WP-CLOSURE-01 / WP-BASELINE-01 / WP-METRICS-01 / WP-OFFLINE-01 / WP-ACCEPTANCE-01',
   '',
   'Run `node scripts/ci/check-contract-manifest.mjs` after `npm ci`. Use `--write` to regenerate after review.',
   'Each full filename identifies a separate contract under `supabase/tests/`, including repeated numbers and the unnumbered ACL suite.',
-  'Inventory 001–091 contains ' + files.length + ' files, with ' + active.length + ' active core contracts.',
+  'Inventory 001–093 contains ' + files.length + ' files, with ' + active.length + ' active core contracts.',
   'No matching numbered file exists for ' + gaps.join(', ') + '. These gaps carry no PASS result.',
   '',
   '## Execution paths',

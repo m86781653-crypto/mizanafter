@@ -1,4 +1,4 @@
-import { renderMaintenanceMemo } from '@/lib/maintenance-print';
+import { renderMaintenanceMemoDocument } from '@/lib/maintenance-print';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Activity, Wrench, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -548,12 +548,10 @@ export function MaintenancePage() {
       const targetId = order.tank_id ?? order.production_meter_id ?? order.pump_id ?? order.well_id ?? order.asset_id;
       const target = targets.flatMap(group => group.items).find(item => item.id === targetId);
       const fault = faults.find(item => item.id === order.fault_id);
-      popup.document.open();
-      popup.document.write(renderMaintenanceMemo({ ...order, ...issued.data }, {
+      renderMaintenanceMemoDocument(popup.document,{ ...order, ...issued.data }, {
         project: project.name_ar, district: district.data?.name_ar ?? null, target: target?.label ?? null,
         diagnosis: fault?.description ?? order.faults?.description ?? null,
-      }));
-      popup.document.close();
+      });
       popup.focus();
       popup.print();
       await load();
