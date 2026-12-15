@@ -39,8 +39,8 @@ SELECT is((public.mizan_maintenance_report('00000000-0000-4000-8000-000000009203
 SELECT is(public.mizan_maintenance_report('00000000-0000-4000-8000-000000009203','2025-02-01','2025-02-02')->'total_maintenance_cost','null'::jsonb,'no completed orders does not assert zero cost');
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000009204',true);
 SELECT is((SELECT (r#>>'{operation,maintenance_cost}')::numeric FROM public.mizan_central_supervisory_report('2025-01-01','2025-01-02') r),12::numeric,'DEEP-T01 central reuses the canonical cost');
-SELECT ok(NOT has_function_privilege('anon','private.mizan_reporting_maintenance_metrics(uuid,date,date)','EXECUTE'),'DEEP-T17 no anonymous helper execution');
+SELECT ok(NOT has_function_privilege('anon','public.mizan_maintenance_report(uuid,date,date)','EXECUTE'),'DEEP-T17 no anonymous maintenance report execution');
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000009208',true);
-SELECT throws_ok($q$SELECT private.mizan_reporting_maintenance_metrics('00000000-0000-4000-8000-000000009207','2025-01-01','2025-01-02')$q$,'P0001','REPORT_PROJECT_FORBIDDEN','DEEP-T17 foreign project denied');
+SELECT throws_ok($q$SELECT public.mizan_maintenance_report('00000000-0000-4000-8000-000000009207','2025-01-01','2025-01-02')$q$,'P0001','REPORT_PROJECT_FORBIDDEN','DEEP-T17 foreign project denied');
 SELECT * FROM finish();
 ROLLBACK;

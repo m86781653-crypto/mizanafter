@@ -4,54 +4,12 @@
 BEGIN;
 -- DEC-DEEP-01/02: one RLS-preserving definition for completed-order costs,
 -- resolution time, and event-hours clipped to the governed period.
-CREATE FUNCTION private.mizan_reporting_maintenance_metrics(
-  p_project_id uuid, p_period_start date, p_period_end date
-) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO ''
-AS $function$
-DECLARE
-  v_start timestamptz;
-  v_end timestamptz;
-  v_as_of timestamptz := pg_catalog.now();
-  v_result jsonb;
-  v_hours numeric;
-BEGIN
-  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'AUTH_REQUIRED'; END IF;
-  IF p_project_id IS NULL OR p_period_start IS NULL OR p_period_end IS NULL
-    OR NOT pg_catalog.isfinite(p_period_start) OR NOT pg_catalog.isfinite(p_period_end)
-    OR p_period_end <= p_period_start THEN
-    RAISE EXCEPTION 'REPORT_PERIOD_INVALID' USING ERRCODE='22023';
-  END IF;
-  IF private.mizan_can_access_project(p_project_id) IS NOT TRUE THEN
-    RAISE EXCEPTION 'REPORT_PROJECT_FORBIDDEN';
-  END IF;
-  v_start := p_period_start::timestamp AT TIME ZONE 'Asia/Aden';
-  v_end := p_period_end::timestamp AT TIME ZONE 'Asia/Aden';
-  SELECT pg_catalog.jsonb_build_object(
-    'total_maintenance_cost', CASE WHEN count(*) > 0 AND count(w.cost)=count(*) THEN sum(w.cost) END,
-    'average_resolution_hours', pg_catalog.round(avg(extract(epoch FROM (w.completed_date-w.created_at))/3600.0)::numeric,2),
-    'data_quality',pg_catalog.jsonb_build_object(
-      'maintenance_cost_complete',count(*) > 0 AND count(w.cost)=count(*),
-      'maintenance_completed_orders',count(*),
-      'maintenance_cost_recorded_orders',count(w.cost),
-      'maintenance_cost_missing_orders',count(*)-count(w.cost)))
-  INTO v_result FROM public.maintenance_work_orders w
-  WHERE w.project_id=p_project_id AND w.completed_date>=v_start AND w.completed_date<v_end;
-  SELECT coalesce(sum(greatest(0,extract(epoch FROM
-    (least(coalesce(s.restored_at,v_as_of),v_end,v_as_of)-greatest(s.started_at,v_start)))/3600.0)),0)
-  INTO v_hours FROM public.service_interruptions s
-  WHERE s.project_id=p_project_id AND s.started_at<least(v_end,v_as_of)
-    AND coalesce(s.restored_at,v_as_of)>v_start;
-  RETURN v_result || pg_catalog.jsonb_build_object('in_period_interruption_hours',v_hours);
-END;
-$function$;
-REVOKE ALL ON FUNCTION private.mizan_reporting_maintenance_metrics(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.mizan_reporting_maintenance_metrics(uuid,date,date) TO authenticated;
 
 create or replace function public.mizan_maintenance_report(p_project_id uuid,p_period_start date,p_period_end date)
 returns jsonb language plpgsql security invoker set search_path=''
 as $function$
 declare v_start timestamptz;v_end timestamptz;v_result jsonb;
+v_cost_data jsonb; v_hours numeric; v_as_of timestamptz:=pg_catalog.now();
 begin
  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
  if p_project_id is null or p_period_start is null or p_period_end is null then raise exception 'REPORT_PERIOD_REQUIRED'; end if;
@@ -72,7 +30,23 @@ begin
    'potentially_affected_production_m3',coalesce((select sum(coalesce(s.potentially_affected_production_m3,0)) from public.service_interruptions s where s.project_id=p_project_id and s.started_at<v_end and coalesce(s.restored_at,now())>=v_start),0),
    'interruptions_needing_review',(select count(*) from public.service_interruptions s where s.project_id=p_project_id and s.started_at<v_end and ((s.restored_at is not null and s.stop_reading_id is not null and s.restart_reading_id is not null and exists(select 1 from public.water_production_readings x join public.water_production_readings y on y.id=s.restart_reading_id where x.id=s.stop_reading_id and y.production_meter_id=x.production_meter_id and y.reading_value<>x.reading_value)) or (s.started_at_source='observed' and nullif(trim(coalesce(s.start_time_reason,'')),'') is null)))
  ) into v_result;
- return v_result || private.mizan_reporting_maintenance_metrics(p_project_id,p_period_start,p_period_end);
+  SELECT pg_catalog.jsonb_build_object(
+    'total_maintenance_cost', CASE WHEN count(*) > 0 AND count(w.cost)=count(*) THEN sum(w.cost) END,
+    'average_resolution_hours', pg_catalog.round(avg(extract(epoch FROM (w.completed_date-w.created_at))/3600.0)::numeric,2),
+    'data_quality',pg_catalog.jsonb_build_object(
+      'maintenance_cost_complete',count(*) > 0 AND count(w.cost)=count(*),
+      'maintenance_completed_orders',count(*),
+      'maintenance_cost_recorded_orders',count(w.cost),
+      'maintenance_cost_missing_orders',count(*)-count(w.cost)))
+  INTO v_cost_data FROM public.maintenance_work_orders w
+  WHERE w.project_id=p_project_id AND w.completed_date>=v_start AND w.completed_date<v_end;
+  SELECT coalesce(sum(greatest(0,extract(epoch FROM
+    (least(coalesce(s.restored_at,v_as_of),v_end,v_as_of)-greatest(s.started_at,v_start)))/3600.0)),0)
+  INTO v_hours FROM public.service_interruptions s
+  WHERE s.project_id=p_project_id AND s.started_at<least(v_end,v_as_of)
+    AND coalesce(s.restored_at,v_as_of)>v_start;
+
+ return v_result || v_cost_data || pg_catalog.jsonb_build_object('in_period_interruption_hours',v_hours);
 end;$function$;
 CREATE OR REPLACE FUNCTION public.mizan_operational_report(p_project_id uuid, p_period_start date, p_period_end date)
  RETURNS jsonb
@@ -104,7 +78,7 @@ begin
  v_start:=p_period_start::timestamp at time zone 'Asia/Aden';
  v_end:=p_period_end::timestamp at time zone 'Asia/Aden';
  v_storage_delta:=private.mizan_tank_storage_delta(p_project_id,v_start,least(v_end,now()));
- v_maintenance:=private.mizan_reporting_maintenance_metrics(p_project_id,p_period_start,p_period_end);
+ v_maintenance:=public.mizan_maintenance_report(p_project_id,p_period_start,p_period_end);
  select jsonb_build_object(
  'project_id',p_project_id,'period_start',p_period_start,'period_end',p_period_end-1,
  'customer_count',(select count(*) from public.customers c where c.project_id=p_project_id),

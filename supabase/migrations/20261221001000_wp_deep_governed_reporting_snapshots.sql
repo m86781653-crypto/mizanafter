@@ -1,14 +1,18 @@
 -- WP-DEEP-01/02 increment 2: immutable exact-period report snapshots and governed catalogue.
 -- Preserve V1 records and the current operational RPC for live consumers.
+-- Preserve DEC-RM-10: no additional private EXECUTE grants. New public report
+-- entry points explicitly enforce current role/project/permission and projection.
 BEGIN;
 -- DEC-DEEP-04: field roster eligibility observed at capture, not reconstructed history.
-CREATE FUNCTION private.mizan_reporting_meter_coverage(p_project_id uuid,p_period_start date,p_period_end date)
+CREATE FUNCTION public.mizan_reporting_meter_coverage(p_project_id uuid,p_period_start date,p_period_end date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO ''
 AS $function$
 DECLARE v_result jsonb;
 BEGIN
   IF auth.uid() IS NULL OR private.mizan_can_access_project(p_project_id) IS NOT TRUE
-    OR (private.mizan_user_role() IN ('project_manager','tenant_manager','central_governance','data_exception_officer','viewer')) IS NOT TRUE
+    OR (CASE WHEN private.mizan_user_role()='central_governance' THEN
+      private.mizan_has_permission('governance.portfolio.read') AND private.mizan_has_permission('governance.control.read')
+      ELSE private.mizan_user_role() IN ('project_manager','tenant_manager','data_exception_officer','viewer') AND private.mizan_has_permission('project.read') END) IS NOT TRUE
   THEN RAISE EXCEPTION 'REPORT_ACCESS_FORBIDDEN' USING ERRCODE='42501'; END IF;
   IF p_period_start IS NULL OR p_period_end IS NULL OR NOT pg_catalog.isfinite(p_period_start)
     OR NOT pg_catalog.isfinite(p_period_end) OR p_period_end<=p_period_start
@@ -35,11 +39,11 @@ BEGIN
     'eligible_meter_ids',coalesce((SELECT pg_catalog.jsonb_agg(e.id ORDER BY e.id) FROM eligible e),'[]'::jsonb),
     'covered_meter_ids',coalesce((SELECT pg_catalog.jsonb_agg(o.id ORDER BY o.id) FROM observed o),'[]'::jsonb))
   INTO v_result FROM counts;
-  RETURN v_result;
+  RETURN CASE WHEN private.mizan_user_role()='central_governance' THEN v_result-'eligible_meter_ids'-'covered_meter_ids' ELSE v_result END;
 END;
 $function$;
-REVOKE ALL ON FUNCTION private.mizan_reporting_meter_coverage(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.mizan_reporting_meter_coverage(uuid,date,date) TO authenticated;
+REVOKE ALL ON FUNCTION public.mizan_reporting_meter_coverage(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mizan_reporting_meter_coverage(uuid,date,date) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.mizan_operational_report(p_project_id uuid, p_period_start date, p_period_end date)
  RETURNS jsonb
@@ -72,8 +76,8 @@ begin
  v_start:=p_period_start::timestamp at time zone 'Asia/Aden';
  v_end:=p_period_end::timestamp at time zone 'Asia/Aden';
  v_storage_delta:=private.mizan_tank_storage_delta(p_project_id,v_start,least(v_end,now()));
- v_maintenance:=private.mizan_reporting_maintenance_metrics(p_project_id,p_period_start,p_period_end);
- v_coverage:=private.mizan_reporting_meter_coverage(p_project_id,p_period_start,p_period_end);
+ v_maintenance:=public.mizan_maintenance_report(p_project_id,p_period_start,p_period_end);
+ v_coverage:=public.mizan_reporting_meter_coverage(p_project_id,p_period_start,p_period_end);
  select jsonb_build_object(
  'project_id',p_project_id,'period_start',p_period_start,'period_end',p_period_end-1,
  'customer_count',(select count(*) from public.customers c where c.project_id=p_project_id),
@@ -191,6 +195,7 @@ create or replace function public.mizan_maintenance_report(p_project_id uuid,p_p
 returns jsonb language plpgsql stable security invoker set search_path=''
 as $function$
 declare v_start timestamptz;v_end timestamptz;v_result jsonb;
+v_cost_data jsonb; v_hours numeric; v_as_of timestamptz:=pg_catalog.now();
 begin
  if auth.uid() is null then raise exception 'AUTH_REQUIRED'; end if;
  if p_project_id is null or p_period_start is null or p_period_end is null then raise exception 'REPORT_PERIOD_REQUIRED'; end if;
@@ -211,10 +216,26 @@ begin
    'potentially_affected_production_m3',coalesce((select sum(coalesce(s.potentially_affected_production_m3,0)) from public.service_interruptions s where s.project_id=p_project_id and s.started_at<v_end and coalesce(s.restored_at,now())>=v_start),0),
    'interruptions_needing_review',(select count(*) from public.service_interruptions s where s.project_id=p_project_id and s.started_at<v_end and ((s.restored_at is not null and s.stop_reading_id is not null and s.restart_reading_id is not null and exists(select 1 from public.water_production_readings x join public.water_production_readings y on y.id=s.restart_reading_id where x.id=s.stop_reading_id and y.production_meter_id=x.production_meter_id and y.reading_value<>x.reading_value)) or (s.started_at_source='observed' and nullif(trim(coalesce(s.start_time_reason,'')),'') is null)))
  ) into v_result;
- return v_result || private.mizan_reporting_maintenance_metrics(p_project_id,p_period_start,p_period_end);
+  SELECT pg_catalog.jsonb_build_object(
+    'total_maintenance_cost', CASE WHEN count(*) > 0 AND count(w.cost)=count(*) THEN sum(w.cost) END,
+    'average_resolution_hours', pg_catalog.round(avg(extract(epoch FROM (w.completed_date-w.created_at))/3600.0)::numeric,2),
+    'data_quality',pg_catalog.jsonb_build_object(
+      'maintenance_cost_complete',count(*) > 0 AND count(w.cost)=count(*),
+      'maintenance_completed_orders',count(*),
+      'maintenance_cost_recorded_orders',count(w.cost),
+      'maintenance_cost_missing_orders',count(*)-count(w.cost)))
+  INTO v_cost_data FROM public.maintenance_work_orders w
+  WHERE w.project_id=p_project_id AND w.completed_date>=v_start AND w.completed_date<v_end;
+  SELECT coalesce(sum(greatest(0,extract(epoch FROM
+    (least(coalesce(s.restored_at,v_as_of),v_end,v_as_of)-greatest(s.started_at,v_start)))/3600.0)),0)
+  INTO v_hours FROM public.service_interruptions s
+  WHERE s.project_id=p_project_id AND s.started_at<least(v_end,v_as_of)
+    AND coalesce(s.restored_at,v_as_of)>v_start;
+
+ return v_result || v_cost_data || pg_catalog.jsonb_build_object('in_period_interruption_hours',v_hours);
 end;$function$;
 -- The same STABLE, RLS-preserving capture serves live reports and closure.
-CREATE FUNCTION private.mizan_build_reporting_snapshot(p_project_id uuid,p_period_start date,p_period_end date)
+CREATE FUNCTION public.mizan_live_report_snapshot(p_project_id uuid,p_period_start date,p_period_end date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO ''
 AS $function$
 DECLARE
@@ -234,7 +255,7 @@ BEGIN
     'identity',pg_catalog.jsonb_build_object('project_id',p.id,'project_name',p.name_ar,'district',d.name_ar,'district_id',p.district_id,'design_capacity_m3_day',p.design_capacity),
     'operation',v_op,
     'maintenance',v_maint,
-    'coverage_cohort',private.mizan_reporting_meter_coverage(p_project_id,p_period_start,p_period_end),
+    'coverage_cohort',public.mizan_reporting_meter_coverage(p_project_id,p_period_start,p_period_end),
     'details',pg_catalog.jsonb_build_object(
       'customers',v_op->'customer_count','meters',v_op->'meter_count','readingCount',v_op->'reading_count','faultCount',v_op->'fault_count',
       'wellCount',(SELECT count(*) FROM public.wells w WHERE w.project_id=p_project_id),
@@ -272,8 +293,8 @@ BEGIN
   RETURN v_result;
 END;
 $function$;
-REVOKE ALL ON FUNCTION private.mizan_build_reporting_snapshot(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.mizan_build_reporting_snapshot(uuid,date,date) TO authenticated;
+REVOKE ALL ON FUNCTION public.mizan_live_report_snapshot(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mizan_live_report_snapshot(uuid,date,date) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.mizan_close_project_period(p_project_id uuid, p_period_start date, p_period_end date)
  RETURNS jsonb
@@ -363,7 +384,7 @@ BEGIN
       AND w.created_at >= starts_at AND w.created_at < ends_at),
     'maintenance_closed_count', (SELECT count(*) FROM public.maintenance_work_orders w WHERE w.project_id = p_project_id
       AND w.closed_at >= starts_at AND w.closed_at < ends_at),
-    'report_snapshot', private.mizan_build_reporting_snapshot(p_project_id,p_period_start,p_period_end)
+    'report_snapshot', public.mizan_live_report_snapshot(p_project_id,p_period_start,p_period_end)
   ), jsonb_build_object(
     'work_orders', COALESCE((SELECT jsonb_agg(jsonb_build_object('source_work_order_id',w.id,'status',w.status,'fault_id',w.fault_id) ORDER BY w.id)
       FROM public.maintenance_work_orders w WHERE w.project_id = p_project_id AND w.status NOT IN ('closed','cancelled')), '[]'::jsonb),
@@ -426,7 +447,7 @@ BEGIN
   );
 END;
 $function$;
-CREATE FUNCTION private.mizan_read_reporting_snapshot(p_project_id uuid,p_period_start date,p_period_end date)
+CREATE FUNCTION public.mizan_get_certified_report(p_project_id uuid,p_period_start date,p_period_end date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $function$
 DECLARE
@@ -466,8 +487,8 @@ BEGIN
     'report_snapshot',v_result);
 END;
 $function$;
-REVOKE ALL ON FUNCTION private.mizan_read_reporting_snapshot(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.mizan_read_reporting_snapshot(uuid,date,date) TO authenticated;
+REVOKE ALL ON FUNCTION public.mizan_get_certified_report(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.mizan_get_certified_report(uuid,date,date) TO authenticated;
 
 CREATE FUNCTION public.mizan_governed_report(p_project_id uuid,p_period_start date,p_period_end date)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path TO ''
@@ -476,11 +497,11 @@ DECLARE v_closed jsonb;
 BEGIN
   IF (private.mizan_user_role() IN ('project_manager','tenant_manager','data_exception_officer','viewer')) IS NOT TRUE
   THEN RAISE EXCEPTION 'REPORT_ACCESS_FORBIDDEN' USING ERRCODE='42501'; END IF;
-  v_closed:=private.mizan_read_reporting_snapshot(p_project_id,p_period_start,p_period_end);
+  v_closed:=public.mizan_get_certified_report(p_project_id,p_period_start,p_period_end);
   IF v_closed IS NOT NULL THEN RETURN v_closed; END IF;
   RETURN pg_catalog.jsonb_build_object('report_source','live','closure_id',NULL,'snapshot_version',NULL,
     'observed_at',pg_catalog.statement_timestamp(),'period_start',p_period_start,'period_end_exclusive',p_period_end,'timezone','Asia/Aden',
-    'report_snapshot',private.mizan_build_reporting_snapshot(p_project_id,p_period_start,p_period_end));
+    'report_snapshot',public.mizan_live_report_snapshot(p_project_id,p_period_start,p_period_end));
 END;
 $function$;
 REVOKE ALL ON FUNCTION public.mizan_governed_report(uuid,date,date) FROM PUBLIC, anon, authenticated, service_role;
@@ -580,7 +601,7 @@ begin
     'period_closed',false,'report_source','live','closure_id',NULL,'snapshot_version',NULL,'observed_at',pg_catalog.statement_timestamp()
   ) END as detail
   from authorized_projects p
-  CROSS JOIN LATERAL (SELECT private.mizan_read_reporting_snapshot(p.id,p_period_start,p_period_end) AS snapshot OFFSET 0) frozen
+  CROSS JOIN LATERAL (SELECT public.mizan_get_certified_report(p.id,p_period_start,p_period_end) AS snapshot OFFSET 0) frozen
   ), values_by_project as (
     select detail, detail->'operation' as op from projects
   ), totals as (
