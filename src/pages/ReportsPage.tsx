@@ -1,5 +1,6 @@
 import { toArabicError } from '@/lib/arabic-error';
 import { metric, showMetric } from '@/lib/supervisory-reports';
+import { printText, renderReportPrint, type ReportPrintModel } from '@/lib/report-print';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -169,49 +170,80 @@ export function ReportsPage() {
   const coverageEquivalent = report.coverage_equivalent_person_days == null ? null : Number(report.coverage_equivalent_person_days);
   const openInterruptions = Number(report.open_service_interruption_count || 0);
 
-  const printReport = (title: string, body: string) => {
-    const filename = `${currentProject.name_ar} - ${title}`;
+  const printReport = (title: string, content: Pick<ReportPrintModel, 'cards' | 'sections'>) => {
     const printWindow = window.open('', '_blank');
     if (!printWindow) { setError('تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.'); return; }
     printWindow.opener = null;
-    const escapeHtml = (value: unknown) => String(value ?? '')
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-    printWindow.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${escapeHtml(filename)}</title>
-      <style>@page{size:A4;margin:14mm}body{font-family:Arial,Tahoma,sans-serif;color:#17202a;line-height:1.6;font-size:12px}h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 8px;border-bottom:1px solid #ddd;padding-bottom:5px}.meta{color:#667085;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.card{border:1px solid #ddd;padding:9px}.label{color:#667085;font-size:10px}.value{font-size:16px;font-weight:700}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #ddd;padding:6px;text-align:right}th{background:#f5f5f5}.footer{margin-top:22px;color:#667085;font-size:10px}</style></head><body>
-      <h1>${escapeHtml(title)}</h1><div class="meta">المشروع: <strong>${escapeHtml(currentProject.name_ar)}</strong><br>الفترة: <strong>${escapeHtml(periodStart)} → ${escapeHtml(periodEnd)}</strong><br>تاريخ الإصدار: ${escapeHtml(formatDateTime(new Date().toISOString()))}</div>
-      ${body}<div class="footer">تم إنشاء التقرير من MIZAN AI — البيانات المتاحة للمشروع وقت الإصدار.</div>
-      <script>window.onload=function(){window.print();}</script></body></html>`);
-    printWindow.document.close();
+    try {
+      renderReportPrint(printWindow.document, {
+        title, project: currentProject.name_ar, period: `${periodStart} → ${periodEnd}`,
+        issuedAt: formatDateTime(new Date().toISOString()), ...content,
+      });
+      printWindow.focus();
+      printWindow.print();
+    } catch {
+      printWindow.close();
+      setError('تعذر إعداد التقرير للطباعة.');
+    }
   };
 
   const exportPDF = (type: 'full' | 'maintenance') => {
-    const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
     if (type === 'maintenance') {
-      const reportLabel = `${periodStart} → ${periodEnd}`;
-      const rows = data.workOrders.map((w: any) => `<tr><td>${escapeHtml(w.work_order_number)}</td><td>${escapeHtml(workOrderTypeLabels[w.type] || 'غير محدد')}</td><td>${escapeHtml(workOrderPriorityLabels[w.priority] || 'غير محدد')}</td><td>${escapeHtml(workOrderStatusLabels[w.status] || 'غير محدد')}</td><td>${escapeHtml(w.assigned_to || '—')}</td><td>${escapeHtml(formatDate(w.scheduled_date))}</td><td>${escapeHtml(formatDate(w.completed_date))}</td><td>${escapeHtml(formatDate(w.closed_at))}</td></tr>`).join('');
-      const m = maintenanceReport || {};
-      printReport(`تقرير الصيانة - ${reportLabel}`, `<div class="grid">
-        <div class="card"><div class="label">أوامر الصيانة المنشأة</div><div class="value">${m.work_orders_created ?? 0}</div></div>
-        <div class="card"><div class="label">المكتملة خلال الفترة</div><div class="value">${m.work_orders_completed ?? 0}</div></div>
-        <div class="card"><div class="label">المغلقة</div><div class="value">${m.work_orders_closed ?? 0}</div></div>
-        <div class="card"><div class="label">المفتوحة عند نهاية الشهر</div><div class="value">${m.work_orders_open_at_end ?? 0}</div></div>
-        <div class="card"><div class="label">الأعطال المبلغ عنها</div><div class="value">${m.faults_reported ?? 0}</div></div>
-        <div class="card"><div class="label">تكلفة الصيانة</div><div class="value">${formatCurrency(Number(m.total_maintenance_cost || 0))}</div></div>
-        <div class="card"><div class="label">ساعات التوقف المسجلة</div><div class="value">${formatNumber(Number(m.total_downtime_hours || 0))}</div></div>
-        <div class="card"><div class="label">متوسط زمن الحل</div><div class="value">${m.average_resolution_hours == null ? '—' : formatNumber(Number(m.average_resolution_hours)) + ' ساعة'}</div></div>
-      </div><h2>تفاصيل دورة الصيانة خلال الفترة</h2><table><thead><tr><th>رقم الأمر</th><th>النوع</th><th>الأولوية</th><th>الحالة</th><th>المسؤول</th><th>الموعد</th><th>اكتمل</th><th>أُغلق</th></tr></thead><tbody>${rows || '<tr><td colspan="8">لا توجد حركة صيانة مسجلة لهذه الفترة.</td></tr>'}</tbody></table><p class="footer">المؤشرات الحسابية في هذا القسم صادرة من قاعدة البيانات وفق الفترة المختارة، وليست تقديرات واجهة.</p>`);
+      const m = maintenanceReport;
+      printReport(`تقرير الصيانة - ${periodStart} → ${periodEnd}`, {
+        cards: [
+          ['أوامر الصيانة المنشأة', showMetric(metric(m?.work_orders_created))],
+          ['المكتملة خلال الفترة', showMetric(metric(m?.work_orders_completed))],
+          ['المغلقة', showMetric(metric(m?.work_orders_closed))],
+          ['أوامر مفتوحة مسجلة قبل نهاية الفترة', showMetric(metric(m?.work_orders_open_at_end))],
+          ['الأعطال المبلغ عنها', showMetric(metric(m?.faults_reported))],
+          ['تكلفة الصيانة', metric(m?.total_maintenance_cost) === null ? 'غير متاح' : formatCurrency(metric(m?.total_maintenance_cost))],
+          ['مدة أحداث الانقطاع المتداخلة', showMetric(metric(m?.total_downtime_hours), ' ساعة')],
+          ['متوسط زمن الحل', showMetric(metric(m?.average_resolution_hours), ' ساعة')],
+        ],
+        sections: [{
+          title: 'تفاصيل دورة الصيانة خلال الفترة',
+          headers: ['رقم الأمر', 'النوع', 'الأولوية', 'الحالة', 'المسؤول', 'الموعد', 'اكتمل', 'أُغلق'],
+          rows: data.workOrders.map(w => [
+            printText(w.work_order_number), workOrderTypeLabels[w.type] || 'غير محدد',
+            workOrderPriorityLabels[w.priority] || 'غير محدد', workOrderStatusLabels[w.status] || 'غير محدد',
+            printText(w.assigned_to), formatDate(w.scheduled_date), formatDate(w.completed_date), formatDate(w.closed_at),
+          ]),
+          emptyMessage: 'لا توجد حركة صيانة مسجلة لهذه الفترة.',
+          note: 'المؤشرات الحسابية في هذا القسم صادرة من قاعدة البيانات وفق الفترة المختارة، وليست تقديرات واجهة.',
+        }],
+      });
       return;
     }
-    printReport('التقرير التشغيلي الشامل', `<div class="grid">
-      <div class="card"><div class="label">معدل التحصيل</div><div class="value">${showMetric(collectionRate,'%')}</div></div>
-      <div class="card"><div class="label">الفجوة المائية</div><div class="value">${waterGapPercent === null ? '—' : formatNumber(waterGapPercent)+'%'}</div></div>
-      <div class="card"><div class="label">تغطية القراءات</div><div class="value">${formatNumber(dataCoverage)}%</div></div>
-      <div class="card"><div class="label">الفواتير</div><div class="value">${Number(report.invoice_count || 0)}</div></div>
-      <div class="card"><div class="label">أعطال مفتوحة</div><div class="value">${openFaults}</div></div>
-      <div class="card"><div class="label">أوامر صيانة مفتوحة</div><div class="value">${openWOs}</div></div>
-    </div><h2>ميزان المياه</h2><table><tbody><tr><th>الإنتاج خلال الفترة المسجل للآبار</th><td>${formatNumber(production)} م³</td></tr><tr><th>الاستهلاك المسجل من القراءات</th><td>${formatNumber(consumption)} م³</td></tr><tr><th>فجوة ميزان المياه</th><td>${waterBalanceComparable ? formatNumber(waterBalanceGap)+' م³' : 'غير متاحة — فترات القياس غير متطابقة أو البيانات ناقصة'}</td></tr><tr><th>تغيّر مخزون الخزانات</th><td>${tankStorageLabel}</td></tr><tr><th>الفجوة المصححة</th><td>${adjustedGapLabel}</td></tr><tr><th>التصنيف</th><td>${waterBalanceComparable ? 'فجوة ميزان المياه وليست NRW نهائياً' : 'غير مكتمل'}</td></tr></tbody></table>
-    <h2>الإيرادات والتحصيل</h2><table><tbody><tr><th>إجمالي الفواتير شاملاً المتأخرات</th><td>${formatCurrency(totalRevenue)}</td></tr><tr><th>صافي الاستحقاقات الجديدة للفترة</th><td>${newInvoiced}</td></tr><tr><th>التحصيل المعتمد</th><td>${formatCurrency(collected)}</td></tr><tr><th>الرصيد المستحق الحالي</th><td>${formatCurrency(outstanding)}</td></tr></tbody></table>`);
+    printReport('التقرير التشغيلي الشامل', {
+      cards: [
+        ['معدل التحصيل', showMetric(collectionRate, '%')],
+        ['الفجوة المائية', waterGapPercent === null ? '—' : formatNumber(waterGapPercent) + '%'],
+        ['تغطية القراءات (مؤشر تقريبي)', formatNumber(dataCoverage) + '%'],
+        ['الفواتير', showMetric(metric(report.invoice_count))],
+        ['أعطال مفتوحة', showMetric(metric(report.open_fault_count))],
+        ['أوامر صيانة مفتوحة', showMetric(metric(maintenanceReport?.work_orders_open_at_end ?? report.open_maintenance_count))],
+      ],
+      sections: [{
+        title: 'ميزان المياه',
+        rows: [
+          ['الإنتاج خلال الفترة المسجل للآبار', formatNumber(production) + ' م³'],
+          ['الاستهلاك المسجل من القراءات', formatNumber(consumption) + ' م³'],
+          ['فجوة ميزان المياه', waterBalanceComparable ? formatNumber(waterBalanceGap) + ' م³' : 'غير متاحة — فترات القياس غير متطابقة أو البيانات ناقصة'],
+          ['تغيّر مخزون الخزانات', tankStorageLabel],
+          ['الفجوة المصححة', adjustedGapLabel],
+          ['التصنيف', waterBalanceComparable ? 'فجوة ميزان المياه وليست NRW نهائياً' : 'غير مكتمل'],
+        ],
+      }, {
+        title: 'الإيرادات والتحصيل',
+        rows: [
+          ['إجمالي الفواتير شاملاً المتأخرات', formatCurrency(totalRevenue)],
+          ['صافي الاستحقاقات الجديدة للفترة', newInvoiced],
+          ['التحصيل المعتمد', formatCurrency(collected)],
+          ['الرصيد المستحق الحالي', formatCurrency(outstanding)],
+        ],
+      }],
+    });
   };
 
   const exportCSV = (type: string) => {

@@ -23,7 +23,8 @@ const workOrder = {
 
 const completionOnlyOrders = [
   { ...workOrder, id: 'synthetic-completed-in-period', work_order_number: 'G8-COMPLETE-IN',
-    status: 'completed', completed_date: '2026-12-05T20:59:59.999Z', closed_at: null },
+    status: 'completed', completed_date: '2026-12-05T20:59:59.999Z', closed_at: null,
+    assigned_to: '<img src=x data-print-probe>' },
   { ...workOrder, id: 'synthetic-completed-at-end', work_order_number: 'G8-COMPLETE-OUT',
     status: 'completed', completed_date: '2026-12-05T21:00:00.000Z', closed_at: null },
 ];
@@ -200,6 +201,10 @@ test('G8 report details include the last second of the selected Aden business da
   await expect(popup.getByText(workOrder.work_order_number)).toBeVisible();
   await expect(popup.getByText('G8-COMPLETE-IN', { exact: true })).toBeVisible();
   await expect(popup.getByText('G8-COMPLETE-OUT', { exact: true })).toHaveCount(0);
+  await expect(popup.getByText('<img src=x data-print-probe>', { exact: true })).toBeVisible();
+  await expect(popup.locator('[data-print-probe]')).toHaveCount(0);
+  await expect(popup.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(popup.getByText('بيانات حية — ليست لقطة إغلاق معتمدة')).toBeVisible();
 });
 
 test('G8 maintenance cards and printed memos display Arabic enum labels', async ({ page }) => {
