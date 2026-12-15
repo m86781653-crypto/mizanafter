@@ -748,6 +748,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/091_wp_metrics_offline_and_acceptance_contract.test.sql
 
+      - name: Run WP-DEEP maintenance reporting contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/092_wp_deep_reporting_maintenance_contract.test.sql
+
       - name: Stop local Supabase and restore deferred A3 migration
         if: always()
         shell: bash
