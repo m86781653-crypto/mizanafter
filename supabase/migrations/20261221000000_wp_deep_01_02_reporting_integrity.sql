@@ -46,6 +46,10 @@ begin
   WHERE s.project_id=p_project_id AND s.started_at<least(v_end,v_as_of)
     AND coalesce(s.restored_at,v_as_of)>v_start;
 
+ -- Preserve the maintenance RPC for operational roles without introducing a new financial projection.
+ if (private.mizan_user_role() in ('central_governance','project_manager','tenant_manager','data_exception_officer','viewer')) is not true then
+   v_cost_data := v_cost_data || pg_catalog.jsonb_build_object('total_maintenance_cost',NULL);
+ end if;
  return v_result || v_cost_data || pg_catalog.jsonb_build_object('in_period_interruption_hours',v_hours);
 end;$function$;
 CREATE OR REPLACE FUNCTION public.mizan_operational_report(p_project_id uuid, p_period_start date, p_period_end date)

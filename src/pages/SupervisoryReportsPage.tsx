@@ -42,6 +42,8 @@ export function SupervisoryReportsPage() {
   const [districts, setDistricts] = useState<{id:string;name_ar:string}[]>([]);
   const [rows, setRows] = useState<SupervisoryRow[]>([]);
   const [status, setStatus] = useState<'loading'|'error'|'ready'>('loading');
+  const selectionKey=JSON.stringify([start,end,project,district]);
+  const [loadedKey,setLoadedKey]=useState('');
 
   useEffect(() => {
     let active = true;
@@ -63,10 +65,11 @@ export function SupervisoryReportsPage() {
       if (!active) return;
       const valid = !error && Array.isArray(data);
       setRows(valid ? data : []);
+      setLoadedKey(selectionKey);
       setStatus(valid ? 'ready' : 'error');
     });
     return () => { active = false; };
-  }, [start,end,project,district]);
+  }, [start,end,project,district,selectionKey]);
 
   const selected = reports[tab];
   const summary = rows[0]?.portfolio_summary;
@@ -99,7 +102,7 @@ export function SupervisoryReportsPage() {
     </div>
     {status === 'error' && <p role="alert">تعذر تحميل التقرير. تحقّق من نطاق الفترة ثم أعد المحاولة.</p>}
     {status === 'loading' && <p role="status">جاري تحميل التقرير…</p>}
-    {status === 'ready' && <div className="card p-4" id="supervisory-print">
+    {status === 'ready' && loadedKey===selectionKey && <div className="card p-4" id="supervisory-print">
       <style>{'@media print{@page{size:A4 landscape;margin:10mm}body:has(#supervisory-print) aside,body:has(#supervisory-print) header{display:none!important} #supervisory-print tr{break-inside:avoid} #supervisory-print thead{display:table-header-group}}'}</style>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><p>هيئة مياه الريف — محافظة تعز</p><h2 className="text-xl font-bold">{selected.label}</h2><p><bdi>{start}</bdi> إلى <bdi>{end}</bdi></p></div>

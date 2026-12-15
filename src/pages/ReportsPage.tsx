@@ -30,7 +30,7 @@ export function ReportsPage() {
   const [loaded, setLoaded] = useState<{key:string; report:GovernedReport} | null>(null);
   const validPeriod = isValidDateRange(periodStart, periodEnd);
   const periodEndExclusive = isValidIsoDate(periodEnd) ? getExclusiveDateEnd(periodEnd) : periodEnd;
-  const selectionKey = `${profile?.id ?? ''}:${currentProject?.id ?? ''}:${periodStart}:${periodEndExclusive}`;
+  const selectionKey = `${profile?.id ?? ''}:${profile?.role ?? ''}:${currentProject?.id ?? ''}:${periodStart}:${periodEndExclusive}`;
   const governed = loaded?.key===selectionKey && validPeriod ? loaded.report : null;
   const completeReport = governed !== null && governed.report_source !== 'closed_legacy' && governed.report_snapshot.details !== null;
   const data: ReportDetails = governed?.report_snapshot.details ?? {

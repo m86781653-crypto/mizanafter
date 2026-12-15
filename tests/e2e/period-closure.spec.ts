@@ -167,6 +167,13 @@ test('report UI closes a period and opens the next from the frozen operational a
   const frozen = (await historical(first)).closure;
   await expect(page.getByText('الرصيد الجاري الآن', { exact: true })).toBeVisible();
   expect(frozen.period_end).toBe(next);
+  expect(frozen.snapshot_version).toBe(2);
+  const governed=()=>rpc(manager,'mizan_governed_report',{p_project_id:project,p_period_start:first,p_period_end:next});
+  expect(await governed()).toMatchObject({report_source:'closed',closure_id:frozen.id,snapshot_version:2,report_snapshot:frozen.closing_result.report_snapshot});
+  // Independent HTTP requests exercise concurrent idempotent retries against the same closure.
+  const retry=()=>rpc(manager,'mizan_close_project_period',{p_project_id:project,p_period_start:first,p_period_end:next});
+  const [retryA,retryB]=await Promise.all([retry(),retry()]);
+  expect(retryA).toEqual(frozen);expect(retryB).toEqual(frozen);
   expect(frozen.closing_result.recorded_consumption_m3).toBe(100);
   expect(frozen.closing_result.service_interruption_count).toBe(1);
   expect(frozen.carry_forward.interruptions).toEqual([]);
@@ -182,6 +189,7 @@ test('report UI closes a period and opens the next from the frozen operational a
   await rpc(manager, 'mizan_review_payment', { p_payment_id: laterPayment.id, p_decision: 'approved' });
   expect((await report(next, tomorrow)).current_outstanding_amount).toBeCloseTo(invoice.balance - 20, 2);
   expect((await historical(first)).closure).toEqual(frozen);
+  expect((await governed()).report_snapshot).toEqual(frozen.closing_result.report_snapshot);
 
   await end.fill(next);
   await start.fill(next);

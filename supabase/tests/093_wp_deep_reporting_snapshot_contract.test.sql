@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(35);
 insert into public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) values
  ('00000000-0000-4000-8000-000000009301','Deep reporting central','main_tenant','active',null),
  ('00000000-0000-4000-8000-000000009302','Deep reporting child','sub_tenant','active','00000000-0000-4000-8000-000000009301'),
@@ -58,6 +58,9 @@ SELECT is(public.mizan_reporting_meter_coverage('00000000-0000-4000-8000-0000000
 SELECT is((public.mizan_reporting_meter_coverage('00000000-0000-4000-8000-000000009303','2025-04-01','2025-04-08')->>'eligible_meter_count')::int,2,'DEEP-T14 active eligible roster');
 SELECT is((public.mizan_reporting_meter_coverage('00000000-0000-4000-8000-000000009303','2025-04-01','2025-04-08')->>'covered_meter_count')::int,1,'DEEP-T14 repeat readings counted once');
 SELECT is((public.mizan_reporting_meter_coverage('00000000-0000-4000-8000-000000009303','2025-04-01','2025-04-08')->>'reading_coverage_percent')::numeric,50::numeric,'DEEP-T14 coverage uses distinct meter denominator');
+SELECT is((public.mizan_close_project_period('00000000-0000-4000-8000-000000009303','2025-03-01','2025-04-08')#>>'{closing_result,report_snapshot,coverage_cohort,reading_coverage_percent}')::numeric,50::numeric,'DEEP-T14 cohort is saved in v2');
+SELECT is(jsonb_array_length(public.mizan_get_certified_report('00000000-0000-4000-8000-000000009303','2025-03-01','2025-04-08')#>'{report_snapshot,coverage_cohort,eligible_meter_ids}'),2,'DEEP-T14 exact denominator identities retained');
+SELECT is(jsonb_array_length(public.mizan_get_certified_report('00000000-0000-4000-8000-000000009303','2025-03-01','2025-04-08')#>'{report_snapshot,coverage_cohort,covered_meter_ids}'),1,'DEEP-T14 exact numerator identities retained');
 SELECT throws_ok($q$SELECT public.mizan_get_certified_report('00000000-0000-4000-8000-000000009307','2025-01-01','2025-01-02')$q$,'42501','REPORT_ACCESS_FORBIDDEN','DEEP-T17 cross-project denial');
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000009304',true);
 SELECT ok(NOT ((public.mizan_get_certified_report('00000000-0000-4000-8000-000000009303','2025-01-02','2025-01-03')->'report_snapshot') ?| ARRAY['details','coverage_cohort','maintenance']),'DEEP-T17 central projection excludes detailed/cohort records');
@@ -65,6 +68,7 @@ SELECT is((SELECT (v#>>'{operation,maintenance_cost}')::numeric FROM public.miza
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000009305',true);
 SELECT throws_ok($q$SELECT public.mizan_governed_report('00000000-0000-4000-8000-000000009303','2025-01-02','2025-01-03')$q$,'42501','REPORT_ACCESS_FORBIDDEN','DEEP-T18 technical role denied detailed report');
 SELECT throws_ok($q$SELECT public.mizan_get_certified_report('00000000-0000-4000-8000-000000009303','2025-01-02','2025-01-03')$q$,'42501','REPORT_ACCESS_FORBIDDEN','DEEP-T18 technical role denied frozen financial report');
+SELECT is(public.mizan_maintenance_report('00000000-0000-4000-8000-000000009303','2025-01-02','2025-01-03')->'total_maintenance_cost','null'::jsonb,'DEEP-T18 maintenance RPC does not add financial totals for technical role');
 SELECT ok(NOT (public.mizan_operations_dashboard('00000000-0000-4000-8000-000000009303','2025-01-02','2025-01-03') ?| ARRAY['invoiced_amount','approved_collected_amount','current_outstanding_amount','report_snapshot']),'DEEP-T18 technical dashboard excludes financial fields');
 RESET ROLE;
 SELECT ok(NOT has_table_privilege('authenticated','private.mizan_project_period_closures','SELECT'),'DEEP-T17 private table stays hidden');

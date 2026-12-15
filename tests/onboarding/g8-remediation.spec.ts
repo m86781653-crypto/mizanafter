@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 
 const user = {
   id: '00000000-0000-4000-8000-000000008000',
@@ -429,4 +430,30 @@ test('Wave 4 central governance compares only project rows and prints the scoped
   await expect(row).toContainText('متطابقة');
   await expect(row.getByRole('cell',{name:'20',exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'طباعة / PDF'})).toBeEnabled();
+});
+
+test('DEEP-T21/T22 governed coverage and provenance match UI, print and CSV',async ({page})=>{
+  await openFieldHome(page);
+  await page.getByRole('button',{name:'التقارير والتحليلات',exact:true}).click();
+  await expect(page.getByText('تغطية القراءات',{exact:true}).locator('..')).toContainText('50%');
+  await page.evaluate(()=>{
+    const open=window.open.bind(window);
+    window.open=(...args)=>{const popup=open(...args);if(popup)popup.print=()=>{};return popup;};
+  });
+  const popupPromise=page.waitForEvent('popup');
+  await page.getByRole('button',{name:'PDF للفترة',exact:true}).click();
+  const popup=await popupPromise;
+  await expect(popup.locator('html')).toHaveAttribute('dir','rtl');
+  await expect(popup.getByText('تغطية القراءات',{exact:true}).locator('..')).toContainText('50%');
+  await expect(popup.getByText('بيانات حية — ليست لقطة إغلاق معتمدة')).toBeVisible();
+  const css=await popup.locator('style').allTextContents();
+  expect(css.join('')).toContain('table-header-group');
+  expect(css.join('')).toContain('break-inside:avoid');
+  await popup.close();
+  const downloading=page.waitForEvent('download');
+  await page.getByRole('button',{name:'تصدير تقرير جودة البيانات بصيغة CSV'}).click();
+  const download=await downloading;
+  const csv=await readFile((await download.path())!,'utf8');
+  expect(csv).toContain('تغطية القراءات (%)');
+  expect(csv).toContain('"50","بيانات حية — ليست لقطة إغلاق معتمدة"');
 });
