@@ -68,3 +68,22 @@
 - Verify: Internal guards enforce proper authorization
 - Due: In CC-01
 - Priority: P1
+
+## G8-P1-TICKET-06: Remove direct write grants from customers and route status updates via RPC
+- **Status:** ACCEPTED — DEFERRED (Post CC-03/CC-04)
+- **Date:** 2026-12-16
+- **Owner:** Mofeed Alsalami
+- **Contract Clause:** §4.6 (Direct browser writes to governed operational tables are denied where an authoritative RPC exists)
+- **Finding:** CC-01 §4.6 production & source investigation confirmed architectural violation on `customers`:
+  - `authenticated` holds table-level & column-level `INSERT`/`UPDATE`/`DELETE` grants on `public.customers`.
+  - Permissive RLS policies (`mizan_tenant_insert`, `mizan_tenant_update`) allow conditional writes via `private.mizan_can_write_project` (`customer.manage` + project scope), preventing cross-tenant exploitation, while `mizan_tenant_delete` denies `DELETE` (`qual = false`).
+  - Frontend uses direct `UPDATE` in `src/pages/CustomersPage.tsx:162-167` (`handleToggleStatus`) to toggle `active` / `suspended` status because no governing RPC exists for customer status updates (`mizan_create_customer_with_meter` and `mizan_register_subscriber` cover `INSERT` only).
+  - By contrast, `public.meter_readings` was verified `OK` on production (`0/3` authenticated table/column write grants; all writes governed via `mrx_capture_meter_reading` and `mrx_review_meter_reading`).
+- **Remediation Plan (Mandatory Sequence — Do Not Revoke Before RPC + UI Cutover):**
+  1. Create governed `SECURITY DEFINER` RPC (e.g., `mizan_toggle_customer_status`) enforcing project access, `customer.manage` permission, non-platform-admin guard, and audit trail (`trg_audit_customers`).
+  2. Update `src/pages/CustomersPage.tsx` (`handleToggleStatus`) and any remaining direct write paths to call the governed RPC.
+  3. Add pgTAP contract tests verifying RPC authorization, cross-tenant denial, and direct write denial.
+  4. Revoke direct `INSERT`/`UPDATE`/`DELETE` grants on `public.customers` from `authenticated` in an approved migration with verified rollback.
+  5. Run full regression and offline/sync verification.
+- **Priority:** P1 (Architectural conformance; mitigated in production by RLS and audit triggers)
+- **Blocking Release:** NO — Deferred until after CC-03 and CC-04.
