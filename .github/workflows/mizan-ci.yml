@@ -2,7 +2,7 @@ name: MIZAN CI
 
 on:
   push:
-    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126", "docs/delivery-closure-pack"]
+    branches: ["main", "integrate/**", "delivery/isolated-engineering-fixes-20261126", "docs/delivery-closure-pack", "feat/deep-reporting-integrity"]
   pull_request:
     branches: ["main"]
 

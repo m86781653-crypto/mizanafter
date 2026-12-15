@@ -23,6 +23,7 @@ on:
       - integration/reference-mirror-sync-complete-v2
       - delivery/isolated-engineering-fixes-20261126
       - docs/delivery-closure-pack
+      - feat/deep-reporting-integrity
 
 concurrency:
   group: database-contract-${{ github.workflow }}-${{ github.ref }}
