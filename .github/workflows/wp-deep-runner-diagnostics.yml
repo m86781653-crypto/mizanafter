@@ -1,0 +1,30 @@
+name: WP-DEEP runner diagnostics
+on:
+  push:
+    branches: [feat/deep-reporting-integrity]
+permissions:
+  contents: read
+jobs:
+  runner-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Record runner startup before checkout
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics
+          printf 'runner started\n' | tee diagnostics/runner.txt
+          node --version | tee -a diagnostics/runner.txt
+          docker --version | tee -a diagnostics/runner.txt
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: checkout
+      - name: Record exact isolated commit
+        run: git -C checkout rev-parse HEAD | tee diagnostics/head.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wp-deep-runner-diagnostics
+          path: diagnostics/
+          if-no-files-found: error
