@@ -1,7 +1,5 @@
 import { toArabicError } from '@/lib/arabic-error';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { Scale } from 'lucide-react';
-import { renderInvoicePrint } from '@/lib/invoice-print';
+import { renderInvoicePrintDocument } from '@/lib/invoice-print';
 import { billingOutstanding, isCollectible, loadBillingRows } from '@/lib/billing-rows';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -469,9 +467,7 @@ export function BillingPage() {
     const popup = window.open('', '_blank');
     if (!popup) { toast.error('اسمح بالنوافذ المنبثقة لطباعة الفاتورة.'); return; }
     popup.opener = null;
-    popup.document.open();
-    popup.document.write(renderInvoicePrint(invoice, renderToStaticMarkup(<Scale size={24} />)));
-    popup.document.close();
+    renderInvoicePrintDocument(popup.document,invoice);
     popup.focus();
     popup.print();
   };
