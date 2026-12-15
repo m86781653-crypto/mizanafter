@@ -8,6 +8,7 @@ export type ReportDetails = {
 };
 export type ReportSource = 'live' | 'closed' | 'closed_legacy';
 export type GovernedReport = {
+  project_id: string;
   report_source: ReportSource;
   closure_id: string | null;
   snapshot_version: number | null;
@@ -32,7 +33,7 @@ function validDetails(value: unknown): value is ReportDetails {
 }
 export function parseGovernedReport(value: unknown, projectId: string, start: string, endExclusive: string): GovernedReport | null {
   if (!record(value) || !isValidIsoDate(start) || !isValidIsoDate(endExclusive) || start>=endExclusive ||
-    value.period_start!==start || value.period_end_exclusive!==endExclusive || value.timezone!=='Asia/Aden' ||
+    value.project_id!==projectId || value.period_start!==start || value.period_end_exclusive!==endExclusive || value.timezone!=='Asia/Aden' ||
     typeof value.observed_at!=='string' || !Number.isFinite(Date.parse(value.observed_at))) return null;
   const { report_source: source, closure_id: id, snapshot_version: version, report_snapshot: snap }=value;
   if (!record(snap) || !record(snap.operation)) return null;

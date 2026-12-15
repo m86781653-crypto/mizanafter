@@ -72,13 +72,14 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose, onC
 
   const [readiness, setReadiness] = useState<Readiness | null>(null);
   const [revision, setRevision] = useState(0);
-  const ready = canClose && readiness?.ready === true && readiness.period_ended &&
+  const ready = canClose && !rangeConflict && readiness?.ready === true && readiness.period_ended &&
     readiness.pending_readings_count === 0 && readiness.pending_payments_count === 0 &&
     readiness.blockers.length === 0;
 
   useEffect(() => {
     let active = true;
     setState(null);
+    setRangeConflict(false);
     setReadiness(null);
     setConfirming(false);
     async function refresh() {

@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
 import { getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange } from '@/lib/report-utils';
-import { metric, percent, showMetric, waterMetrics, type SupervisoryRow } from '@/lib/supervisory-reports';
+import { metric, showMetric, waterMetrics, type SupervisoryRow } from '@/lib/supervisory-reports';
 
 const reports = [
   { label: 'مقارنة أداء المشاريع (IBNET)', columns: ['استغلال الطاقة %', 'المياه غير المدرة للإيراد %', 'لتر للفرد / اليوم', 'كفاءة التحصيل %', 'استرداد تكلفة التشغيل والصيانة %'] },
   { label: 'ميزان المياه (IWA)', columns: ['الإنتاج P', 'تغيّر الخزانات ΔS', 'مدخل النظام بعد تصحيح المخزون', 'الاستهلاك المفوتر C', 'الفجوة (م³)', 'الفجوة %', 'اكتمال القياس'] },
-  { label: 'الحوكمة والشفافية المالية', columns: ['صافي الفوترة (ر.ي)', 'التحصيل المعتمد (ر.ي)', 'الرصيد المستحق الحالي (ر.ي)', 'التسويات والإعفاءات', 'إقفال الفترة'] },
+  { label: 'الحوكمة والشفافية المالية', columns: ['صافي الفوترة (ر.ي)', 'التحصيل المعتمد (ر.ي)', 'الرصيد المستحق حسب مصدر التقرير (ر.ي)', 'التسويات والإعفاءات', 'إقفال الفترة'] },
   { label: 'الأصول والتوقفات (ISO 55000)', columns: ['الآبار', 'المضخات', 'الخزانات', 'الأعطال', 'متوسط وقت الإصلاح (ساعة)', 'تكلفة الصيانة (ر.ي)'] },
 ];
 
@@ -17,9 +17,9 @@ function cells(row: SupervisoryRow, report: number) {
   const billed = metric(op.period_new_invoiced_amount);
   const collected = metric(op.approved_collected_amount);
   if (report === 0) return [
-    showMetric(percent(water.production, row.design_capacity_m3_day === null ? null : row.design_capacity_m3_day * row.days), '%'),
+    showMetric(metric(row.capacity_utilization_percent), '%'),
     showMetric(water.nrw, '%'), 'غير متاح — يلزم عدد السكان المخدومين للفترة',
-    showMetric(percent(collected, billed), '%'), 'غير متاح — يلزم إجمالي تكاليف التشغيل والصيانة',
+    showMetric(metric(op.collection_efficiency_percent), '%'), 'غير متاح — يلزم إجمالي تكاليف التشغيل والصيانة',
   ];
   if (report === 1) return [water.production, water.delta, water.input, water.billed, water.gap, water.nrw].map(value =>
     showMetric(value)).concat(water.comparable ? 'متطابقة' : 'تغطية أو مطابقة ناقصة');
@@ -27,7 +27,7 @@ function cells(row: SupervisoryRow, report: number) {
     showMetric(billed), showMetric(collected), showMetric(metric(op.current_outstanding_amount)),
     'غير متاح — لا يوجد سجل مالي مخصص', row.period_closed ? 'مقفلة' : 'لا يوجد إقفال مطابق للفترة',
   ];
-  return row.assets.map(asset => `${asset.active} عامل · ${asset.down} متوقف · ${asset.total - asset.active - asset.down} آخر`)
+  return row.assets.map(asset => asset.active===null || asset.down===null || asset.total===null ? 'غير متاح' : `${asset.active} عامل · ${asset.down} متوقف · ${asset.total - asset.active - asset.down} آخر`)
     .concat([op.fault_count, row.mttr_hours, op.maintenance_cost].map(value => showMetric(metric(value))));
 }
 
@@ -79,7 +79,7 @@ export function SupervisoryReportsPage() {
     ['period_new_invoiced_amount', 'صافي الفوترة', ' ر.ي'],
     ['approved_collected_amount', 'التحصيل المعتمد', ' ر.ي'],
     ['collection_efficiency_percent', 'نسبة التحصيل', '%'],
-    ['current_outstanding_amount', 'المستحقات الجارية', ' ر.ي'],
+    ['current_outstanding_amount', 'المستحقات حسب مصدر التقرير', ' ر.ي'],
     ['open_maintenance_count', 'أوامر الصيانة المفتوحة', ''],
     ['open_service_interruption_count', 'الانقطاعات المفتوحة', ''],
   ] as const;
@@ -107,6 +107,7 @@ export function SupervisoryReportsPage() {
       </div>
       {summary && <section aria-label="ملخص المحفظة" className="mt-4 space-y-3">
         <h3 className="font-bold">ملخص المحفظة ضمن النطاق المحدد</h3>
+        <p>تجميع لمصادر الصفوف الموضحة؛ لا يمثل إقفالاً موحداً للمحفظة.</p>
         <p>مشاريع تتوفر لها بيانات الفاقد {summary.nrw_project_count} من {summary.project_count}.
           تظهر مؤشرات المياه المجمعة عند اكتمال بياناتها لكل المشاريع.</p>
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -117,8 +118,8 @@ export function SupervisoryReportsPage() {
       </section>}
       {rows.length === 0 ? <p className="mt-4">لا توجد مشاريع تابعة نشطة تطابق المرشحات.</p> :
         <div className="mt-4 overflow-x-auto print:overflow-visible"><table className="w-full text-right text-sm">
-          <thead><tr><th>المشروع</th><th>المديرية</th>{selected.columns.map(column=><th key={column} className="p-2">{column}</th>)}</tr></thead>
-          <tbody>{rows.map(row=><tr key={row.project_id} className="border-t"><th className="py-2">{row.project_name}</th><td>{row.district ?? 'غير محددة'}</td>{cells(row,tab).map((cell,index)=><td className="p-2" key={index}>{cell}</td>)}</tr>)}</tbody>
+          <thead><tr><th>المشروع</th><th>المديرية</th><th>مصدر التقرير</th>{selected.columns.map(column=><th key={column} className="p-2">{column}</th>)}</tr></thead>
+          <tbody>{rows.map(row=><tr key={row.project_id} className="border-t"><th className="py-2">{row.project_name}</th><td>{row.district ?? 'غير محددة'}</td><td>{row.report_source==='closed' ? 'دورة مغلقة (v2)' : row.report_source==='closed_legacy' ? 'لقطة v1 — حقول محفوظة فقط' : row.report_source==='live' ? 'بيانات جارية' : 'مصدر غير محدد'}{row.closure_id && <div><bdi>{row.closure_id}</bdi></div>}</td>{cells(row,tab).map((cell,index)=><td className="p-2" key={index}>{cell}</td>)}</tr>)}</tbody>
         </table></div>}
       <p className="mt-3 text-sm text-neutral-600">تُعرض المقاييس لكل مشروع. «غير متاح» تعني أن المصدر أو التغطية اللازمة للحساب غير متوفرة.</p>
     </div>}

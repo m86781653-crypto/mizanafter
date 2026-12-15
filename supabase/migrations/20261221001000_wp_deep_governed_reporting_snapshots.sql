@@ -481,7 +481,7 @@ BEGIN
     v_result:=v_result-'details'-'coverage_cohort'-'maintenance';
   END IF;
   RETURN pg_catalog.jsonb_build_object(
-    'report_source',CASE WHEN v_closure.snapshot_version=2 THEN 'closed' ELSE 'closed_legacy' END,
+    'project_id',p_project_id,'report_source',CASE WHEN v_closure.snapshot_version=2 THEN 'closed' ELSE 'closed_legacy' END,
     'closure_id',v_closure.id,'snapshot_version',v_closure.snapshot_version,'observed_at',v_closure.closed_at,
     'period_start',v_closure.period_start,'period_end_exclusive',v_closure.period_end,'timezone',v_closure.timezone,
     'report_snapshot',v_result);
@@ -499,7 +499,7 @@ BEGIN
   THEN RAISE EXCEPTION 'REPORT_ACCESS_FORBIDDEN' USING ERRCODE='42501'; END IF;
   v_closed:=public.mizan_get_certified_report(p_project_id,p_period_start,p_period_end);
   IF v_closed IS NOT NULL THEN RETURN v_closed; END IF;
-  RETURN pg_catalog.jsonb_build_object('report_source','live','closure_id',NULL,'snapshot_version',NULL,
+  RETURN pg_catalog.jsonb_build_object('project_id',p_project_id,'report_source','live','closure_id',NULL,'snapshot_version',NULL,
     'observed_at',pg_catalog.statement_timestamp(),'period_start',p_period_start,'period_end_exclusive',p_period_end,'timezone','Asia/Aden',
     'report_snapshot',public.mizan_live_report_snapshot(p_project_id,p_period_start,p_period_end));
 END;
@@ -621,6 +621,7 @@ begin
     from values_by_project
   )
   select v.detail || jsonb_build_object(
+    'capacity_utilization_percent',CASE WHEN (v.detail#>>'{operation,water_balance_has_production}')::boolean IS TRUE AND (v.detail->>'design_capacity_m3_day')::numeric>0 AND (v.detail->>'days')::integer>0 THEN 100*(v.detail#>>'{operation,production_m3}')::numeric/((v.detail->>'design_capacity_m3_day')::numeric*(v.detail->>'days')::integer) END,
     'billed_consumption_m3', v.op->'billed_consumption_m3',
     'portfolio_summary', to_jsonb(t) || jsonb_build_object(
       'nrw_percent',case when t.system_input_m3>0 then 100*t.nrw_m3/t.system_input_m3 end,

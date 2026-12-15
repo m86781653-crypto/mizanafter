@@ -48,7 +48,8 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     if (resource === 'mizan_central_supervisory_report') return route.fulfill({json:[{
       project_id:project.id, project_name:project.name_ar, design_capacity_m3_day:30, days:1,
       district:'المسراخ', billed_consumption_m3:10, mttr_hours:null, period_closed:false,
-      operation:{production_m3:25,tank_storage_delta_m3:5,tank_storage_adjusted:true,water_balance_has_production:true,
+      report_source:'live',closure_id:null,snapshot_version:null,observed_at:'2026-12-15T10:00:00Z',
+      operation:{production_m3:25,system_input_m3:20,nrw_m3:10,nrw_percent:50,tank_storage_delta_m3:5,tank_storage_adjusted:true,water_balance_has_production:true,
         recorded_consumption_m3:10,data_quality:{water_balance_is_comparable:true}},
       assets:[{active:0,down:0,total:0},{active:0,down:0,total:0},{active:0,down:0,total:0}],
     }]});
@@ -64,6 +65,7 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     if (resource === 'mizan_list_tank_level_readings') return route.fulfill({ json: [
       { id: 'reading-pr-b', observed_at: '2026-12-04T16:00:00Z', volume_m3: 40 },
     ] });
+    if (resource === 'mizan_list_reporting_cycles') return route.fulfill({json:[{closure_id:'cycle-test',period_start:'2026-12-01',period_end_exclusive:'2026-12-08',snapshot_version:2,production_m3:null,recorded_consumption_m3:0,water_balance_adjusted_gap_m3:null,tank_storage_delta_m3:null,water_balance_is_comparable:false}]});
     if (resource === 'mizan_water_balance') return route.fulfill({ json: [
       { project_id: project.id, period_date: '2026-12-05', production_m3: 0,
         recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: false, has_consumption: true },
@@ -78,7 +80,7 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
           return typeof value==='string' && Date.parse(value)>=start && Date.parse(value)<end;
         }));
       return route.fulfill({json:{
-        report_source:'live',closure_id:null,snapshot_version:null,observed_at:'2026-12-15T10:00:00Z',
+        project_id:project.id,report_source:'live',closure_id:null,snapshot_version:null,observed_at:'2026-12-15T10:00:00Z',
         period_start:args.p_period_start,period_end_exclusive:args.p_period_end,timezone:'Asia/Aden',
         report_snapshot:{
           identity:{project_id:project.id,project_name:project.name_ar},

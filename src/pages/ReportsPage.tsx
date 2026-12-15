@@ -309,7 +309,7 @@ export function ReportsPage() {
       {validPeriod && profile && (
         <PeriodClosure key={`${profile.id}:${currentProject.id}:${periodStart}:${periodEndExclusive}`}
           projectId={currentProject.id} periodStart={periodStart} periodEnd={periodEndExclusive}
-          onClosed={() => void fetchData(true)}
+          onClosed={() => {setLoaded(null); void fetchData(true);}}
           canClose={profile.role === 'project_manager' && profile.project_id === currentProject.id && currentProject.status === 'active'} />
       )}
 
