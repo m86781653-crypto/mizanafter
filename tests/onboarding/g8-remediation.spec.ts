@@ -21,6 +21,13 @@ const workOrder = {
   closed_at: '2026-12-05T20:59:59.000Z', created_at: '2026-11-30T18:00:00.000Z',
 };
 
+const completionOnlyOrders = [
+  { ...workOrder, id: 'synthetic-completed-in-period', work_order_number: 'G8-COMPLETE-IN',
+    status: 'completed', completed_date: '2026-12-05T20:59:59.999Z', closed_at: null },
+  { ...workOrder, id: 'synthetic-completed-at-end', work_order_number: 'G8-COMPLETE-OUT',
+    status: 'completed', completed_date: '2026-12-05T21:00:00.000Z', closed_at: null },
+];
+
 async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'project_manager' | 'platform_admin' | 'operations_maintenance' | 'central_governance' = 'project_manager') {
   await page.route('https://test.supabase.co/**', async route => {
     const url = new URL(route.request().url());
@@ -75,11 +82,18 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
     if (route.request().method() === 'HEAD') {
       return route.fulfill({ status: 200, headers: { 'content-range': '*/0' } });
     }
-    const window = url.searchParams.get('or')?.match(/closed_at\.gte\.([^,]+),closed_at\.lt\.([^)]+)/);
-    const includesLastOrder = !url.searchParams.has('or') ||
-      (window && Date.parse(window[1]) <= Date.parse(workOrder.closed_at) &&
-        Date.parse(workOrder.closed_at) < Date.parse(window[2]));
-    const rows = resource === 'maintenance_work_orders' && includesLastOrder ? [workOrder] : [];
+    const filter = url.searchParams.get('or');
+    const rows = resource === 'maintenance_work_orders'
+      ? !filter ? [workOrder] : [workOrder, ...completionOnlyOrders].filter(order =>
+        ['created_at', 'completed_date', 'closed_at'].some(column => {
+          const bounds = filter.match(new RegExp(column + '\\.gte\\.([^,]+),' + column + '\\.(lt|lte)\\.([^)]+)'));
+          const value = order[column as keyof typeof order];
+          if (!bounds || typeof value !== 'string') return false;
+          const timestamp = Date.parse(value);
+          return Date.parse(bounds[1]) <= timestamp &&
+            (bounds[2] === 'lt' ? timestamp < Date.parse(bounds[3]) : timestamp <= Date.parse(bounds[3]));
+        }))
+      : [];
     return route.fulfill({ json: rows, headers: { 'content-range': rows.length ? '0-0/1' : '*/0', 'access-control-expose-headers': 'content-range' } });
   });
 }
@@ -176,10 +190,16 @@ test('G8 report details include the last second of the selected Aden business da
   await page.getByLabel('نهاية الفترة').fill('2026-12-05');
   const filters = new URL((await details).url()).searchParams.get('or')!;
   expect(filters).toContain('closed_at.gte.');
+  expect(filters).toContain('completed_date.gte.2026-11-30T21:00:00.000Z');
+  expect(filters).toContain('completed_date.lt.2026-12-05T21:00:00.000Z');
+  expect(filters).not.toContain('completed_date.lte.');
   const afterLoad = page.getByRole('button', { name: /PDF.*الصيانة|الصيانة.*PDF/ });
   const popupPromise = page.waitForEvent('popup');
   await afterLoad.click();
-  await expect((await popupPromise).getByText(workOrder.work_order_number)).toBeVisible();
+  const popup = await popupPromise;
+  await expect(popup.getByText(workOrder.work_order_number)).toBeVisible();
+  await expect(popup.getByText('G8-COMPLETE-IN', { exact: true })).toBeVisible();
+  await expect(popup.getByText('G8-COMPLETE-OUT', { exact: true })).toHaveCount(0);
 });
 
 test('G8 maintenance cards and printed memos display Arabic enum labels', async ({ page }) => {
