@@ -13,7 +13,8 @@ type Closure = {
   id: string;
   period_end: string;
   closed_at: string;
-  closing_result: Record<string, number | null>;
+  snapshot_version: number;
+  closing_result: Record<string, unknown>;
 };
 
 type Balances = {
@@ -60,10 +61,11 @@ const metrics = [
   ['maintenance_closed_count', 'أوامر العمل المغلقة', false],
 ] as const;
 
-export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
-  projectId: string; periodStart: string; periodEnd: string; canClose: boolean;
+export function PeriodClosure({ projectId, periodStart, periodEnd, canClose, onClosed }: {
+  projectId: string; periodStart: string; periodEnd: string; canClose: boolean; onClosed?: () => void;
 }) {
   const [state, setState] = useState<PeriodState | null>(null);
+  const [rangeConflict,setRangeConflict] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +87,9 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
       if (!active) return;
       if (result.error || !result.data) throw new Error();
       const period = result.data as PeriodState;
+      const conflict = Boolean(period.closure && period.closure.period_end!==periodEnd);
+      setRangeConflict(conflict);
+      if (conflict) { setState({...period, closure:null, period_end_receivables:null, closure_observed_receivables:null}); return; }
       setState(period);
       if (canClose && !period.closure) {
         const check = await supabase.rpc('mizan_check_period_closure_readiness', {
@@ -128,6 +133,7 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
         setError(messages[closeError.message] ?? 'تعذر إقفال الفترة.');
       } else {
         refreshPeriod();
+        onClosed?.();
       }
     } catch {
       setReadiness(null);
@@ -145,12 +151,13 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
     <section className="card space-y-4 p-6" aria-labelledby="period-closure-heading">
       <h2 id="period-closure-heading" className="text-lg font-bold">إقفال الفترة</h2>
       {error && <p role="alert" className="text-error-700">{error}</p>}
-      {state && <p role="status">{closure
+      {rangeConflict && <p role="alert">يوجد إقفال بنفس البداية ونهاية مختلفة؛ اختر النطاق المطابق.</p>}
+      {state && !rangeConflict && <p role="status">{closure
         ? `مقفلة بتاريخ ${formatDateTime(closure.closed_at)}`
         : 'مفتوحة'}</p>}
       {!confirming && (canClose || closure || error) &&
         <button className="btn-secondary" disabled={saving} onClick={refreshPeriod}>تحديث الأرصدة والجاهزية</button>}
-      {canClose && state && !closure && (
+      {canClose && state && !rangeConflict && !closure && (
         <div className="rounded-xl bg-neutral-50 p-4 space-y-2" aria-live="polite">
           <h3 className="font-semibold">جاهزية الإقفال بتوقيت عدن</h3>
           {readiness ? <>
@@ -170,7 +177,7 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
             </dd></div>;
         })}
       </dl>}
-      {state && !closure && canClose && !confirming &&
+      {state && !rangeConflict && !closure && canClose && !confirming &&
         <button className="btn-secondary" disabled={!ready || saving} onClick={() => setConfirming(true)}>إقفال الفترة وتثبيت النتيجة</button>}
       {confirming && !closure && (
         <div className="space-y-2">
@@ -182,10 +189,11 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose }: {
       {closure && (
         <>
           <h3 className="font-semibold">اللقطة التاريخية المثبتة</h3>
-          <p>الفترة من <bdi>{periodStart}</bdi> إلى <bdi>{closure.period_end}</bdi> (نهاية حصرية). مرجع الإقفال <bdi>{closure.id}</bdi></p>
+          <p>الفترة من <bdi>{periodStart}</bdi> إلى <bdi>{closure.period_end}</bdi> (نهاية حصرية). مرجع الإقفال <bdi>{closure.id}</bdi> · إصدار {closure.snapshot_version}</p>
           <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {metrics.map(([key, label, currency]) => {
-              const value = closure.closing_result[key];
+              const raw = closure.closing_result[key];
+              const value = typeof raw==='number' && Number.isFinite(raw) ? raw : null;
               return <div key={key}><dt>{label}</dt><dd data-testid={`closed-${key}`}>{value == null ? 'غير متاح' : currency ? formatCurrency(value) : formatNumber(value)}</dd></div>;
             })}
           </dl>

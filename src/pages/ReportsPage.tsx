@@ -1,6 +1,7 @@
 import { toArabicError } from '@/lib/arabic-error';
 import { metric, showMetric } from '@/lib/supervisory-reports';
 import { printText, renderReportPrint, type ReportPrintModel } from '@/lib/report-print';
+import { parseGovernedReport, reportSourceLabel, type GovernedReport, type ReportDetails } from '@/lib/governed-report';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -10,7 +11,7 @@ import { useProject } from '@/context/ProjectContext';
 import { StatCard } from '@/components/ui/StatCard';
 import { LoadingSpinner, ErrorState } from '@/lib/hooks';
 import { formatDateTime, formatNumber, formatCurrency, formatDate, workOrderTypeLabels, workOrderPriorityLabels, workOrderStatusLabels } from '@/lib/utils';
-import { assertReportRowsComplete, getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange, isValidIsoDate, toYemenBoundaryUtc, serializeCsv } from '@/lib/report-utils';
+import { getYemenBusinessDate, getExclusiveDateEnd, isValidDateRange, isValidIsoDate, serializeCsv } from '@/lib/report-utils';
 import {
   BarChart3, Droplets, Users, Receipt, AlertTriangle,
   Wrench, TrendingDown, Activity, Download, FileText,
@@ -26,102 +27,43 @@ export function ReportsPage() {
   const [periodStart, setPeriodStart] = useState(() => `${getYemenBusinessDate().slice(0, 4)}-01-01`);
   const [periodEnd, setPeriodEnd] = useState(() => getYemenBusinessDate());
   const fetchGeneration = useRef(0);
-  const [maintenanceReport, setMaintenanceReport] = useState<any | null>(null);
-  const [operationalReport, setOperationalReport] = useState<any | null>(null);
+  const [loaded, setLoaded] = useState<{key:string; report:GovernedReport} | null>(null);
   const validPeriod = isValidDateRange(periodStart, periodEnd);
   const periodEndExclusive = isValidIsoDate(periodEnd) ? getExclusiveDateEnd(periodEnd) : periodEnd;
-  const periodStartAt = isValidIsoDate(periodStart) ? toYemenBoundaryUtc(periodStart) : periodStart;
-  const periodEndExclusiveAt = isValidIsoDate(periodEndExclusive) ? toYemenBoundaryUtc(periodEndExclusive) : periodEndExclusive;
-  const [data, setData] = useState({
-    customers: 0,
-    meters: 0,
-    invoices: [] as any[],
-    readingCount: 0,
-    faultCount: 0,
-    faults: [] as any[],
-    workOrders: [] as any[],
-    wellCount: 0,
-    pumpCount: 0,
-    assetCount: 0,
-    assets: [] as any[],
-    interruptions: [] as any[],
-  });
+  const selectionKey = `${profile?.id ?? ''}:${currentProject?.id ?? ''}:${periodStart}:${periodEndExclusive}`;
+  const governed = loaded?.key===selectionKey && validPeriod ? loaded.report : null;
+  const completeReport = governed !== null && governed.report_source !== 'closed_legacy' && governed.report_snapshot.details !== null;
+  const data: ReportDetails = governed?.report_snapshot.details ?? {
+    customers:0,meters:0,readingCount:0,faultCount:0,wellCount:0,pumpCount:0,assetCount:0,
+    invoices:[],faults:[],workOrders:[],assets:[],interruptions:[],
+  };
+  const maintenanceReport = governed?.report_snapshot.maintenance ?? null;
+  const operationalReport = governed?.report_snapshot.operation ?? null;
 
   const fetchData = useCallback(async (silent = false) => {
-    if (!currentProject) { fetchGeneration.current += 1; setLoading(false); return; }
-    if (!validPeriod) {
-      fetchGeneration.current += 1;
-      setLoading(false);
-      return;
-    }
     const requestGeneration = ++fetchGeneration.current;
+    if (!currentProject || !profile || !validPeriod) { setLoading(false); setError(null); return; }
     if (!silent) setLoading(true);
     setError(null);
-    const pid = currentProject.id;
     try {
-      const [c, m, inv, r, f, wo, w, p, a, assetRows, si, operational] = await Promise.all([
-        supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('invoices').select('invoice_number,total_amount,grand_total,amount_paid,balance,status,issue_date', { count: 'exact' }).eq('project_id', pid).gte('issue_date', periodStartAt).lt('issue_date', periodEndExclusiveAt),
-        supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).gte('reading_date', periodStartAt).lt('reading_date', periodEndExclusiveAt),
-        supabase.from('faults').select('fault_number,fault_type,severity,status,reported_at', { count: 'exact' }).eq('project_id', pid).gte('reported_at', periodStartAt).lt('reported_at', periodEndExclusiveAt),
-        supabase.from('maintenance_work_orders').select('work_order_number,type,priority,status,assigned_to,scheduled_date,completed_date,closed_at,created_at', { count: 'exact' }).eq('project_id', pid).or(`and(created_at.gte.${periodStartAt},created_at.lt.${periodEndExclusiveAt}),and(completed_date.gte.${periodStartAt},completed_date.lt.${periodEndExclusiveAt}),and(closed_at.gte.${periodStartAt},closed_at.lt.${periodEndExclusiveAt})`),
-        supabase.from('wells').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('pumps').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('assets').select('id', { count: 'exact', head: true }).eq('project_id', pid),
-        supabase.from('assets').select('asset_code,name_ar,category,status,purchase_cost', { count: 'exact' }).eq('project_id', pid),
-        supabase.from('service_interruptions').select('interruption_number,interruption_type,severity,status,started_at,affected_subscribers,potentially_affected_production_m3,coverage_equivalent_person_days', { count: 'exact' }).eq('project_id', pid).lt('started_at', periodEndExclusiveAt).or(`restored_at.is.null,restored_at.gte.${periodStartAt}`).order('started_at',{ ascending: false }),
-        supabase.rpc('mizan_operational_report', {
-          p_project_id: pid, p_period_start: periodStart, p_period_end: periodEndExclusive,
-        }),
-      ]);
-      if (requestGeneration !== fetchGeneration.current) return;
-      const firstError = c.error || m.error || inv.error || r.error || f.error || wo.error || w.error || p.error || a.error || assetRows.error || si.error || operational.error;
-      if (firstError) throw firstError;
-      assertReportRowsComplete(inv.data, inv.count, 'الفواتير');
-      assertReportRowsComplete(f.data, f.count, 'الأعطال');
-      assertReportRowsComplete(wo.data, wo.count, 'أوامر الصيانة');
-      assertReportRowsComplete(assetRows.data, assetRows.count, 'الأصول');
-      assertReportRowsComplete(si.data, si.count, 'التوقفات');
-      setOperationalReport(operational.data);
-      setData({
-        customers: c.count || 0,
-        meters: m.count || 0,
-        invoices: inv.data || [],
-        readingCount: r.count || 0,
-        faultCount: f.count || 0,
-        faults: f.data || [],
-        workOrders: wo.data || [],
-        wellCount: w.count || 0,
-        pumpCount: p.count || 0,
-        assetCount: a.count || 0,
-        assets: assetRows.data || [],
-        interruptions: si.data || [],
+      const result = await supabase.rpc('mizan_governed_report', {
+        p_project_id:currentProject.id,p_period_start:periodStart,p_period_end:periodEndExclusive,
       });
+      if (requestGeneration !== fetchGeneration.current) return;
+      if (result.error) throw result.error;
+      const parsed = parseGovernedReport(result.data,currentProject.id,periodStart,periodEndExclusive);
+      if (!parsed) throw new Error('تعذر التحقق من عقد التقرير المحكوم للفترة المحددة.');
+      setLoaded({key:selectionKey,report:parsed});
     } catch (err) {
       if (requestGeneration !== fetchGeneration.current) return;
+      setLoaded(null);
       setError(toArabicError(err));
     } finally {
       if (requestGeneration === fetchGeneration.current) setLoading(false);
     }
-  }, [currentProject, periodStart, periodEnd, periodEndExclusive, periodStartAt, periodEndExclusiveAt, validPeriod]);
+  }, [currentProject,profile,periodStart,periodEndExclusive,validPeriod,selectionKey]);
 
-  useEffect(() => { fetchData(false); }, [fetchData]);
-
-  useEffect(() => {
-    if (!currentProject || !validPeriod) return;
-    let active = true;
-    void supabase.rpc('mizan_maintenance_report', {
-      p_project_id: currentProject.id,
-      p_period_start: periodStart,
-      p_period_end: periodEndExclusive,
-    }).then(({ data: result, error: rpcError }) => {
-      if (!active) return;
-      if (rpcError) setError(toArabicError(rpcError));
-      else setMaintenanceReport(result as any);
-    });
-    return () => { active = false; };
-  }, [currentProject, periodStart, periodEnd, periodEndExclusive, validPeriod]);
+  useEffect(() => { void fetchData(false); }, [fetchData]);
 
   useEffect(() => {
     if (!currentProject || !realtimeUserId || !realtimeToken) return;
@@ -142,41 +84,45 @@ export function ReportsPage() {
   }, [currentProject, fetchData, realtimeUserId, realtimeToken]);
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
-  if (loading) return <LoadingSpinner label="جاري تحليل البيانات..." />;
-  if (error) return <ErrorState message={error} onRetry={fetchData} />;
 
-  const report = operationalReport || {};
-  const totalRevenue = Number(report.invoiced_amount || 0);
-  const newInvoiced = report.period_new_invoiced_amount == null ? 'غير متاح' : formatCurrency(Number(report.period_new_invoiced_amount));
-  const collected = Number(report.approved_collected_amount || 0);
-  const outstanding = Number(report.current_outstanding_amount || 0);
-  const production = Number(report.production_m3 || 0);
-  const consumption = Number(report.recorded_consumption_m3 || 0);
-  const waterBalanceGap = Number(report.water_balance_gap_m3 || 0);
-  const tankStorageDelta = report.tank_storage_adjusted === true && report.tank_storage_delta_m3 != null ? Number(report.tank_storage_delta_m3) : null;
-  const adjustedGap = report.water_balance_adjusted_gap_m3 == null ? null : Number(report.water_balance_adjusted_gap_m3);
-  const tankStorageLabel = tankStorageDelta === null ? 'غير متاح — قياسات الحدود ناقصة' : `${formatNumber(tankStorageDelta)} م³`;
-  const adjustedGapLabel = adjustedGap === null ? 'غير متاحة' : `${formatNumber(adjustedGap)} م³`;
-  const waterBalanceComparable = report.data_quality?.water_balance_is_comparable === true;
-  const waterGapPercent = waterBalanceComparable && production > 0 ? (waterBalanceGap / production) * 100 : null;
-  const netBilling = metric(report.period_new_invoiced_amount);
-  const collectionRate = netBilling !== null && netBilling > 0 ? collected / netBilling * 100 : null;
-  const openFaults = Number(report.open_fault_count || 0);
-  const openWOs = Number(maintenanceReport?.work_orders_open_at_end ?? report.open_maintenance_count ?? 0);
-  const anomalies = Number(report.reading_anomaly_count || 0);
-  const periodReadings = Number(report.reading_count || 0);
-  const dataCoverage = data.meters > 0 ? Math.min(periodReadings / data.meters * 100, 100) : 0; // coverage proxy, not completeness
-  const startedInterruptions = Number(report.service_interruption_count || 0);
-  const coverageEquivalent = report.coverage_equivalent_person_days == null ? null : Number(report.coverage_equivalent_person_days);
-  const openInterruptions = Number(report.open_service_interruption_count || 0);
+  const report = operationalReport ?? {};
+  const totalRevenue = metric(report.invoiced_amount);
+  const newInvoiced = metric(report.period_new_invoiced_amount) === null ? 'غير متاح' : formatCurrency(metric(report.period_new_invoiced_amount));
+  const collected = metric(report.approved_collected_amount);
+  const outstanding = metric(report.current_outstanding_amount);
+  const production = report.water_balance_has_production===true ? metric(report.production_m3) : null;
+  const consumption = report.water_balance_has_consumption===true ? metric(report.recorded_consumption_m3) : null;
+  const waterBalanceGap = metric(report.water_balance_gap_m3);
+  const tankStorageDelta = report.tank_storage_adjusted===true ? metric(report.tank_storage_delta_m3) : null;
+  const adjustedGap = metric(report.water_balance_adjusted_gap_m3);
+  const tankStorageLabel = tankStorageDelta===null ? 'غير متاح — قياسات الحدود ناقصة' : showMetric(tankStorageDelta,' م³');
+  const adjustedGapLabel = showMetric(adjustedGap,' م³');
+  const waterBalanceComparable = report.data_quality?.water_balance_is_comparable===true;
+  const waterGapPercent = metric(report.water_balance_gap_percent);
+  const consumptionPercent = metric(report.consumption_to_production_percent);
+  const collectionRate = metric(report.collection_efficiency_percent);
+  const openFaults = metric(report.open_fault_count);
+  const openWOs = metric(maintenanceReport?.work_orders_open_at_end ?? report.open_maintenance_count);
+  const anomalies = metric(report.reading_anomaly_count);
+  const periodReadings = metric(report.reading_count);
+  const dataCoverage = metric(report.reading_coverage_percent);
+  const startedInterruptions = metric(report.service_interruption_count);
+  const coverageEquivalent = metric(report.coverage_equivalent_person_days);
+  const openInterruptions = metric(report.open_service_interruption_count);
+  const sourceLabel = governed ? reportSourceLabel(governed) : '';
+  const projectName = governed?.report_snapshot.identity?.project_name ?? currentProject.name_ar;
+  const outstandingLabel = governed?.report_source==='closed' ? 'الرصيد الملحوظ عند الإقفال' : 'الرصيد المستحق الحالي';
+  const barWidth = (value: number | null) => value===null ? 0 : Math.min(Math.max(value,0),100);
 
   const printReport = (title: string, content: Pick<ReportPrintModel, 'cards' | 'sections'>) => {
+    if (!governed || loading || error) return;
     const printWindow = window.open('', '_blank');
     if (!printWindow) { setError('تعذر فتح نافذة الطباعة. اسمح بالنوافذ المنبثقة ثم أعد المحاولة.'); return; }
     printWindow.opener = null;
     try {
       renderReportPrint(printWindow.document, {
-        title, project: currentProject.name_ar, period: `${periodStart} → ${periodEnd}`,
+        title, project: projectName, period: `${periodStart} → ${periodEnd}`,
+        source: sourceLabel, closureId: governed.closure_id, observedAt: formatDateTime(governed.observed_at),
         issuedAt: formatDateTime(new Date().toISOString()), ...content,
       });
       printWindow.focus();
@@ -188,6 +134,7 @@ export function ReportsPage() {
   };
 
   const exportPDF = (type: 'full' | 'maintenance') => {
+    if (!completeReport || loading || error) return;
     if (type === 'maintenance') {
       const m = maintenanceReport;
       printReport(`تقرير الصيانة - ${periodStart} → ${periodEnd}`, {
@@ -199,6 +146,7 @@ export function ReportsPage() {
           ['الأعطال المبلغ عنها', showMetric(metric(m?.faults_reported))],
           ['تكلفة الصيانة', metric(m?.total_maintenance_cost) === null ? 'غير متاح' : formatCurrency(metric(m?.total_maintenance_cost))],
           ['مدة أحداث الانقطاع المتداخلة', showMetric(metric(m?.total_downtime_hours), ' ساعة')],
+          ['ساعات الانقطاعات داخل الفترة', showMetric(metric(m?.in_period_interruption_hours), ' ساعة')],
           ['متوسط زمن الحل', showMetric(metric(m?.average_resolution_hours), ' ساعة')],
         ],
         sections: [{
@@ -219,7 +167,7 @@ export function ReportsPage() {
       cards: [
         ['معدل التحصيل', showMetric(collectionRate, '%')],
         ['الفجوة المائية', waterGapPercent === null ? '—' : formatNumber(waterGapPercent) + '%'],
-        ['تغطية القراءات (مؤشر تقريبي)', formatNumber(dataCoverage) + '%'],
+        ['تغطية القراءات', showMetric(dataCoverage,'%')],
         ['الفواتير', showMetric(metric(report.invoice_count))],
         ['أعطال مفتوحة', showMetric(metric(report.open_fault_count))],
         ['أوامر صيانة مفتوحة', showMetric(metric(maintenanceReport?.work_orders_open_at_end ?? report.open_maintenance_count))],
@@ -227,8 +175,8 @@ export function ReportsPage() {
       sections: [{
         title: 'ميزان المياه',
         rows: [
-          ['الإنتاج خلال الفترة المسجل للآبار', formatNumber(production) + ' م³'],
-          ['الاستهلاك المسجل من القراءات', formatNumber(consumption) + ' م³'],
+          ['الإنتاج خلال الفترة المسجل للآبار', showMetric(production,' م³')],
+          ['الاستهلاك المسجل من القراءات', showMetric(consumption,' م³')],
           ['فجوة ميزان المياه', waterBalanceComparable ? formatNumber(waterBalanceGap) + ' م³' : 'غير متاحة — فترات القياس غير متطابقة أو البيانات ناقصة'],
           ['تغيّر مخزون الخزانات', tankStorageLabel],
           ['الفجوة المصححة', adjustedGapLabel],
@@ -240,14 +188,15 @@ export function ReportsPage() {
           ['إجمالي الفواتير شاملاً المتأخرات', formatCurrency(totalRevenue)],
           ['صافي الاستحقاقات الجديدة للفترة', newInvoiced],
           ['التحصيل المعتمد', formatCurrency(collected)],
-          ['الرصيد المستحق الحالي', formatCurrency(outstanding)],
+          [outstandingLabel, formatCurrency(outstanding)],
         ],
       }],
     });
   };
 
   const exportCSV = (type: string) => {
-    let rows: (string | number)[][] = [];
+    if (!governed || !completeReport || loading || error) return;
+    let rows: (string | number | null)[][] = [];
     let filename = '';
 
     switch (type) {
@@ -268,13 +217,13 @@ export function ReportsPage() {
         filename = 'revenue_report';
         rows = [['رقم الفاتورة', 'الاستحقاق الجديد', 'الإجمالي شاملاً المتأخرات', 'المدفوع', 'المتبقي', 'الحالة', 'التاريخ']];
         data.invoices.forEach((i: any) => {
-          rows.push([i.invoice_number, Number(i.total_amount || 0), Number(i.grand_total || 0), Number(i.amount_paid || 0), Number(i.balance || 0), i.status, formatDate(i.issue_date)]);
+          rows.push([i.invoice_number, metric(i.total_amount), metric(i.grand_total), metric(i.amount_paid), metric(i.balance), i.status, formatDate(i.issue_date)]);
         });
         break;
       case 'customers':
         filename = 'customers_report';
         rows = [['عدد المشتركين', 'عدد العدادات', 'عدد الفواتير', 'عدد القراءات']];
-        rows.push([data.customers, data.meters, Number(report.invoice_count || 0), periodReadings]);
+        rows.push([data.customers, data.meters, metric(report.invoice_count), periodReadings]);
         break;
       case 'faults':
         filename = 'faults_report';
@@ -286,19 +235,19 @@ export function ReportsPage() {
       case 'interruptions':
         filename = 'service_interruptions_report';
         rows = [['رقم التوقف','النوع','الخطورة','الحالة','بداية التوقف','المشتركون المتأثرون','الإنتاج المحتمل المتأثر م3']];
-        data.interruptions.forEach((x:any) => rows.push([x.interruption_number,x.interruption_type||'',x.severity,x.status,formatDate(x.started_at),String(x.affected_subscribers||0),String(x.potentially_affected_production_m3||0)]));
+        data.interruptions.forEach((x:any) => rows.push([x.interruption_number,x.interruption_type||'',x.severity,x.status,formatDate(x.started_at),metric(x.affected_subscribers),metric(x.potentially_affected_production_m3)]));
         break;
       case 'assets':
         filename = 'assets_report';
         rows = [['الرمز', 'الاسم', 'التصنيف', 'الحالة', 'التكلفة']];
         data.assets.forEach((a: any) => {
-          rows.push([a.asset_code, a.name_ar, a.category || '', a.status, String(a.purchase_cost || 0)]);
+          rows.push([a.asset_code, a.name_ar, a.category || '', a.status, metric(a.purchase_cost)]);
         });
         break;
       case 'quality':
         filename = 'data_quality_report';
         rows = [['عدد العدادات', 'عدد القراءات', 'قراءات شاذة', 'تغطية القراءات (%)']];
-        rows.push([data.meters, periodReadings, anomalies, dataCoverage.toFixed(1)]);
+        rows.push([data.meters, periodReadings, anomalies, dataCoverage]);
         break;
       case 'performance':
         filename = 'performance_report';
@@ -317,7 +266,9 @@ export function ReportsPage() {
         return;
     }
 
-    const csv = serializeCsv(rows);
+    const csv = serializeCsv(rows.map((row,index) => index===0
+      ? [...row,'مصدر التقرير','مرجع الإغلاق','وقت الملاحظة','بداية الفترة','نهاية الفترة الحصرية']
+      : [...row,sourceLabel,governed.closure_id,governed.observed_at,governed.period_start,governed.period_end_exclusive]));
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -343,7 +294,7 @@ export function ReportsPage() {
     <div className="space-y-6 animate-fade-in">
       <div>
         <h1 className="text-2xl font-bold text-neutral-900">التقارير والتحليلات</h1>
-        <p className="text-sm text-neutral-500 mt-1">{currentProject.name_ar}</p>
+        <p className="text-sm text-neutral-500 mt-1">{projectName}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 print:hidden">
@@ -351,26 +302,35 @@ export function ReportsPage() {
         <input aria-label="بداية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" dir="ltr" lang="en-US" type="date" className="input-field w-auto" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
         <input aria-label="نهاية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" dir="ltr" lang="en-US" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
         {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
-        <button onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
-        <button onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF الصيانة</button>
+        <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
+        <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF الصيانة</button>
       </div>
 
       {validPeriod && profile && (
         <PeriodClosure key={`${profile.id}:${currentProject.id}:${periodStart}:${periodEndExclusive}`}
           projectId={currentProject.id} periodStart={periodStart} periodEnd={periodEndExclusive}
+          onClosed={() => void fetchData(true)}
           canClose={profile.role === 'project_manager' && profile.project_id === currentProject.id && currentProject.status === 'active'} />
       )}
 
+      {error && <ErrorState message={error} onRetry={fetchData} />}
+      {validPeriod && !error && (loading || !governed) && <LoadingSpinner label="جاري تحليل البيانات..." />}
+      {governed && !loading && !error && <div role="status" className="card p-3">
+        <strong>{sourceLabel}</strong>{governed.closure_id && <p>مرجع الإقفال <bdi>{governed.closure_id}</bdi></p>}
+        <p>وقت الملاحظة: {formatDateTime(governed.observed_at)} · بتوقيت عدن</p>
+        {governed.report_source==='closed_legacy' && <p>التفاصيل غير محفوظة في هذا الإصدار. تُعرض القيم المثبتة أعلاه دون إعادة حسابها.</p>}
+      </div>}
+      {completeReport && !loading && !error && <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard title="معدل التحصيل" value={showMetric(collectionRate,'%')} icon={Receipt} color={collectionRate === null ? 'neutral' : collectionRate > 60 ? 'success' : 'warning'} />
         <StatCard title="نسبة الفجوة المائية" value={waterGapPercent === null ? "غير متاح" : `${formatNumber(waterGapPercent)}%`} icon={TrendingDown} color={waterGapPercent === null ? "neutral" : "warning"} />
-        <StatCard title="تغطية القراءات" value={`${formatNumber(dataCoverage)}%`} icon={Activity} color={dataCoverage > 80 ? 'success' : 'warning'} />
-        <StatCard title="قراءات شاذة" value={formatNumber(anomalies)} icon={AlertTriangle} color={anomalies > 0 ? 'error' : 'neutral'} />
+        <StatCard title="تغطية القراءات" value={showMetric(dataCoverage,'%')} icon={Activity} color={dataCoverage===null ? 'neutral' : dataCoverage > 80 ? 'success' : 'warning'} />
+        <StatCard title="قراءات شاذة" value={formatNumber(anomalies)} icon={AlertTriangle} color={anomalies !== null && anomalies > 0 ? 'error' : 'neutral'} />
         <StatCard title="تغيّر مخزون الخزانات" value={tankStorageLabel} icon={Droplets} />
         <StatCard title="الفجوة المصححة بمخزون الخزانات" value={adjustedGapLabel} icon={TrendingDown} />
         <StatCard title="الانقطاعات التي بدأت خلال الفترة" value={formatNumber(startedInterruptions)} icon={AlertTriangle} color="neutral" />
         {coverageEquivalent !== null && <StatCard title="التغطية النظرية للانقطاعات التي بدأت خلال الفترة" value={`${formatNumber(coverageEquivalent)} شخص-يوم`} icon={Users} color="neutral" />}
-        <StatCard title="توقفات مفتوحة" value={formatNumber(openInterruptions)} icon={AlertTriangle} color={openInterruptions > 0 ? 'warning' : 'success'} />
+        <StatCard title="توقفات مفتوحة" value={formatNumber(openInterruptions)} icon={AlertTriangle} color={openInterruptions !== null && openInterruptions > 0 ? 'warning' : 'success'} />
       </div>
 
       <div className="card p-6">
@@ -395,22 +355,22 @@ export function ReportsPage() {
           <div>
             <div className="flex justify-between text-sm mb-1.5">
               <span className="text-neutral-600">الإنتاج خلال الفترة</span>
-              <span className="font-bold text-neutral-800">{formatNumber(production)} م³</span>
+              <span className="font-bold text-neutral-800">{showMetric(production,' م³')}</span>
             </div>
             <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
-              <div role="progressbar" aria-label="الإنتاج المسجل خلال الفترة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={100} className="h-full bg-primary-500 flex items-center justify-start px-2" style={{ width: '100%' }}>
-                <span className="text-xs text-white font-medium">100%</span>
+              <div role="progressbar" aria-label="الإنتاج المسجل خلال الفترة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={production !== null && production>0 ? 100 : 0} className="h-full bg-primary-500 flex items-center justify-start px-2" style={{ width: production !== null && production>0 ? '100%' : '0%' }}>
+                <span className="text-xs text-white font-medium">{production !== null && production>0 ? "100%" : "—"}</span>
               </div>
             </div>
           </div>
           <div>
             <div className="flex justify-between text-sm mb-1.5">
               <span className="text-neutral-600">الاستهلاك المسجل من القراءات خلال الفترة</span>
-              <span className="font-bold text-neutral-800">{formatNumber(consumption)} م³</span>
+              <span className="font-bold text-neutral-800">{showMetric(consumption,' م³')}</span>
             </div>
             <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
-              <div role="progressbar" aria-label="نسبة الاستهلاك إلى الإنتاج" aria-valuemin={0} aria-valuemax={100} aria-valuenow={production > 0 ? Math.min(Math.max(consumption / production * 100, 0), 100) : 0} className="h-full bg-success-500 flex items-center justify-start px-2" style={{ width: `${production > 0 ? Math.min(Math.max(consumption / production * 100, 0), 100) : 0}%` }}>
-                <span className="text-xs text-white font-medium">{production > 0 ? formatNumber(consumption / production * 100) : 0}%</span>
+              <div role="progressbar" aria-label="نسبة الاستهلاك إلى الإنتاج" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barWidth(consumptionPercent)} className="h-full bg-success-500 flex items-center justify-start px-2" style={{ width: `${barWidth(consumptionPercent)}%` }}>
+                <span className="text-xs text-white font-medium">{showMetric(consumptionPercent,'%')}</span>
               </div>
             </div>
           </div>
@@ -422,8 +382,8 @@ export function ReportsPage() {
               </span>
             </div>
             <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
-              <div role="progressbar" aria-label="نسبة فجوة ميزان المياه من الإنتاج" aria-valuemin={0} aria-valuemax={100} aria-valuenow={waterBalanceComparable && production > 0 ? Math.min(Math.max(Math.abs(waterBalanceGap) / production * 100, 0), 100) : 0} className="h-full bg-neutral-300 flex items-center justify-start px-2" style={{ width: waterBalanceComparable && production > 0 ? `${Math.min(Math.max(Math.abs(waterBalanceGap) / production * 100, 0), 100)}%` : '0%' }}>
-                <span className="text-xs text-white font-medium">{waterBalanceComparable ? formatNumber(Math.abs(waterBalanceGap) / Math.max(production, 1) * 100) + '%' : '—'}</span>
+              <div role="progressbar" aria-label="نسبة فجوة ميزان المياه من الإنتاج" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barWidth(waterGapPercent)} className="h-full bg-neutral-300 flex items-center justify-start px-2" style={{ width: `${barWidth(waterGapPercent)}%` }}>
+                <span className="text-xs text-white font-medium">{showMetric(waterGapPercent,'%')}</span>
               </div>
             </div>
           </div>
@@ -438,16 +398,16 @@ export function ReportsPage() {
             <div className="flex justify-between"><span className="text-neutral-400">إجمالي الفواتير شاملاً المتأخرات</span><span className="font-semibold text-neutral-700">{formatCurrency(totalRevenue)}</span></div>
             <div className="flex justify-between"><span className="text-neutral-400">صافي الاستحقاقات الجديدة للفترة</span><span className="font-semibold text-neutral-700">{newInvoiced}</span></div>
             <div className="flex justify-between"><span className="text-neutral-400">المحصّل</span><span className="font-semibold text-success-600">{formatCurrency(collected)}</span></div>
-            <div className="flex justify-between"><span className="text-neutral-400">الرصيد المستحق الحالي</span><span className="font-semibold text-error-600">{formatCurrency(outstanding)}</span></div>
-            <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">عدد الفواتير</span><span className="font-semibold text-neutral-700">{Number(report.invoice_count || 0)}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-400">{outstandingLabel}</span><span className="font-semibold text-error-600">{formatCurrency(outstanding)}</span></div>
+            <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">عدد الفواتير</span><span className="font-semibold text-neutral-700">{metric(report.invoice_count)}</span></div>
           </div>
         </div>
         <div className="card p-5">
           <div className="flex items-center gap-2 mb-3"><AlertTriangle size={18} className="text-error-600" /><h3 className="font-bold text-neutral-800">الأعطال والصيانة</h3></div>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between"><span className="text-neutral-400">إجمالي الأعطال</span><span className="font-semibold text-neutral-700">{data.faultCount}</span></div>
-            <div className="flex justify-between"><span className="text-neutral-400">أعطال مفتوحة</span><span className="font-semibold text-error-600">{openFaults}</span></div>
-            <div className="flex justify-between"><span className="text-neutral-400">أوامر صيانة مفتوحة</span><span className="font-semibold text-warning-600">{openWOs}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-400">أعطال مفتوحة</span><span className="font-semibold text-error-600">{showMetric(openFaults)}</span></div>
+            <div className="flex justify-between"><span className="text-neutral-400">أوامر صيانة مفتوحة</span><span className="font-semibold text-warning-600">{showMetric(openWOs)}</span></div>
             <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">إجمالي الأصول</span><span className="font-semibold text-neutral-700">{data.assetCount}</span></div>
           </div>
         </div>
@@ -514,12 +474,13 @@ export function ReportsPage() {
           <div>
             <h3 className="font-bold text-neutral-700 text-sm">ملاحظة حول جودة البيانات</h3>
             <p className="text-xs text-neutral-500 mt-1">
-              جميع المؤشرات محسوبة من البيانات الفعلية في النظام. نسبة اكتمال البيانات: {formatNumber(dataCoverage)}%.
+              تغطية القراءات: {showMetric(dataCoverage,'%')}. المجتمع المستهدف هو العدادات النشطة المرصودة وقت إعداد التقرير أو الإقفال؛ لا يعاد بناء حالة العدادات التاريخية.
               المؤشرات قد تكون غير دقيقة إذا كانت بيانات القراءات غير مكتملة. يُنصح بإتمام دورة قراءة العدادات لتحسين دقة المؤشرات.
             </p>
           </div>
         </div>
       </div>
+      </>}
     </div>
   );
 }

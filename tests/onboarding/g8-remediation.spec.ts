@@ -68,6 +68,30 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
       { project_id: project.id, period_date: '2026-12-05', production_m3: 0,
         recorded_consumption_m3: 0, unaccounted_gap_m3: 0, has_production: false, has_consumption: true },
     ] });
+    if (resource === 'mizan_governed_report') {
+      const args = route.request().postDataJSON();
+      const start = Date.parse(args.p_period_start+'T00:00:00+03:00');
+      const end = Date.parse(args.p_period_end+'T00:00:00+03:00');
+      const orders = [workOrder,...completionOnlyOrders].filter(order =>
+        ['created_at','completed_date','closed_at'].some(key => {
+          const value = order[key as keyof typeof order];
+          return typeof value==='string' && Date.parse(value)>=start && Date.parse(value)<end;
+        }));
+      return route.fulfill({json:{
+        report_source:'live',closure_id:null,snapshot_version:null,observed_at:'2026-12-15T10:00:00Z',
+        period_start:args.p_period_start,period_end_exclusive:args.p_period_end,timezone:'Asia/Aden',
+        report_snapshot:{
+          identity:{project_id:project.id,project_name:project.name_ar},
+          operation:{project_id:project.id,current_outstanding_amount:1284.5,service_interruption_count:1,coverage_equivalent_person_days:42,
+            invoiced_amount:1800,period_new_invoiced_amount:1250,production_m3:200,recorded_consumption_m3:100,water_balance_gap_m3:100,
+            water_balance_has_production:true,water_balance_has_consumption:true,data_quality:{water_balance_is_comparable:false},
+            reading_coverage_percent:50},
+          maintenance:{total_maintenance_cost:null,average_resolution_hours:null,in_period_interruption_hours:24},
+          details:{customers:1,meters:2,readingCount:1,faultCount:0,wellCount:0,pumpCount:0,assetCount:0,invoices:[],faults:[],
+            workOrders:orders,assets:[],interruptions:[{interruption_number:'INT-001',started_at:'2026-12-05T17:00:00Z',coverage_equivalent_person_days:42}]},
+        },
+      }});
+    }
     if (resource === 'mizan_operational_report') return route.fulfill({ json: {
       current_outstanding_amount: 1284.5, service_interruption_count: 1, coverage_equivalent_person_days: 42,
       invoiced_amount: 1800, period_new_invoiced_amount: 1250,
@@ -183,17 +207,12 @@ test('G8 report details include the last second of the selected Aden business da
   await page.getByRole('button', { name: 'التقارير والتحليلات', exact: true }).click();
   await expect(page.getByLabel('بداية الفترة')).toHaveAttribute('dir', 'ltr');
   await page.getByLabel('بداية الفترة').fill('2026-12-01');
-  const details = page.waitForRequest(request => {
-    const url = new URL(request.url());
-    return url.pathname.endsWith('/maintenance_work_orders') &&
-      (url.searchParams.get('or') || '').includes('closed_at.lt.2026-12-05T21:00:00.000Z');
-  });
+  const details = page.waitForRequest(request => request.url().endsWith('/rpc/mizan_governed_report') &&
+    request.postDataJSON().p_period_end==='2026-12-06');
   await page.getByLabel('نهاية الفترة').fill('2026-12-05');
-  const filters = new URL((await details).url()).searchParams.get('or')!;
-  expect(filters).toContain('closed_at.gte.');
-  expect(filters).toContain('completed_date.gte.2026-11-30T21:00:00.000Z');
-  expect(filters).toContain('completed_date.lt.2026-12-05T21:00:00.000Z');
-  expect(filters).not.toContain('completed_date.lte.');
+  const args=(await details).postDataJSON();
+  expect(args.p_period_start).toBe('2026-12-01');
+  expect(args.p_period_end).toBe('2026-12-06');
   const afterLoad = page.getByRole('button', { name: /PDF.*الصيانة|الصيانة.*PDF/ });
   const popupPromise = page.waitForEvent('popup');
   await afterLoad.click();

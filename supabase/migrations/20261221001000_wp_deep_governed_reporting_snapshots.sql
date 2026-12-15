@@ -163,6 +163,16 @@ begin
  end if;
  v_result := pg_catalog.jsonb_set(v_result,'{data_quality}',(v_result->'data_quality') || (v_maintenance->'data_quality'));
  return v_result || (v_coverage - 'eligible_meter_ids' - 'covered_meter_ids') || jsonb_build_object(
+   'collection_efficiency_percent',CASE WHEN (v_result->>'period_new_invoiced_amount')::numeric>0
+     THEN 100*(v_result->>'approved_collected_amount')::numeric/(v_result->>'period_new_invoiced_amount')::numeric END,
+   'water_balance_gap_percent',CASE WHEN v_production_measured AND v_consumption_measured
+     AND (v_result#>>'{data_quality,water_balance_is_comparable}')::boolean IS TRUE
+     AND (v_result->>'production_m3')::numeric>0
+     THEN 100*(v_result->>'water_balance_gap_m3')::numeric/(v_result->>'production_m3')::numeric END,
+   'consumption_to_production_percent',CASE WHEN v_production_measured AND v_consumption_measured
+     AND (v_result#>>'{data_quality,water_balance_is_comparable}')::boolean IS TRUE
+     AND (v_result->>'production_m3')::numeric>0
+     THEN 100*(v_result->>'recorded_consumption_m3')::numeric/(v_result->>'production_m3')::numeric END,
    'has_production_measurement',v_production_measured,
    'has_consumption_measurement',v_consumption_measured,
    'has_tank_measurement',v_storage_delta is not null,

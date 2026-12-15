@@ -12,6 +12,9 @@ export type ReportPrintModel = {
   project: string;
   period: string;
   issuedAt: string;
+  source: string;
+  closureId: string | null;
+  observedAt: string;
   cards: readonly (readonly [string, string])[];
   sections: readonly PrintSection[];
 };
@@ -45,7 +48,8 @@ export function renderReportPrint(doc: Document, model: ReportPrintModel): void 
   const meta = node('div', undefined, 'meta');
   meta.append(node('p', 'هيئة مياه الريف — محافظة تعز'), node('p', 'المشروع: ' + model.project),
     node('p', 'الفترة: ' + model.period), node('p', 'تاريخ الإصدار: ' + model.issuedAt),
-    node('p', 'بيانات حية — ليست لقطة إغلاق معتمدة'));
+    node('p', model.source), node('p', 'وقت الملاحظة: ' + model.observedAt));
+  if (model.closureId) meta.append(node('p', 'مرجع الإقفال: ' + model.closureId));
   const cards = node('div', undefined, 'grid');
   for (const [label, value] of model.cards) {
     const card = node('div', undefined, 'card');
@@ -92,6 +96,6 @@ export function renderReportPrint(doc: Document, model: ReportPrintModel): void 
     content.append(node('h2', section.title), table);
     if (section.note) content.append(node('p', section.note, 'footer'));
   }
-  content.append(node('div', 'تم إنشاء التقرير من MIZAN AI — البيانات المتاحة للمشروع وقت الإصدار.', 'footer'));
+  content.append(node('div', 'تم إنشاء التقرير من MIZAN AI — ' + model.source, 'footer'));
   doc.body.replaceChildren(content);
 }
