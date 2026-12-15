@@ -51,3 +51,20 @@
   - A: Single Main Tenant (current) — no change
   - B: Multiple Main Tenants — remove ux_one_active_main_tenant
 - Priority: P1
+
+## G8-P1-TICKET-04: WP-DEEP Rollback Rehearsal
+- Status: DEFERRED
+- Date: 2026-12-15
+- Requirement: Rehearse Reverse-DDL on isolated env
+- Reason: RB-01 not execution-tested
+- Due: Before any production emergency
+- Priority: P2 (safety)
+
+## G8-P1-TICKET-05: Security Advisor 57 authenticated DEFINER
+- Status: DEFERRED
+- Date: 2026-12-15
+- Requirement: Audit all 57 authenticated DEFINER functions
+- Subset: 2 new (mizan_get_certified_report, mizan_list_reporting_cycles)
+- Verify: Internal guards enforce proper authorization
+- Due: In CC-01
+- Priority: P1
