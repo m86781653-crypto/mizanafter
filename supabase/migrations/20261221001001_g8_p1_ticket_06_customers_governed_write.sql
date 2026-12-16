@@ -2,8 +2,45 @@
 -- Deployment gate: do not revoke production writes before compatible RPC + UI
 -- cutover. This combined migration must not be applied to the live old client.
 -- Pre-apply: capture exact table/column ACLs and confirm this signature is absent.
--- No RLS, trigger, private helper, or existing RPC changes.
+-- No RLS, private helper, or existing RPC changes.
 BEGIN;
+
+-- If a customer update audit already exists, reuse that binding
+-- without replacing it or emitting a second event. Reserve a separate name
+-- for the status-only trigger so rollback never drops an existing audit.
+DO $customer_audit$
+DECLARE
+  v_unconditional boolean;
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_trigger
+    WHERE tgrelid = 'public.customers'::regclass
+      AND tgname = 'trg_ticket06_customer_status_audit'
+  ) THEN
+    RAISE EXCEPTION 'TICKET06_AUDIT_TRIGGER_NAME_IN_USE';
+  END IF;
+
+  SELECT pg_catalog.bool_or(t.tgqual IS NULL) INTO v_unconditional
+    FROM pg_catalog.pg_trigger t
+    JOIN pg_catalog.pg_attribute a ON a.attrelid = t.tgrelid AND a.attname = 'status'
+    WHERE t.tgrelid = 'public.customers'::regclass
+      AND t.tgfoid = 'private.mizan_audit_row_change()'::regprocedure
+      AND t.tgenabled IN ('O', 'A')
+      AND (t.tgtype & 17) = 17  -- FOR EACH ROW (1) + UPDATE (16)
+      AND (t.tgtype & 2) = 0    -- AFTER, not BEFORE
+      AND (pg_catalog.cardinality(t.tgattr) = 0 OR a.attnum = ANY(t.tgattr));
+
+  IF v_unconditional IS FALSE THEN
+    -- A filtered trigger needs review before adding overlapping coverage.
+    RAISE EXCEPTION 'CUSTOMER_STATUS_AUDIT_FILTER_REQUIRES_REVIEW';
+  ELSIF v_unconditional IS NULL THEN
+    CREATE TRIGGER trg_ticket06_customer_status_audit
+      AFTER UPDATE OF status ON public.customers
+      FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
+      EXECUTE FUNCTION private.mizan_audit_row_change();
+  END IF;
+END;
+$customer_audit$;
 
 CREATE FUNCTION public.mizan_toggle_customer_status(
   p_project_id uuid, p_customer_id uuid, p_status text
@@ -75,7 +112,7 @@ $acl$;
 
 COMMIT;
 
--- ROLLBACK SQL (manual reverse migration; NOT executed or rehearsed in Phase 2).
+-- ROLLBACK SQL (manual reverse migration).
 -- Static inverse for the observed pre-change authenticated table ACL
 -- (SELECT/INSERT/UPDATE/DELETE). No column ACL was modified. Before approval,
 -- compare a fresh explicit/effective ACL snapshot and function absence, and
@@ -84,6 +121,7 @@ COMMIT;
 -- requires direct UPDATE. Revert client in a controlled release before dropping
 -- the RPC; do not remove a live dependency. No business-data reversal is implied.
 -- BEGIN;
+-- DROP TRIGGER IF EXISTS trg_ticket06_customer_status_audit ON public.customers;
 -- GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.customers TO authenticated;
 -- REVOKE ALL ON FUNCTION public.mizan_toggle_customer_status(uuid, uuid, text) FROM PUBLIC, anon, authenticated, service_role;
 -- DROP FUNCTION public.mizan_toggle_customer_status(uuid, uuid, text);
