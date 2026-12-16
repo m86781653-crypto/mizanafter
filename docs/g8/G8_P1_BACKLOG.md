@@ -90,3 +90,27 @@
   5. Run full regression and offline/sync verification.
 - **Priority:** P1 (Architectural conformance; mitigated in production by RLS and audit triggers)
 - **Blocking Release:** NO — Deferred until after CC-03 and CC-04.
+
+## G8-P1-TICKET-07: Audit Logs RLS vs project_manager audit.read Mismatch
+
+- **Status:** ACCEPTED — DEFERRED to CC-02
+- **Date:** 2026-12-16
+- **Owner:** Mofeed Alsalami
+- **Contract Clause:** Role permissions catalog conformance
+- **Finding:**
+  - Catalog: `('project_manager','audit.read')` at `supabase/migrations/20260926230000_establish_central_governance_role_model.sql:41` (direct repository verification).
+  - RLS policy `sel_audit`: `is_super_admin()` (platform_admin only; owner-supplied Codex/local DB evidence).
+  - Result: PM cannot read audit logs of own project (reported local behavior; not independently verified on production in this documentation round).
+- **Evidence:**
+  - Codex Case 2 FAIL: "Expected length: 1, Received length: 0" (owner-supplied).
+  - Local DB verified: `sel_audit → is_super_admin()` (owner-supplied).
+- **Security Classification:** SAFE (RLS blocks unauthorized access), within the reported denial scenario.
+  - This is a Contract Mismatch, not a demonstrated security vulnerability. No broader security assurance is implied.
+- **Remediation Options (Owner decision required):**
+  - A) Extend RLS to include `has_permission('audit.read')` + project_scope.
+  - B) RPC route: `mizan_list_project_audit()` governed (recommended by owner).
+  - C) Remove audit.read from PM catalog (catalog adjustment).
+- **Impact Analysis Required:** Before remediation.
+- **Priority:** P1 (Conformance, not security)
+- **Blocking:** NO — Audit event created and readable by super_admin (owner-supplied access evidence; event existence independently verified).
+- **Evidence boundary:** No production query or behavioral test for PM audit access was run in this documentation-only round. Verify live policy and effective role scope in CC-02 before remediation. No option is approved for implementation by this record.
