@@ -191,3 +191,76 @@ No rollback triggered. Supabase recorded generated versions 20261216173411 and 2
 
 ## Limits
 Catalog and deployment verification establish the requested §4.6 closure gate; no live authenticated customer mutation, browser/offline client retirement test, or downtime measurement was performed in this session. Rollback rehearsal is owner-attested. Do not rerun these migrations through an unbounded db push; reconcile migration history under separately approved governance.
+
+## OBS-T06-05 Automated Closure (2026-12-16)
+
+### Component 1: Live authenticated browser mutation — CLOSED
+
+**Evidence:**
+
+#### Audit rows (4 events, 2026-12-16)
+
+| Time (UTC) | old | new | result |
+|------------|-----|-----|--------|
+| 17:56:56 | active | suspended | success |
+| 17:57:00 | suspended | active | success |
+| 17:57:03 | active | suspended | success |
+| 17:57:11 | suspended | active | success |
+
+Actor attribution: `actor_user_id` populated.
+Trigger: `trg_audit_customers` verified.
+Source: production SELECT-only audit inspection on 2026-12-16; timestamps shown to whole seconds, personal identifiers omitted.
+
+#### Privilege denial (definitive for the tested roles)
+
+- anon UPDATE: false (table + column)
+- authenticated UPDATE: false (table + column)
+
+Verbatim effective privilege result:
+```json
+[{"anon_update":false,"anon_column_update":false,"authenticated_update":false,"authenticated_column_update":false}]
+```
+
+HTTP PATCH tests A/B were intentionally not executed: the requested broad mutation conflicted with STRICT READ-ONLY. No HTTP rejection status is claimed.
+
+#### State unchanged
+
+- Before: 7 active customers
+- After: 7 active customers
+- No unintended mutations by this audit session; count comparison only, not a full row-by-row comparison.
+
+#### Frontend write path
+
+- `src/pages/CustomersPage.tsx:165` uses RPC `mizan_toggle_customer_status` (source inspection at the baseline and Codex Case 1 as supplied by the owner).
+- Direct UPDATE denied for authenticated and anon (verified by privilege catalog).
+
+#### Owner verification
+
+- Manual browser test: PASS (toggle active ↔ suspended) — owner-attested, not independently observed in this session.
+- Four production audit rows match the reported test sequence.
+
+#### RPC-specific invocation
+
+- Classification: indirect evidence sufficient for owner-authorized closure.
+- Logic: authenticated direct UPDATE denied + state changed during the owner-reported browser test + frontend governed RPC path supports RPC-mediated execution.
+- Direct tagging of RPC name in audit row: not present. Catalog and row events alone do not uniquely identify the caller or exclude other privileged paths. No direct HTTP/RPC trace is claimed.
+
+**Verdict:** Component 1 CLOSED — owner-approved acceptance of corroborating indirect evidence.
+
+### Component 2: Offline client retirement — DEFERRED to CC-03
+
+- Requires authenticated browser session.
+- Will be addressed in CC-03 §11.8.
+
+### Related Finding — TICKET-07
+
+See [G8_P1_BACKLOG.md](G8_P1_BACKLOG.md) — PM audit.read catalog vs RLS mismatch (owner-supplied Codex finding; production behavior not independently re-tested here).
+Does not affect OBS-T06-05 component 1 closure: the audit event exists.
+
+### Summary
+
+- OBS-T06-05: PARTIAL CLOSURE
+  - Component 1 (live mutation): CLOSED
+  - Component 2 (offline): DEFERRED to CC-03
+
+Existing TICKET-06 §4.6 closure and 50/76 conformance retained; no additional clause closure counted.
