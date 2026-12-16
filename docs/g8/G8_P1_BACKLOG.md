@@ -70,7 +70,10 @@
 - Priority: P1
 
 ## G8-P1-TICKET-06: Remove direct write grants from customers and route status updates via RPC
-- **Status:** IMPLEMENTED IN REPO (feat/g8-p1-ticket-06) — PENDING MERGE, DEPLOY & PROD VERIFICATION
+- **Status:** CLOSED — VERIFIED IN PROD (§4.6 CONFORMANT)
+- **Closure evidence:** [TICKET_06_CLOSURE_EVIDENCE.md](TICKET_06_CLOSURE_EVIDENCE.md)
+- **Conformance:** 50/76 (1250/19%).
+- **Merged SHA:** `29f42a9f3354eb8c57fd87de9cf5350cc02cdad8`
 - **Date:** 2026-12-16
 - **Owner:** Mofeed Alsalami
 - **Contract Clause:** §4.6 (Direct browser writes to governed operational tables are denied where an authoritative RPC exists)
