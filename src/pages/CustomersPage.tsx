@@ -157,11 +157,16 @@ export function CustomersPage() {
 
   const handleToggleStatus = async (id: string, current: string) => {
     const projectId = currentProject?.id;
+    if (!projectId) return;
     const customerId = id;
     const currentStatus = current;
     const isCurrent = beginWrite(`handleToggleStatus:${customerId}`, projectId);
     const next = currentStatus === 'active' ? 'suspended' : 'active';
-    const { error: updError } = await supabase.from('customers').update({ status: next }).eq('id', customerId).eq('project_id', projectId);
+    const { error: updError } = await supabase.rpc('mizan_toggle_customer_status', {
+      p_project_id: projectId,
+      p_customer_id: customerId,
+      p_status: next,
+    });
     if (updError) { if (isCurrent()) setError(toArabicError(updError)); }
     else if (isCurrent()) await fetchData();
   };

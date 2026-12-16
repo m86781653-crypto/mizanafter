@@ -2,7 +2,7 @@
 
 Run `node scripts/ci/check-contract-manifest.mjs` after `npm ci`. Use `--write` to regenerate after review.
 Each full filename identifies a separate contract under `supabase/tests/`, including repeated numbers and the unnumbered ACL suite.
-Inventory 001–093 contains 86 files, with 85 active core contracts.
+Inventory 001–093 contains 87 files, with 86 active core contracts.
 No matching numbered file exists for 001, 002, 003, 004, 005, 006, 007, 008, 009, 010, 011, 012, 050, 062, 063, 064. These gaps carry no PASS result.
 
 ## Execution paths
@@ -125,4 +125,5 @@ WP-SEC-01 is closed (100%). Contracts 022, 068 and 089 preserve exactly these 15
 | `092_wp_deep_reporting_maintenance_contract.test.sql` | Core |
 | `093_wp_deep_reporting_snapshot_contract.test.sql` | Core |
 | `094_cc01_authorization_matrix.test.sql` | Core |
+| `095_customers_governed_write_contract.test.sql` | Core |
 | `ops_work_order_acl_contract.test.sql` | Core |
