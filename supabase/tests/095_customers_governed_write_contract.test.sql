@@ -111,7 +111,7 @@ SELECT is(
 
 -- 24: Exercise the named CHECK directly as the fixture owner, not via RPC or RLS.
 SELECT throws_ok(
-  $UPDATE public.customers SET status='hacked' WHERE id='00000000-0000-4000-8000-000000009510'::uuid$,
+  $$UPDATE public.customers SET status='hacked' WHERE id='00000000-0000-4000-8000-000000009510'::uuid$$,
   '23514', 'new row for relation "customers" violates check constraint "customers_status_valid"',
   'customers_status_valid rejects invalid status at table level');
 
