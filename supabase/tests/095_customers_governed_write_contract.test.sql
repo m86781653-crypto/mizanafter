@@ -1,6 +1,6 @@
 -- G8-P1-TICKET-06: local transactional fixtures; no production dependency.
 BEGIN;
-SELECT plan(22);
+SELECT plan(24);
 
 SELECT ok(has_table_privilege('authenticated','public.customers','SELECT'),
   'authenticated retains customers SELECT');
@@ -98,6 +98,22 @@ RESET ROLE;
 SELECT ok((SELECT status FROM public.customers WHERE id='00000000-0000-4000-8000-000000009510')='suspended'
   AND (SELECT status FROM public.customers WHERE id='00000000-0000-4000-8000-000000009511')='active',
   'denied calls leave both customer statuses unchanged');
+
+-- 23: Inspect the explicit ACL, including PostgreSQL 17 MAINTAIN.
+SELECT is(
+  (SELECT coalesce(array_agg(a.privilege_type ORDER BY a.privilege_type), ARRAY[]::text[])
+   FROM pg_catalog.pg_class c
+   CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+   WHERE c.oid = 'public.customers'::regclass
+     AND a.grantee = 'authenticated'::regrole),
+  ARRAY['SELECT']::text[],
+  'authenticated customers table ACL is exactly SELECT');
+
+-- 24: Exercise the named CHECK directly as the fixture owner, not via RPC or RLS.
+SELECT throws_ok(
+  $UPDATE public.customers SET status='hacked' WHERE id='00000000-0000-4000-8000-000000009510'::uuid$,
+  '23514', 'new row for relation "customers" violates check constraint "customers_status_valid"',
+  'customers_status_valid rejects invalid status at table level');
 
 SELECT * FROM finish();
 ROLLBACK;
