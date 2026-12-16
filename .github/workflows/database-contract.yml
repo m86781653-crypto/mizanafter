@@ -760,6 +760,10 @@ jobs:
         if: always() && steps.local_supabase.outcome == 'success'
         run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/094_cc01_authorization_matrix.test.sql
 
+      - name: Run G8-P1-TICKET-06 customers governed write contract
+        if: always() && steps.local_supabase.outcome == 'success'
+        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/095_customers_governed_write_contract.test.sql
+
       - name: Rehearse DEEP-T24 first-close race and DEEP-T25 upgrade and rollback
         env:
           MIZAN_ALLOW_LOCAL_TEST_DB: '1'
