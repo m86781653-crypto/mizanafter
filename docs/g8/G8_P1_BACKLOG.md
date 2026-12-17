@@ -114,3 +114,12 @@
 - **Priority:** P1 (Conformance, not security)
 - **Blocking:** NO — Audit event created and readable by super_admin (owner-supplied access evidence; event existence independently verified).
 - **Evidence boundary:** No production query or behavioral test for PM audit access was run in this documentation-only round. Verify live policy and effective role scope in CC-02 before remediation. No option is approved for implementation by this record.
+
+## G8-P2-TICKET-08: Chromium CSS font loading and Arabic fallback
+
+- **Status:** INFORMATIONAL — CSS path root cause unresolved
+- **Priority:** P2
+- **Date:** 2026-12-17
+- **Finding (owner-supplied):** Chromium 140.0.7339.0 fails CSS font loading for Cairo Variable (`NetworkError`), while direct `FontFace + ArrayBuffer` loading succeeds. Root cause of the CSS path remains unresolved; named Arabic fallback stack (`PR #152`) mitigates the zero-height rendering collapse.
+- **Merged SHA:** `f5bc3a81fa360ecf22bdf0c8f07e15957b262214` ([PR #152](https://github.com/m86781653-crypto/mizanafter/pull/152)).
+- **Evidence boundary:** PR documents local operational-cycle and period-closure passes on Chromium 140.0.7339.0; no independent reproduction of the font-loading diagnosis or production runtime verification in this round. No new conformance closure claimed.
