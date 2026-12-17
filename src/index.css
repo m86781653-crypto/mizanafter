@@ -7,7 +7,7 @@
 }
 
 html {
-  font-family: 'Cairo Variable', sans-serif;
+  font-family: 'Cairo Variable', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', system-ui, sans-serif;
 }
 
 body {
