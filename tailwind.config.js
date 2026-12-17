@@ -4,8 +4,8 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Cairo Variable', 'sans-serif'],
-        display: ['Cairo Variable', 'sans-serif'],
+        sans: ['Cairo Variable', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', 'system-ui', 'sans-serif'],
+        display: ['Cairo Variable', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', 'system-ui', 'sans-serif'],
       },
       colors: {
         primary: {
