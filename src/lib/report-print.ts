@@ -20,7 +20,7 @@ export type ReportPrintModel = {
 };
 
 const REPORT_PRINT_STYLE = `@page{size:A4;margin:14mm}
-body{font-family:Arial,Tahoma,sans-serif;color:#17202a;line-height:1.6;font-size:12px}
+body{font-family:'Cairo Variable','Noto Sans Arabic','DejaVu Sans','Segoe UI',system-ui,sans-serif;color:#17202a;line-height:1.6;font-size:12px}
 h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:18px 0 8px;border-bottom:1px solid #ddd;padding-bottom:5px;break-after:avoid}
 .meta{color:#667085;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .card{border:1px solid #ddd;padding:9px;break-inside:avoid}.label{color:#667085;font-size:10px}.value{font-size:16px;font-weight:700}
