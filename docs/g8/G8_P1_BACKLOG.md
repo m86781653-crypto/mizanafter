@@ -139,7 +139,7 @@
 - Verification: `npm run build` exited 0. Playwright reported `6 passed (42.8s)` for the six selected onboarding tests and exited 0.
 
 ## G8-P3-TICKET-12: Audit for font shorthand / inline style blocks
-- Status: OPEN — P3
+- Status: CLOSED (automated font/shorthand/index.css sync audit added and passing)
 - Finding: Initial `grep` on `font-family` missed `invoice-print.ts` and `maintenance-print.ts` because they use CSS `font:` shorthand.
 - Remediation: Include `font:`, `<style>`, and inline style checks in future CSS audits.
 
