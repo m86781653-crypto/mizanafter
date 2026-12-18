@@ -133,9 +133,10 @@
 - Workaround: Run on an authorized environment with DNS access.
 
 ## G8-P3-TICKET-11: Centralize Arabic font-family fallback stack
-- Status: OPEN — P3
-- Finding: Font stack duplicated in 5 places (`src/index.css:10`, `tailwind.config.js:7-8`, `src/lib/report-print.ts:23`, `src/lib/invoice-print.ts:4`, `src/lib/maintenance-print.ts:5`).
-- Remediation: Extract to a single shared constant (e.g., `src/lib/fonts.ts`) and reuse.
+- Status: CLOSED
+- Original finding: Font stack duplicated in 5 places (`src/index.css:10`, `tailwind.config.js:7-8`, `src/lib/report-print.ts:23`, `src/lib/invoice-print.ts:4`, `src/lib/maintenance-print.ts:5`).
+- Resolution: Tailwind and the report, invoice and maintenance print templates use the stack in `src/lib/fonts.ts`. Keep `src/index.css` synchronized manually. Invoice and maintenance styles retain the `font:12px` shorthand.
+- Verification: `npm run build` exited 0. Playwright reported `6 passed (42.8s)` for the six selected onboarding tests and exited 0.
 
 ## G8-P3-TICKET-12: Audit for font shorthand / inline style blocks
 - Status: OPEN — P3
@@ -195,3 +196,11 @@
   - "الإصدار" → "اإلصدار"
 - Impact: Reversed letter order affects searches and copied text. DOM visibility checks do not establish how the PDF looks in a viewer.
 - Workaround: `containsArabicVariant` in `tests/onboarding/g8-remediation.spec.ts` accepts only the canonical and observed forms of the three phrases above. Other text comparisons retain their exact spelling.
+
+## G8-P2-TICKET-18: GitHub Actions billing blocks CC03-WP06
+- Status: OPEN — P2
+- Owner report: GitHub returned `403 Forbidden` when adding a payment method with Yemen as the billing country.
+- Evidence at `624f0285f574ea5a1c996c588250a3f55085a7d9`: [database-contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/50303971474), [MIZAN CI](https://github.com/m86781653-crypto/mizanafter/actions/runs/50303971120) and [a3-rls-independent-contract](https://github.com/m86781653-crypto/mizanafter/actions/runs/50303970904) concluded with `failure`. All six jobs recorded zero steps.
+- GitHub annotation on all six jobs: “The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings”
+- Impact: WP06 remains blocked. The workflows produced no test results.
+- Next action: Restore hosted CI or validate equivalent checks on an approved alternative CI service or self-hosted runner. Any institutional waiver must explicitly document its scope and approval.

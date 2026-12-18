@@ -1,11 +1,13 @@
+import { ARABIC_FONT_STACK } from './src/lib/fonts.ts';
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Cairo Variable', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', 'system-ui', 'sans-serif'],
-        display: ['Cairo Variable', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', 'system-ui', 'sans-serif'],
+        sans: [...ARABIC_FONT_STACK],
+        display: [...ARABIC_FONT_STACK],
       },
       colors: {
         primary: {
