@@ -7,6 +7,7 @@
 }
 
 html {
+  /* Keep this fallback order in sync with ARABIC_FONT_STACK in src/lib/fonts.ts. */
   font-family: 'Cairo Variable', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', system-ui, sans-serif;
 }
 

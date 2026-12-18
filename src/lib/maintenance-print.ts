@@ -1,8 +1,9 @@
+import { ARABIC_FONT_STACK_CSS } from './fonts';
 import type {WorkOrder} from '../types';
 import {formatCurrency,formatDate,formatDateTime,workOrderPriorityLabels,workOrderStatusLabels,workOrderTypeLabels} from './utils';
 import {el,legalText as text,serializeLegalPrint,renderLegalPrint,type LegalPrintDocument,type PrintNode} from './legal-print';
 type Context={project:string;district:string|null;target:string|null;diagnosis:string|null};
-const STYLE="@page{size:A4 portrait;margin:12mm}body{font:12px 'Cairo Variable','Noto Sans Arabic','DejaVu Sans','Segoe UI',system-ui,sans-serif;color:#17232b}\n  header,.signatures{display:flex;justify-content:space-between;gap:12px}\n  h1{font-size:19px;text-align:center;border:2px solid #234454;padding:10px}h2{font-size:14px;margin:16px 0 5px}\n  table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}th,td,.safety,.signatures>div{border:1px solid #b5c5cd;padding:7px;text-align:right}\n  th{background:#eef4f7;width:35%}.signatures>div{flex:1;min-height:40px}.check{white-space:nowrap}\n  @media print{.no-print{display:none}tr,.safety,.signatures{break-inside:avoid}}";
+const STYLE=`@page{size:A4 portrait;margin:12mm}body{font:12px ${ARABIC_FONT_STACK_CSS};color:#17232b}\n  header,.signatures{display:flex;justify-content:space-between;gap:12px}\n  h1{font-size:19px;text-align:center;border:2px solid #234454;padding:10px}h2{font-size:14px;margin:16px 0 5px}\n  table{width:100%;border-collapse:collapse}thead{display:table-header-group}tr{break-inside:avoid}th,td,.safety,.signatures>div{border:1px solid #b5c5cd;padding:7px;text-align:right}\n  th{background:#eef4f7;width:35%}.signatures>div{flex:1;min-height:40px}.check{white-space:nowrap}\n  @media print{.no-print{display:none}tr,.safety,.signatures{break-inside:avoid}}`;
 function memoModel(order:WorkOrder,context:Context):LegalPrintDocument{
   const row=(label:string,value:unknown)=>el('tr',{},el('th',{scope:'row'},label),el('td',{},text(value)));
   const table=(...rows:PrintNode[])=>el('table',{},el('tbody',{},...rows));
