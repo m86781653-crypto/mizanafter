@@ -127,7 +127,7 @@ async function api(session, path, method = 'GET', body = undefined) {
       error = { code: parsed.code ?? null, message: parsed.message ?? parsed.msg ?? null };
     } catch { error = null; }
   }
-  return { status: response.status, data, error };
+  return { status: response.status, data, error, raw };
 }
 
 function rows(result, label) {
@@ -232,11 +232,48 @@ for (const status of ['suspended', 'active']) {
 }
 
 // cross-tenant direct UPDATE denied per TICKET-06 (migration 20261221001002 / OBS-T06-05)
-// Note: cross-tenant isolation via SELECT covered by TICKET-15; via RPC by TICKET-14
 const deniedCrossTenantUpdate = await api(alpha, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000948')}&select=id,notes`, 'PATCH', {
   notes: 'cross-tenant write must not pass',
 });
 assert.equal(deniedCrossTenantUpdate.status, 403, 'Alpha cross-tenant customer direct UPDATE must be denied per TICKET-06');
+
+// TICKET-15: establish that the target exists and is readable in its own project.
+const betaCustomerId = fixtureId('00000000-0000-4000-8000-000000000948');
+const betaCustomerPath = `customers?id=eq.${betaCustomerId}&select=id,project_id,status`;
+const betaBefore = oneRow(await api(beta, betaCustomerPath), 'Beta own customer');
+assert.deepEqual(betaBefore, { id: betaCustomerId, project_id: betaProject, status: 'active' });
+
+const isolationFailures = [];
+const foreignRead = await api(alpha, `customers?id=eq.${betaCustomerId}&select=id`, 'GET');
+try {
+  assertEmpty(foreignRead, 'Alpha cross-tenant customer SELECT must return empty (RLS)');
+  console.log(`TICKET-15 Alpha customer SELECT: HTTP ${foreignRead.status} ${foreignRead.raw}`);
+} catch (error) {
+  isolationFailures.push(error);
+}
+
+// TICKET-14: distinguish project authorization from the customer/project binding.
+for (const [label, actor, projectId, expectedMessage] of [
+  ['Alpha / Beta project', alpha, betaProject, 'CUSTOMER_WRITE_FORBIDDEN'],
+  ['PM / Beta project', projectManager, betaProject, 'CUSTOMER_WRITE_FORBIDDEN'],
+  ['PM / Alpha project', projectManager, alphaProject, 'CUSTOMER_NOT_FOUND'],
+]) {
+  const denied = await rpc(actor, 'mizan_toggle_customer_status', {
+    p_project_id: projectId,
+    p_customer_id: betaCustomerId,
+    p_status: 'suspended',
+  });
+  console.log(`TICKET-14 ${label}: HTTP ${denied.status} ${denied.raw}`);
+  try {
+    assert.ok(denied.status >= 400 && denied.status < 500, `${label}: HTTP ${denied.status}`);
+    assert.equal(denied.error?.code, 'P0001', label);
+    assert.equal(denied.error.message, expectedMessage, label);
+    const betaAfter = oneRow(await api(beta, betaCustomerPath), `${label}: Beta customer after RPC`);
+    assert.deepEqual(betaAfter, betaBefore, `${label}: Beta customer changed`);
+  } catch (error) {
+    isolationFailures.push(error);
+  }
+}
 
 const meterPath = `meters?id=eq.${fixtureId('00000000-0000-4000-8000-000000000941')}&select=id`;
 const deniedMeterDelete = await api(projectManager, meterPath, 'DELETE');
@@ -353,4 +390,5 @@ assertEmpty(await api(central, `projects?id=eq.${disposableProject}&select=id`, 
 assert.equal(oneRow(await api(admin, `projects?id=eq.${disposableProject}&select=id`, 'DELETE'),
   'platform admin project delete').id, disposableProject);
 
+if (isolationFailures.length) throw new AggregateError(isolationFailures, 'Customer isolation checks failed');
 console.log('A3 Auth behavior: PASS — cross-tenant isolation, Central boundaries, preserved B interaction, project_manager operations, Maker-Checker with separate Auth sessions.');

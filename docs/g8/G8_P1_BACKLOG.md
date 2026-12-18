@@ -143,13 +143,11 @@
 - Remediation: Include `font:`, `<style>`, and inline style checks in future CSS audits.
 
 ## G8-P2-TICKET-13: PDF extraction tests for Billing/Maintenance
-- Status: OPEN — P2
-- Finding: Billing (`invoice-print.ts`) and Maintenance (`maintenance-print.ts`) Playwright tests check DOM only; no `emulateMedia({ media: 'print' })`, PDF generation, or `pdftotext` extraction.
-- Impact: PDF text integrity for Billing and Maintenance remains `UNVERIFIED`.
-- Remediation: Add PDF extraction coverage mirroring the Reports print test.
+- Status: CLOSED (verified with explicit Arabic PDF variants, see TICKET-17)
+- Verification: The six print tests passed locally (`PLAYWRIGHT_EXIT=0`). Billing and Maintenance generate PDFs in print mode and use `pdftotext -layout` to check Arabic labels, the customer identity at issuance, the meter serial, the work description and the work order number.
 
 ## G8-P2-TICKET-14: Cross-tenant RPC tests missing from a3_rls_authorization
-- Status: OPEN — P2
+- Status: CLOSED (verified: AUTHORIZATION_EXIT=0, 400 CUSTOMER_WRITE_FORBIDDEN / CUSTOMER_NOT_FOUND)
 - Date: 2026-12-18
 - Finding: Scan of `supabase/tests/a3_rls_authorization.integration.mjs` (356 lines) found 0 cross-tenant RPC tests.
   TICKET-06 (migration 20261221001002) moved customer status writes to RPC (`mizan_toggle_customer_status`),
@@ -164,7 +162,7 @@
 - Priority: P2 (security coverage gap)
 
 ## G8-P2-TICKET-15: Cross-tenant customer SELECT tests missing from a3_rls_authorization
-- Status: OPEN — P2
+- Status: CLOSED (verified: AUTHORIZATION_EXIT=0, HTTP 200 [])
 - Date: 2026-12-18
 - Finding: No cross-tenant SELECT test on `public.customers` for subtenant isolation.
   Before TICKET-06: cross-tenant customer isolation was tested implicitly via direct PATCH
@@ -178,3 +176,22 @@
     'Alpha cross-tenant customer SELECT must return empty (RLS)'
   );
 - Priority: P2 (security coverage gap)
+
+## G8-P3-TICKET-16: Vercel team membership blocks secondary project deployments
+- Status: OPEN — P3 (informational / non-production)
+- Date: 2026-12-18
+- Finding: Secondary Vercel GitHub status checks `Vercel – mizanafter` and `Vercel – mizanafter-gojh` report `failure` due to team membership restrictions. Production project `mizanafterv1` (`mizanafterv1.vercel.app`) deploys cleanly and is `READY`.
+- Impact: No impact on production (`mizanafterv1`). Causes noisy red status checks on PRs/commits.
+- Remediation: Resolve team membership if those secondary projects are active, or unlink/remove them from Vercel if legacy.
+
+## G8-P3-TICKET-17: Arabic PDF text extraction (pdftotext) lam-alef reversal
+- Status: DEFERRED (upstream tool limitation)
+- Priority: P3 (informational)
+- Date: 2026-12-18
+- Finding: `pdftotext` (poppler) extracts some Arabic lam-alef ligatures in reversed order.
+  Examples from TICKET-13 tests:
+  - "إصلاح" → "إصالح"
+  - "استهلاك" → "استهالك"
+  - "الإصدار" → "اإلصدار"
+- Impact: Reversed letter order affects searches and copied text. DOM visibility checks do not establish how the PDF looks in a viewer.
+- Workaround: `containsArabicVariant` in `tests/onboarding/g8-remediation.spec.ts` accepts only the canonical and observed forms of the three phrases above. Other text comparisons retain their exact spelling.

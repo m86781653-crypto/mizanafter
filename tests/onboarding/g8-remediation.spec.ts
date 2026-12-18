@@ -2,6 +2,25 @@ import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+/**
+ * pdftotext (poppler) has a known limitation with Arabic lam-alef
+ * ligatures: sequences like "لا"/"لإ"/"لأ" extract reversed.
+ * DOM visibility is checked separately via toBeVisible.
+ * Use explicit variants per known string (no global regex —
+ * global ال→لا corrupts definite article in correct forms).
+ * See TICKET-17.
+ */
+const ARABIC_PDF_VARIANTS: Record<string, string[]> = {
+  'إصلاح المضخة':        ['إصلاح المضخة', 'إصالح المضخة'],
+  'فاتورة استهلاك مياه': ['فاتورة استهلاك مياه', 'فاتورة استهالك مياه'],
+  'المشترك وقت الإصدار': ['المشترك وقت الإصدار', 'المشترك وقت اإلصدار'],
+};
+
+function containsArabicVariant(text: string, canonical: string): boolean {
+  const variants = ARABIC_PDF_VARIANTS[canonical] ?? [canonical];
+  return variants.some(v => text.includes(v));
+}
+
 const user = {
   id: '00000000-0000-4000-8000-000000008000',
   aud: 'authenticated', role: 'authenticated', email: 'g8-field@example.test',
@@ -231,7 +250,18 @@ test('G8 report details include the last second of the selected Aden business da
   await expect(popup.locator('div.footer')).toHaveText('تم إنشاء التقرير من MIZAN AI — بيانات حية — ليست لقطة إغلاق معتمدة');
 });
 
-test('G8 maintenance cards and printed memos display Arabic enum labels', async ({ page }) => {
+async function extractArabicPdf(popup: Page, path: string) {
+  await popup.emulateMedia({ media: 'print' });
+  await expect(popup.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(popup.locator('html')).toHaveAttribute('lang', 'ar');
+  await popup.evaluate(async () => { await document.fonts.ready; });
+  const pdf = await popup.pdf({ preferCSSPageSize: true, path });
+  const text = execFileSync('pdftotext', ['-layout', '-', '-'], { input: pdf, encoding: 'utf8' });
+  // Poppler inserts bidirectional layout controls and column padding.
+  return text.normalize('NFKC').replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ');
+}
+
+test('G8 maintenance cards and printed memos display Arabic enum labels', async ({ page }, testInfo) => {
   await openFieldHome(page);
   await page.getByRole('button', { name: 'التشغيل والصيانة', exact: true }).click();
   await page.getByRole('button', { name: 'أوامر الصيانة', exact: true }).click();
@@ -251,6 +281,13 @@ test('G8 maintenance cards and printed memos display Arabic enum labels', async 
   await expect(popup.getByRole('row', { name: /الأولوية.*متوسطة/ })).toBeVisible();
   await expect(popup.getByText('مشرف التشغيل والصيانة', { exact: true })).toBeVisible();
   await expect(popup.locator('body')).not.toContainText(/corrective|medium/);
+  const text = await extractArabicPdf(popup, testInfo.outputPath('work-order-memo-rtl.pdf'));
+  expect.soft(text).toContain('مذكرة أمر صيانة ميداني');
+  expect.soft(containsArabicVariant(text, workOrder.description)).toBe(true);
+  expect.soft(text).toContain('مشرف التشغيل والصيانة');
+  expect.soft(text).toContain(workOrder.work_order_number);
+  expect.soft(text).not.toMatch(/corrective|medium/);
+  await popup.close();
 });
 
 
@@ -314,7 +351,7 @@ test('G8 records a calibrated tank height and displays the governed history', as
   });
 });
 
-test('G8 invoice print uses issuance identity and not the current customer projection', async ({ page }) => {
+test('G8 invoice print uses issuance identity and not the current customer projection', async ({ page }, testInfo) => {
   await openFieldHome(page);
   await page.route('https://test.supabase.co/rest/v1/invoices?*', route => route.fulfill({
     headers: { 'content-range': '0-0/1', 'access-control-expose-headers': 'content-range' },
@@ -353,6 +390,13 @@ test('G8 invoice print uses issuance identity and not the current customer proje
   await expect(printed.getByText('اسم المشترك الحالي')).toHaveCount(0);
   await expect(printed.getByText('SERIAL-HIST')).toBeVisible();
   await expect(printed.getByText('القيمة قبل التقريب (ر.ي)')).toBeVisible();
+  const text = await extractArabicPdf(printed, testInfo.outputPath('invoice-rtl.pdf'));
+  expect.soft(containsArabicVariant(text, 'فاتورة استهلاك مياه')).toBe(true);
+  expect.soft(containsArabicVariant(text, 'المشترك وقت الإصدار')).toBe(true);
+  expect.soft(text).toContain('إجمالي الفاتورة');
+  expect.soft(text).toContain('SERIAL-HIST');
+  expect.soft(text).not.toContain('اسم المشترك الحالي');
+  await printed.close();
 });
 
 
