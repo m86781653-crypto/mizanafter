@@ -208,20 +208,35 @@ assert.equal(centralInterruptions.length, 1,
   'the explicitly preserved B service-interruption SELECT policy must remain effective');
 
 // Project-manager authorization through Auth, including preserved table-grant denials.
-const updatedCustomer = oneRow(
-  await api(projectManager, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000942')}&select=id,notes`, 'PATCH', {
-    notes: 'Project-manager update through preserved update-policy composition',
-  }),
-  'project_manager customer update'
-);
-assert.ok(updatedCustomer.id, 'project_manager customer update did not return the affected row');
+// direct UPDATE denied per TICKET-06 (migration 20261221001002 / OBS-T06-05)
+const customerId = fixtureId('00000000-0000-4000-8000-000000000942');
+const deniedCustomerUpdate = await api(projectManager, `customers?id=eq.${customerId}&select=id,notes`, 'PATCH', {
+  notes: 'Project-manager direct customer update must not pass',
+});
+assert.equal(deniedCustomerUpdate.status, 403, 'project-manager direct customer UPDATE must be denied');
 
-assertEmpty(
-  await api(alpha, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000948')}&select=id,notes`, 'PATCH', {
-    notes: 'cross-tenant write must not pass',
-  }),
-  'Alpha cross-tenant customer update through preserved B policy'
-);
+// Restore the active payment customer before the downstream checks.
+for (const status of ['suspended', 'active']) {
+  const updated = await rpc(projectManager, 'mizan_toggle_customer_status', {
+    p_project_id: alphaProject,
+    p_customer_id: customerId,
+    p_status: status,
+  });
+  assert.equal(updated.status, 200, `project-manager customer status RPC failed (HTTP ${updated.status})`);
+  assert.equal(updated.data?.customer?.id, customerId, 'customer status RPC returned the wrong customer');
+  assert.equal(updated.data.customer.project_id, alphaProject, 'customer status RPC returned the wrong project');
+  assert.equal(updated.data.customer.status, status, 'customer status RPC returned the wrong status');
+  const persisted = oneRow(await api(projectManager, `customers?id=eq.${customerId}&select=status`),
+    'project_manager customer after status RPC');
+  assert.equal(persisted.status, status, 'customer status change was not persisted');
+}
+
+// cross-tenant direct UPDATE denied per TICKET-06 (migration 20261221001002 / OBS-T06-05)
+// Note: cross-tenant isolation via SELECT covered by TICKET-15; via RPC by TICKET-14
+const deniedCrossTenantUpdate = await api(alpha, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000948')}&select=id,notes`, 'PATCH', {
+  notes: 'cross-tenant write must not pass',
+});
+assert.equal(deniedCrossTenantUpdate.status, 403, 'Alpha cross-tenant customer direct UPDATE must be denied per TICKET-06');
 
 const meterPath = `meters?id=eq.${fixtureId('00000000-0000-4000-8000-000000000941')}&select=id`;
 const deniedMeterDelete = await api(projectManager, meterPath, 'DELETE');

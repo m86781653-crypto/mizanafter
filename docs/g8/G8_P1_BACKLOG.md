@@ -123,3 +123,58 @@
 - **Finding (owner-supplied):** Chromium 140.0.7339.0 fails CSS font loading for Cairo Variable (`NetworkError`), while direct `FontFace + ArrayBuffer` loading succeeds. Root cause of the CSS path remains unresolved; named Arabic fallback stack (`PR #152`) mitigates the zero-height rendering collapse.
 - **Merged SHA:** `f5bc3a81fa360ecf22bdf0c8f07e15957b262214` ([PR #152](https://github.com/m86781653-crypto/mizanafter/pull/152)).
 - **Evidence boundary:** PR documents local operational-cycle and period-closure passes on Chromium 140.0.7339.0; no independent reproduction of the font-loading diagnosis or production runtime verification in this round. No new conformance closure claimed.
+
+## G8-P3-TICKET-10: Edge Function boot blocked by sandbox DNS
+- Status: DEFERRED (environmental)
+- Priority: P3 (tool limitation)
+- Date: 2026-12-18
+- Finding: Edge Runtime fails to load `@supabase/server` from `registry.npmjs.org` (`503 BOOT_ERROR`, `Temporary failure in name resolution`).
+- Impact: Storage Edge Function authorization tests blocked in sandbox.
+- Workaround: Run on an authorized environment with DNS access.
+
+## G8-P3-TICKET-11: Centralize Arabic font-family fallback stack
+- Status: OPEN — P3
+- Finding: Font stack duplicated in 5 places (`src/index.css:10`, `tailwind.config.js:7-8`, `src/lib/report-print.ts:23`, `src/lib/invoice-print.ts:4`, `src/lib/maintenance-print.ts:5`).
+- Remediation: Extract to a single shared constant (e.g., `src/lib/fonts.ts`) and reuse.
+
+## G8-P3-TICKET-12: Audit for font shorthand / inline style blocks
+- Status: OPEN — P3
+- Finding: Initial `grep` on `font-family` missed `invoice-print.ts` and `maintenance-print.ts` because they use CSS `font:` shorthand.
+- Remediation: Include `font:`, `<style>`, and inline style checks in future CSS audits.
+
+## G8-P2-TICKET-13: PDF extraction tests for Billing/Maintenance
+- Status: OPEN — P2
+- Finding: Billing (`invoice-print.ts`) and Maintenance (`maintenance-print.ts`) Playwright tests check DOM only; no `emulateMedia({ media: 'print' })`, PDF generation, or `pdftotext` extraction.
+- Impact: PDF text integrity for Billing and Maintenance remains `UNVERIFIED`.
+- Remediation: Add PDF extraction coverage mirroring the Reports print test.
+
+## G8-P2-TICKET-14: Cross-tenant RPC tests missing from a3_rls_authorization
+- Status: OPEN — P2
+- Date: 2026-12-18
+- Finding: Scan of `supabase/tests/a3_rls_authorization.integration.mjs` (356 lines) found 0 cross-tenant RPC tests.
+  TICKET-06 (migration 20261221001002) moved customer status writes to RPC (`mizan_toggle_customer_status`),
+  but no test verifies that an RPC call targeting another tenant's customer is rejected.
+- Test file has RPC infrastructure (`rpc()` helper at line 150-152) but no cross-tenant RPC invocation.
+- Impact: Cross-tenant RPC isolation is not verified. RPC callers with a valid session could
+  potentially affect another tenant's resources if RPC itself lacks tenant checks.
+- Remediation: Add cross-tenant RPC tests for critical RPCs:
+  - `mizan_toggle_customer_status` (Alpha attempts on Beta's customer)
+  - `mizan_record_payment` (cross-tenant)
+  - Others as identified
+- Priority: P2 (security coverage gap)
+
+## G8-P2-TICKET-15: Cross-tenant customer SELECT tests missing from a3_rls_authorization
+- Status: OPEN — P2
+- Date: 2026-12-18
+- Finding: No cross-tenant SELECT test on `public.customers` for subtenant isolation.
+  Before TICKET-06: cross-tenant customer isolation was tested implicitly via direct PATCH
+  (expected 200 + empty rows — RLS blocked).
+  After TICKET-06: direct PATCH returns 403 uniformly (privilege revocation), so RLS-based
+  isolation on customers is no longer tested through this path.
+- Impact: RLS isolation on customers table (Alpha cannot SELECT Beta's customer) is not directly verified.
+- Remediation: Add cross-tenant SELECT test:
+  assertEmpty(
+    await api(alpha, `customers?id=eq.${fixtureId('00000000-0000-4000-8000-000000000948')}&select=id`, 'GET'),
+    'Alpha cross-tenant customer SELECT must return empty (RLS)'
+  );
+- Priority: P2 (security coverage gap)
