@@ -204,3 +204,43 @@
 - GitHub annotation on all six jobs: “The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings”
 - Impact: WP06 remains blocked. The workflows produced no test results.
 - Next action: Restore hosted CI or validate equivalent checks on an approved alternative CI service or self-hosted runner. Any institutional waiver must explicitly document its scope and approval.
+
+## G8-P0-TICKET-19: Complete 6 P0 PARTIAL Reference Requirements
+- Status: OPEN — P0
+- Date: 2026-12-19
+- Owner: Mofeed Alsalami
+- Finding: 6 P0 reference requirements are PARTIAL:
+  P0-07, P0-11, P0-12, P0-17, P0-18, P0-21
+- Remediation: See audit report for specific gaps.
+- Priority: P0
+
+## G8-P1-TICKET-20: Complete 10 P1 PARTIAL Reference Requirements
+- Status: OPEN — P1
+- Date: 2026-12-19
+- Owner: Mofeed Alsalami
+- Finding: 10 P1 reference requirements are PARTIAL:
+  P1-01, P1-02, P1-06, P1-08, P1-09, P1-10, P1-12, P1-13, P1-14, P1-15
+- Remediation: Complete gaps per audit report.
+- Priority: P1
+
+## G8-P0-TICKET-21: Verify 3 IMPLEMENTED Reference Requirements (Quick Wins)
+- Status: OPEN — P0
+- Date: 2026-12-19
+- Owner: Mofeed Alsalami
+- Finding: 3 reference requirements classified IMPLEMENTED (static evidence):
+  P0-08, P0-09, P0-10
+- Action: Run corresponding tests to verify. If pass → confirm CLOSED.
+- Tests: 077, 090, 093, period-closure.spec.ts
+- Owner: Codex Cloud (parallel task)
+- Priority: P0
+
+## G8-P0-TICKET-22: PostGIS spatial_ref_sys — Harden Before Client Delivery
+- Status: DEFERRED — Pre-Delivery Milestone
+- Priority: P0 (Pre-Delivery Blocker)
+- Date: 2026-12-19
+- Owner: Mofeed Alsalami
+- Finding: AUD-DB-001 — public.spatial_ref_sys RLS=false, anon+authenticated write privileges
+- Deferral Rationale: PostGIS will be fully activated before client delivery
+- Pre-Delivery: Activate → Verify → REVOKE writes → Keep SELECT
+- Blocking: NO for dev, YES for final delivery
+- Monitoring: log write attempts until fixed
