@@ -224,13 +224,15 @@
 - Priority: P1
 
 ## G8-P0-TICKET-21: Verify 3 IMPLEMENTED Reference Requirements (Quick Wins)
-- Status: OPEN — P0
+- Status: CLOSED — VERIFIED
 - Date: 2026-12-19
 - Owner: Mofeed Alsalami
 - Finding: 3 reference requirements classified IMPLEMENTED (static evidence):
   P0-08, P0-09, P0-10
 - Action: Run corresponding tests to verify. If pass → confirm CLOSED.
 - Tests: 077, 090, 093, period-closure.spec.ts
+- Evidence: PR #159 merged (`7a3ebb610047dac8d27af05520021a4c255b2290`), SQL 077: 37/37 PASS (I1–I5), SQL 090: 32/32 PASS, SQL 093: 35/35 PASS, Playwright period-closure: 1/1 PASS.
+- Evidence boundary: Execution results supplied and approved by the owner; PR #159 merge and its reported SQL 077 result verified from GitHub metadata. Independent test re-execution in this documentation round: NOT VERIFIED.
 - Owner: Codex Cloud (parallel task)
 - Priority: P0
 
