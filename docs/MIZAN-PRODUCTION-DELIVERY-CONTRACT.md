@@ -136,3 +136,205 @@ The current owner-approved production release branch is `main`.
 Historical audit reference: `feature/production-operational-governance-final`.
 
 Its review PR is intentionally separate from `main`. Production deployment must not be treated as updated until the branch is merged and a new production deployment is verified.
+
+## 13. Reference-based clauses (proposed)
+
+Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce the owner-supplied 2026-12-19 Crosswalk static classifications; test declarations are not test execution. Existing historical accounting is preserved.
+
+### §13.1 — P0-07 — تحديث الحالة الحالية عند توفر المعلومة الموثوقة، دون انتظار إغلاق الفترة.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L565
+- Priority: P0
+- Implementation Status: PARTIAL
+- Evidence: supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:783 — private.mizan_bill_reviewed_reading; supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:809 — private.mizan_issue_invoice_for_reading
+- Test Coverage: supabase/tests/090_wp_closure_and_baseline_contract.test.sql:68 — One immediate source-bound invoice — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Selected live billing path only.
+
+### §13.2 — P0-08 — عدم إعادة كتابة النتائج التاريخية المثبتة بسبب تغير الحالة الحالية.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L566
+- Priority: P0
+- Implementation Status: IMPLEMENTED
+- Evidence: supabase/migrations/20261207210000_section6_project_period_closure.sql:31 — PERIOD_CLOSURE_IMMUTABLE; supabase/migrations/20261207210000_section6_project_period_closure.sql:36 — mizan_period_closure_immutable
+- Test Coverage: supabase/tests/077_project_period_closure_contract.test.sql:52 — even owner UPDATE rejected; supabase/tests/093_wp_deep_reporting_snapshot_contract.test.sql:49 — DEEP-T11 immutable historical cost survives live edit; supabase/tests/090_wp_closure_and_baseline_contract.test.sql:165 — Full snapshot and carry-forward remain unchanged; tests/e2e/period-closure.spec.ts:25 — report UI closes a period and opens the next from the frozen operational and financial state — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Static classification only.
+
+### §13.3 — P0-09 — إغلاق الفترة مع تثبيت نتائجها وتحديد الحالات المستمرة.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L567
+- Priority: P0
+- Implementation Status: IMPLEMENTED
+- Evidence: supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:104 — public.mizan_close_project_period; supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:205 — closing_result, carry_forward
+- Test Coverage: supabase/tests/077_project_period_closure_contract.test.sql:39 — close refuses to strand an unresolved receipt; supabase/tests/093_wp_deep_reporting_snapshot_contract.test.sql:44 — DEEP-T11 certified report equals saved snapshot; tests/e2e/period-closure.spec.ts:25 — report UI closes a period and opens the next from the frozen operational and financial state — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Static classification only.
+
+### §13.4 — P0-10 — بناء افتتاحية الفترة التالية من النتائج المستمرة مع مصدر قابل للتتبع.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L568
+- Priority: P0
+- Implementation Status: IMPLEMENTED
+- Evidence: supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:221 — public.mizan_get_project_period_closure; supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:249 — previous.carry_forward
+- Test Coverage: supabase/tests/077_project_period_closure_contract.test.sql:46 — only latest open invoice balance is carried; supabase/tests/090_wp_closure_and_baseline_contract.test.sql:153 — Next period inherits open work, service outage and the running cycle by identity; tests/e2e/period-closure.spec.ts:25 — report UI closes a period and opens the next from the frozen operational and financial state — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Static classification only.
+
+### §13.5 — P0-11 — منع فقد بيانات العمل الميداني عند انقطاع الاتصال.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L569
+- Priority: P0
+- Implementation Status: PARTIAL
+- Evidence: src/lib/mirrorOfflineDb.ts:66 — idbAddQueueWithPhoto; src/lib/mirrorOfflineDb.ts:108 — idbDeleteOwnedQueueWithPhoto
+- Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:184 — real browser IndexedDB preserves photo and stable id across reload after committed RPC response is lost; tests/mrx-browser/mrx-browser-runtime.spec.ts:396 — real browser IndexedDB abort rolls back queue and photo as one transaction — execution NOT VERIFIED
+- Discovery Plan: docs/g8/CC_03_DISCOVERY_PLAN.md:49 — §11.8 — including offline/reconnect paths
+- Evidence boundary: Field acceptance on actual devices remains NOT VERIFIED.
+
+### §13.6 — P0-12 — مزامنة آمنة ومعالجة واضحة للتكرار والتعارض.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L570
+- Priority: P0
+- Implementation Status: PARTIAL
+- Evidence: src/lib/mirrorSync.ts:11 — QueueStatus; src/lib/mirrorSync.ts:289 — conflictReason; src/lib/mirrorSync.ts:299 — retry_count
+- Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:216 — real browser IndexedDB recovers after storage commits an upload but its response is lost; tests/mrx-browser/mrx-browser-runtime.spec.ts:371 — online reconnection automatically retries the durable capture with the same id — execution NOT VERIFIED
+- Discovery Plan: docs/g8/CC_03_DISCOVERY_PLAN.md:49 — §11.8 — including offline/reconnect paths
+- Evidence boundary: Full operational conflict and retry acceptance remains NOT VERIFIED.
+
+### §13.7 — P0-17 — النسخ الاحتياطي والاستعادة قابلة للإثبات قبل الاعتماد الإنتاجي.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L575
+- Priority: P0
+- Implementation Status: PARTIAL
+- Evidence: scripts/ci/backup-dr.sh:185 — pg_dump; scripts/ci/backup-dr.sh:221 — Rehearse from the encrypted artifact; docs/g7/03_BACKUP_STRATEGY.md:37 — Restore Snapshot A to isolated staging
+- Test Coverage: scripts/ci/backup-dr.sh:226 — sha256sum --quiet --strict --check SHA256SUMS — execution NOT VERIFIED
+- Discovery Plan: docs/g8/CC_03_DISCOVERY_PLAN.md:56 — §11.9 — backup/restore
+- Evidence boundary: Script and planned restore only; production recovery proof remains NOT VERIFIED.
+
+### §13.8 — P0-18 — حالات الفشل لا تُنتج نجاحًا كاذبًا ولا تفقد السياق.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L576
+- Priority: P0
+- Implementation Status: PARTIAL
+- Evidence: src/lib/mirrorSync.ts:302 — status: rejected ? "rejected" : "failed"; src/pages/SupervisoryReportsPage.tsx:115 — role="alert"
+- Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:306 — real browser IndexedDB retains evidence after a persistent meter-state rejection without fabricating success; src/lib/report-utils.test.ts:12 — fails closed when an API row limit truncates a report dataset — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Selected failure paths only.
+
+### §13.9 — P0-21 — كل AI ذي أثر مهم لديه نقطة مراجعة بشرية أو ضابط بديل مناسب.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L579
+- Priority: P0
+- Implementation Status: PARTIAL
+- Evidence: supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:783 — private.mizan_bill_reviewed_reading; supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:823 — EXECUTE FUNCTION private.mizan_bill_reviewed_reading()
+- Test Coverage: supabase/tests/090_wp_closure_and_baseline_contract.test.sql:94 — Manager approval attributed; tests/mrx-browser/mrx-browser-runtime.spec.ts:288 — manual fallback capture syncs through the governed exception method with required human reason and retained photo — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Reading review only; all high-impact AI paths remain NOT VERIFIED.
+
+### §13.10 — P1-01 — خط أساس واضح للمشاريع القائمة ومتابعة تطور المشاريع الجديدة.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L583
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: src/pages/ProjectsPage.tsx:104 — p_established_date; src/pages/ProjectsPage.tsx:102 — p_design_capacity
+- Test Coverage: supabase/tests/084_wave4_supervisory_contract.test.sql:33 — valid Taiz provisioning succeeds — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Comprehensive project baselines and longitudinal tracking remain NOT VERIFIED.
+
+### §13.11 — P1-02 — التمييز بين القدرة التصميمية والتشغيلية والفعلية عند توفرها.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L584
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: src/pages/ProjectsPage.tsx:178 — الطاقة التصميمية المسجلة; src/pages/ProjectsPage.tsx:216 — p.operational_capacity
+- Test Coverage: supabase/tests/084_wave4_supervisory_contract.test.sql:35 — provisioning keeps the engineering design capacity — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Actual capacity distinction remains NOT VERIFIED.
+
+### §13.12 — P1-06 — رؤية مجمعة متعددة المشاريع مع نزول للمصدر حسب الصلاحية.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L588
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: src/pages/SupervisoryReportsPage.tsx:74 — mizan_central_supervisory_report; src/pages/SupervisoryReportsPage.tsx:75 — p_project_id:project || null; src/pages/SupervisoryReportsPage.tsx:125 — ملخص المحفظة
+- Test Coverage: supabase/tests/084_wave4_supervisory_contract.test.sql:20 — central reports only the active direct child; supabase/tests/084_wave4_supervisory_contract.test.sql:22 — explicit outside scope returns no row — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Authorized drill-down to all relevant sources remains NOT VERIFIED.
+
+### §13.13 — P1-08 — وصولية وفق WCAG 2.2 على المسارات الأساسية.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L590
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: src/pages/SupervisoryReportsPage.tsx:104 — aria-pressed; src/pages/SupervisoryReportsPage.tsx:115 — role="alert"; src/pages/SupervisoryReportsPage.tsx:116 — role="status"
+- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: WCAG 2.2 evaluation remains NOT VERIFIED.
+
+### §13.14 — P1-09 — أداء مناسب للشبكات والأجهزة المحدودة.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L591
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: public/mizan-offline.js:1 — mizan-offline-v4; public/mizan-offline.js:37 — cache.addAll(APP_SHELL); src/lib/registerOffline.ts:4 — navigator.serviceWorker.register
+- Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:371 — online reconnection automatically retries the durable capture with the same id — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Related offline test only; performance benchmarks remain NOT VERIFIED.
+
+### §13.15 — P1-10 — مراقبة حداثة البيانات وأخطاء المزامنة والأداء والتكاليف.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L592
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: docs/g7/04_MONITORING_PLAN.md:15 — Metrics to watch (72 hours after deployment); docs/g7/04_MONITORING_PLAN.md:24 — mizan_operational_report errors; src/lib/mirrorSync.ts:91 — retry_count
+- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Deployed freshness, sync, performance and cost monitoring remain NOT VERIFIED.
+
+### §13.16 — P1-12 — تقييم مستمر لجودة AI ومعدلات التصحيح البشري.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L594
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: src/pages/CopilotPage.tsx:127 — msg.source.generated_at; src/lib/copilot-numeric-verification.test.ts:18 — fails closed if any numeric claim is wrong, missing, relabelled, or accompanied by model prose
+- Test Coverage: src/lib/copilot-numeric-verification.test.ts:18 — fails closed if any numeric claim is wrong, missing, relabelled, or accompanied by model prose; src/lib/copilot-source-attribution.test.ts:17 — accepts valid provenance and maps source IDs to Arabic labels — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Continuous AI quality and human correction-rate measurements remain NOT VERIFIED.
+
+### §13.17 — P1-13 — دليل استجابة للحوادث واستعادة الخدمة.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L595
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: docs/g7/02_R2_EMERGENCY_RUNBOOK.md:3 — When to authorize R2; docs/g7/02_R2_EMERGENCY_RUNBOOK.md:35 — If execution fails, stop.; docs/g7/02_R2_EMERGENCY_RUNBOOK.md:54 — If R2 fails after starting
+- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Comprehensive incident and recovery rehearsal remains NOT VERIFIED.
+
+### §13.18 — P1-14 — تصدير آمن للبيانات/التقارير المطلوبة واستمرارية عند تغيير المورد.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L596
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: src/lib/report-utils.ts:43 — serializeCsv; src/lib/report-utils.ts:46 — Spreadsheet formula injection is relevant to untrusted text; src/pages/SupervisoryReportsPage.tsx:123 — window.print()
+- Test Coverage: src/lib/report-utils.test.ts:39 — quotes delimiters, escapes quotes, and neutralizes spreadsheet formulas in text cells — execution NOT VERIFIED
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Complete authorized export and provider portability remain NOT VERIFIED.
+
+### §13.19 — P1-15 — توثيق القرارات والتغييرات وإصدارات القواعد المهمة.
+
+- Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L597
+- Priority: P1
+- Implementation Status: PARTIAL
+- Evidence: docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md:10 — D-012 — Four operational roles per child water-project tenant; docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md:30 — Required follow-through; docs/mizanbaseline/MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.0.md:4 — OPEN
+- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
+- Discovery Plan: NO DIRECT EVIDENCE
+- Evidence boundary: Complete synchronization of decision sources remains NOT VERIFIED.
+
+## Contract Extension — 2026-12-19
+
+- Total clauses: 95 (76 original + 19 reference-based)
+- Added: 19 (P0-07 to P0-21, P1-01 to P1-15)
+- Rationale: Align contract with MIZAN_Master_Product_Reference_v1.0 §17
+- Status: PROPOSED — pending owner approval
+- Conformance: 50/76 (historical) → 53/95 (proposed)
