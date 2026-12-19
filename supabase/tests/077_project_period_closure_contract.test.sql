@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(37);
 
 INSERT INTO public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) VALUES
   ('00000000-0000-4000-8000-000000007701','SECTION6 central','main_tenant','active',NULL),
@@ -69,6 +69,30 @@ SELECT is(public.mizan_get_project_period_closure('00000000-0000-4000-8000-00000
 SELECT is(public.mizan_get_project_period_closure('00000000-0000-4000-8000-000000007703','2025-01-02')->'opening'->'state',(current_setting('section6.first')::jsonb)->'carry_forward','next opening uses closing state, not a fresh live read');
 SELECT is(public.mizan_close_project_period('00000000-0000-4000-8000-000000007703','2025-01-02','2025-01-03')->>'previous_closure_id',(current_setting('section6.first')::jsonb)->>'id','second close persists predecessor link');
 RESET ROLE;
+SELECT ok(opening_source IS NOT NULL AND opening_source <> 'null'::jsonb,
+  'P0-10 I1: first opening source is neither SQL nor JSON null')
+FROM private.mizan_project_period_closures
+WHERE project_id='00000000-0000-4000-8000-000000007703' AND period_start='2025-01-01' AND period_end='2025-01-02';
+SELECT is(opening_source->>'kind', 'initial_project_period',
+  'P0-10 I2/I3: first closure identifies the initial project period')
+FROM private.mizan_project_period_closures
+WHERE project_id='00000000-0000-4000-8000-000000007703' AND period_start='2025-01-01' AND period_end='2025-01-02';
+SELECT ok(NOT (opening_source ? 'previous_closure_id'),
+  'P0-10 I3: first opening source omits the predecessor key')
+FROM private.mizan_project_period_closures
+WHERE project_id='00000000-0000-4000-8000-000000007703' AND period_start='2025-01-01' AND period_end='2025-01-02';
+SELECT is(opening_source->>'kind', 'previous_closure',
+  'P0-10 I2/I4: second closure identifies a previous closure')
+FROM private.mizan_project_period_closures
+WHERE project_id='00000000-0000-4000-8000-000000007703' AND period_start='2025-01-02' AND period_end='2025-01-03';
+SELECT is((opening_source->>'previous_closure_id')::uuid, ((current_setting('section6.first')::jsonb)->>'id')::uuid,
+  'P0-10 I4: second opening source points to the first closure UUID')
+FROM private.mizan_project_period_closures
+WHERE project_id='00000000-0000-4000-8000-000000007703' AND period_start='2025-01-02' AND period_end='2025-01-03';
+SELECT ok((opening_source->>'previous_closure_id')::uuid IS NOT DISTINCT FROM previous_closure_id::uuid,
+  'P0-10 I5: second opening source agrees with the predecessor column')
+FROM private.mizan_project_period_closures
+WHERE project_id='00000000-0000-4000-8000-000000007703' AND period_start='2025-01-02' AND period_end='2025-01-03';
 SELECT is((SELECT count(*) FROM public.audit_logs WHERE project_id='00000000-0000-4000-8000-000000007703' AND action='PROJECT_PERIOD_CLOSED'),2::bigint,'one audit event per period, no duplicate on retry');
 SELECT * FROM finish();
 ROLLBACK;
