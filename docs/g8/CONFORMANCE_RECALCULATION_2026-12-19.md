@@ -14,17 +14,24 @@
   * PARTIAL: 16 (6 P0 + 10 P1)
   * NOT_IMPLEMENTED: 0
   * NOT_VERIFIED: 0
-- Test execution: NOT VERIFIED — pending Codex verification
-- Evidence boundary: Classification counts are the owner-supplied static Crosswalk results, not verified runtime acceptance.
+- Historical Crosswalk evidence boundary: Classification counts were the owner-supplied static Crosswalk results, not verified runtime acceptance.
+- Historical test execution status: NOT VERIFIED — pending Codex verification (superseded for TICKET-21 by the owner-approved execution evidence below).
 
-## Proposed Calculations
+## Updated Conformance — Verified post-PR #159
+- Updated Conformance: 53/95 (55.79%) — Verified post-PR #159
+- TICKET-21: CLOSED — VERIFIED (P0-08, P0-09, P0-10; 3/3)
+- Evidence: PR #159 merged (`7a3ebb610047dac8d27af05520021a4c255b2290`), SQL 077: 37/37 PASS (I1–I5), SQL 090: 32/32 PASS, SQL 093: 35/35 PASS, Playwright period-closure: 1/1 PASS.
+- Evidence boundary: Execution results supplied and approved by the owner; PR #159 merge and its reported SQL 077 result verified from GitHub metadata. Independent test re-execution in this documentation round: NOT VERIFIED.
+- Historical: 50/76 (65.79%) — PRESERVED
+
+## Proposed Calculations — historical pre-closure scenarios
 - Strict: 50/95 = 52.63%
 - Moderate: 53/95 = 55.79% (50 + 3 IMPLEMENTED)
 - Progressive: 69/95 = 72.63% (if all 16 PARTIAL completed)
 
 ## Roadmap
-- Current (strict): 50/95 = 52.63%
-- Quick wins (verify 3): 53/95 = 55.79%
+- Previous strict baseline: 50/95 = 52.63%
+- Current (owner-approved verification of 3): 53/95 = 55.79%
 - Complete P0 (6): 59/95 = 62.11%
 - Complete P1 (10): 69/95 = 72.63%
 - Complete original 26 open: 95/95 = 100%
@@ -34,7 +41,7 @@ The 65.79% figure was based on 76-clause contract.
 It did not account for 19 reference requirements implemented in code
 but not documented in contract. This is a documentation gap, not a code gap.
 
-This note refers to the contract omission; it does not negate the remaining implementation or evidence gaps in the 16 PARTIAL requirements. All calculations are proposed; 95/95 is conditional, not a release or delivery approval.
+This note refers to the contract omission; it does not negate the remaining implementation or evidence gaps in the 16 PARTIAL requirements. The pre-closure calculations are retained for traceability; 53/95 is the owner-approved updated conformance. Future milestones, including 95/95, remain conditional and are not release or delivery approval.
 
 ## PostGIS Deferral
 - TICKET-22: Harden before delivery
