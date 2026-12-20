@@ -2,7 +2,7 @@ import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { DashboardMetricChart } from '@/components/DashboardMetricChart';
 import { showMetric, percent, metric } from '@/lib/supervisory-reports';
 import { getCurrentOutstandingAmount } from '@/lib/report-utils';
-import { startAuthenticatedRealtime, subscribeWithRefresh, watchProduction } from '@/lib/realtime-subscription';
+import { startAuthenticatedRealtime, subscribeWithRefresh, watchDashboardChanges, watchProduction } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -231,6 +231,7 @@ export function DashboardPage() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, refresh)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `project_id=eq.${currentProject.id}` }, refresh)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `project_id=eq.${currentProject.id}` }, refresh);
+      const stopDashboard = watchDashboardChanges(supabase, currentProject.id, refresh);
       const stopProduction = profile?.role === 'project_manager' || profile?.role === 'central_governance'
         ? watchProduction(supabase, currentProject.id, refresh) : undefined;
       const stop = subscribeWithRefresh(channel, 'dashboard', refresh);
@@ -238,6 +239,7 @@ export function DashboardPage() {
       window.addEventListener('focus', refresh);
       return () => {
         stop();
+        stopDashboard();
         stopProduction?.();
         window.clearTimeout(scheduled);
         window.removeEventListener('focus', refresh);

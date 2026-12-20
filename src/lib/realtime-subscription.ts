@@ -59,3 +59,21 @@ export function watchProduction(
     void client.removeChannel(channel);
   };
 }
+
+/** Private invalidation for customers, faults and work orders. Never trust row data from a socket. */
+export function watchDashboardChanges(
+  client: Pick<import('@supabase/supabase-js').SupabaseClient, 'channel' | 'removeChannel'>,
+  projectId: string,
+  refresh: () => void,
+) {
+  let active = true;
+  const channel = client.channel('mizan-dashboard:' + projectId, { config: { private: true } })
+    .on('broadcast', { event: 'dashboard-changed' }, () => { if (active) refresh(); });
+  // Re-read on every join, including after a disconnect that missed signals.
+  const stop = subscribeWithRefresh(channel, 'dashboard', refresh);
+  return () => {
+    active = false;
+    stop();
+    void client.removeChannel(channel);
+  };
+}
