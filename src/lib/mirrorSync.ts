@@ -311,15 +311,26 @@ async function syncOne(item: PendingReading, ownerUserId: string) {
 }
 
 export async function syncPendingReadings(force = false) {
-  if (syncing || (typeof navigator !== "undefined" && !navigator.onLine)) return { synced: 0, failed: 0 };
+  if (syncing || globalThis.navigator?.onLine === false) return { synced: 0, failed: 0 };
   syncing = true;
   try {
     const ownerUserId = await currentSessionUserId();
-    // Serialize the read, upload, RPC and cleanup across tabs. Re-read after acquiring the lock.
-    return await navigator.locks.request("mizan-meter-sync:" + ownerUserId, async () => {
+    const sync = async () => {
+      // A different session may have become active while waiting for another tab.
       await assertCurrentSessionOwner(ownerUserId);
       return syncOwnedQueue(ownerUserId, force);
-    });
+    };
+    const locks = globalThis.navigator?.locks;
+    if (typeof locks?.request === "function") {
+      return await locks.request("mizan-meter-sync:" + ownerUserId, sync);
+    }
+    // Never substitute a process-local lock for a browser or a shared IndexedDB queue.
+    if (typeof window !== "undefined" || typeof location !== "undefined" || typeof indexedDB !== "undefined") {
+      throw new Error("MIZAN_METER_SYNC_LOCK_UNAVAILABLE");
+    }
+    // An in-memory queue in a non-browser runtime is local to this module.
+    // Await completion before releasing the single-flight guard in finally.
+    return await sync();
   } finally {
     syncing = false;
     notify();
