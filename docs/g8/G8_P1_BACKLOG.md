@@ -224,6 +224,9 @@
 - Original finding: 10 P1 reference requirements were PARTIAL.
 - P1-06 (§13.12) and P1-02 (§13.11) → VERIFIED — Contractual (PR #167).
 - P1-15 (§13.19) → VERIFIED — Contractual (v0.2.md). [Decision Log v0.2](../mizanbaseline/MIZAN_Decision_Log_v0.2.md) closes RG-04 for the repository.
+- [PR #170](https://github.com/m86781653-crypto/mizanafter/pull/170) at `e3cf2f436e7cf5681a563d8786661e0935936c05` adds local evidence for P1-14 (§13.18). Its contractual status remains **PARTIAL**. Local CSV and JSON export checks passed. Production RLS and actual provider transfer remain NOT VERIFIED.
+- Related original contract clauses [§8.4 and §7.9](CONTRACT_CONFORMANCE_FINAL_2026-12-14.md#pr-170-evidence) both remain **PARTIAL**. Full indicator boundary coverage and live Gemini replies remain NOT VERIFIED. These two clauses are outside the ten TICKET-20 requirements.
+- [PR #170 test record](CONFORMANCE_RECALCULATION_2026-12-19.md#pr-170-local-results) documents eight pre-existing Bun failures on `main` — seven at `src/lib/mirrorSync.ts:319:28` and one at `src/lib/meter-reading-lifecycle.test.ts:463:20`. The same eight names failed on the archived base and the branch.
 - Remaining PARTIAL (7): P1-01, P1-08, P1-09, P1-10, P1-12, P1-13, P1-14.
 - Remediation: Complete gaps per audit report.
 - Priority: P1

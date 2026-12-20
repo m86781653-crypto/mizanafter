@@ -336,10 +336,10 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L596
 - Priority: P1
 - Implementation Status: PARTIAL
-- Evidence: src/lib/report-utils.ts:43 — serializeCsv; src/lib/report-utils.ts:46 — Spreadsheet formula injection is relevant to untrusted text; src/pages/SupervisoryReportsPage.tsx:123 — window.print()
-- Test Coverage: src/lib/report-utils.test.ts:39 — quotes delimiters, escapes quotes, and neutralizes spreadsheet formulas in text cells — execution NOT VERIFIED
+- Evidence from [PR #170](https://github.com/m86781653-crypto/mizanafter/pull/170) at `e3cf2f436e7cf5681a563d8786661e0935936c05`. The project report checks the signed-in user, reporting role, tenant and project (`src/lib/report-export.ts:6–13`). CSV guards serialized cells and escapes delimiters and quotes (`src/lib/report-utils.ts:43–54`). The versioned `mizan.project-report.v1` JSON download selects explicit fields and retains period, project and closure provenance (`src/lib/report-export.ts:27–89`).
+- Local tests in `tests/unit/reporting-export.test.ts:60–106` and `tests/onboarding/reporting-export.spec.ts:90–120` cover scope rejection, formula injection, CSV quoting, JSON round-trip and denial of export for mismatched or forbidden reports. See [PR #170 results](g8/CONFORMANCE_RECALCULATION_2026-12-19.md#pr-170-local-results).
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Complete authorized export and provider portability remain NOT VERIFIED.
+- **NOT VERIFIED** — production RLS, complete authorized export across all required datasets, import into another provider and continuity after migration. The browser tests used local fixtures.
 
 ### §13.19 — P1-15 — توثيق القرارات والتغييرات وإصدارات القواعد المهمة.
 
