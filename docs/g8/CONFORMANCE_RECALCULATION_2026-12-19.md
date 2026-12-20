@@ -31,7 +31,7 @@
 
 ## Roadmap
 - Previous strict baseline: 50/95 = 52.63%
-- Current (owner-approved verification of 3): 53/95 = 55.79%
+- Historical milestone (owner-approved verification of 3): 53/95 = 55.79%
 - Complete P0 (6): 59/95 = 62.11%
 - Complete P1 (10): 69/95 = 72.63%
 - Complete original 26 open: 95/95 = 100%
@@ -41,7 +41,7 @@ The 65.79% figure was based on 76-clause contract.
 It did not account for 19 reference requirements implemented in code
 but not documented in contract. This is a documentation gap, not a code gap.
 
-This note refers to the contract omission; it does not negate the remaining implementation or evidence gaps in the 16 PARTIAL requirements. The pre-closure calculations are retained for traceability; 53/95 is the owner-approved updated conformance. Future milestones, including 95/95, remain conditional and are not release or delivery approval.
+This note refers to the contract omission; it does not negate the remaining implementation or evidence gaps in the 16 PARTIAL requirements. The pre-closure calculations are retained for traceability; 53/95 is the owner-approved historical post-TICKET-21 conformance; see the latest conformance table below. Future milestones, including 95/95, remain conditional and are not release or delivery approval.
 
 ## PostGIS Deferral
 - TICKET-22: Harden before delivery
@@ -77,5 +77,41 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 
 - P0-18: VERIFIED (owner-approved scope)
 - P0-12: PARTIAL (F1 fixed, F2 pending)
-- Current owner-approved conformance: 53/95 → 54/95 (56.84%).
+- Owner-approved post-PR #161 conformance: 53/95 → 54/95 (56.84%).
 - Historical 50/76 (65.79%) and 53/95 (55.79%) preserved; no full delivery approval implied.
+
+## P0-17 Verification (2026-12-19)
+
+- Status: VERIFIED — Fixture Mechanism
+- Evidence (owner-supplied execution results):
+  * SYNC-01..06 backup drill — 6/6 PASS
+  * restore_seconds=23, recovery_age=25 (within limits)
+  * SHA-256 integrity verified
+  * AES256.CFB encryption verified
+  * stderr hypothesis REJECTED (STDERR_REPLAY_EXIT=0)
+- Root cause of previous exit code 1: NOT VERIFIED (reported transient incident; cause not established)
+- Closure: P0-17 = CLOSED (fixture mechanism, owner-approved accounting)
+- Evidence boundary: Prior-round results supplied by the owner; independent test execution, raw logs, and actual production restore proof are NOT VERIFIED in this docs-only round. Existing contract evidence: scripts/ci/backup-dr.sh:185, 221, 226; docs/g7/03_BACKUP_STRATEGY.md:37.
+
+## Updated Conformance Table — 2026-12-20
+
+| Milestone | Conformance | Status |
+|---|---|---|
+| Historical | 50/76 (65.79%) | PRESERVED |
+| After PR #160 (TICKET-21) | 53/95 (55.79%) | Owner-approved |
+| After PR #161 (F1+F3) | 54/95 (56.84%) | Owner-approved; F1 remains partial at P0-12 clause level |
+| After P0-17 (documentation) | 55/95 (57.89%) | NEW — owner-approved fixture scope; pending docs PR merge |
+
+- Pending (TICKET-19): P0-07, P0-11, P0-21; P0-12 remains PARTIAL (F2 pending TICKET-23).
+- Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
+
+## P0-11 Classification
+
+- Status: DEFERRED_NEEDS_ENV
+- Finding: Offline field preservation (P0-11)
+- Discovery: Coverage + Environment gap
+- Requirement: Field acceptance on actual Android devices
+- Blocker: No physical Android device in current environment (owner-reported)
+- Action: Requires owner-provided test device
+- Priority: P2 (blocked until device available)
+- Evidence boundary: Contract §13.5 remains PARTIAL; field acceptance NOT VERIFIED. This is a discovery/environment classification, not a change to the contractual P0 requirement priority.

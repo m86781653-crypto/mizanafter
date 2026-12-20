@@ -150,6 +150,7 @@ Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce 
 - Test Coverage: supabase/tests/090_wp_closure_and_baseline_contract.test.sql:68 — One immediate source-bound invoice — execution NOT VERIFIED
 - Discovery Plan: NO DIRECT EVIDENCE
 - Evidence boundary: Selected live billing path only.
+- Note: Discovery pending (Track C).
 
 ### §13.2 — P0-08 — عدم إعادة كتابة النتائج التاريخية المثبتة بسبب تغير الحالة الحالية.
 
@@ -200,26 +201,29 @@ Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce 
 - Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:216 — real browser IndexedDB recovers after storage commits an upload but its response is lost; tests/mrx-browser/mrx-browser-runtime.spec.ts:371 — online reconnection automatically retries the durable capture with the same id — execution NOT VERIFIED
 - Discovery Plan: docs/g8/CC_03_DISCOVERY_PLAN.md:49 — §11.8 — including offline/reconnect paths
 - Evidence boundary: Full operational conflict and retry acceptance remains NOT VERIFIED.
+- Note: F1 fixed (PR #161), F2 pending (TICKET-23 Docker). F1 evidence: src/lib/mirrorSync.ts:203–224, 235–238; owner-confirmed SYNC-01..06 PASS. F2 remains NOT_VERIFIED.
 
 ### §13.7 — P0-17 — النسخ الاحتياطي والاستعادة قابلة للإثبات قبل الاعتماد الإنتاجي.
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L575
 - Priority: P0
-- Implementation Status: PARTIAL
+- Implementation Status: VERIFIED — Fixture Mechanism
 - Evidence: scripts/ci/backup-dr.sh:185 — pg_dump; scripts/ci/backup-dr.sh:221 — Rehearse from the encrypted artifact; docs/g7/03_BACKUP_STRATEGY.md:37 — Restore Snapshot A to isolated staging
 - Test Coverage: scripts/ci/backup-dr.sh:226 — sha256sum --quiet --strict --check SHA256SUMS — execution NOT VERIFIED
 - Discovery Plan: docs/g8/CC_03_DISCOVERY_PLAN.md:56 — §11.9 — backup/restore
-- Evidence boundary: Script and planned restore only; production recovery proof remains NOT VERIFIED.
+- Evidence boundary: Script and fixture mechanism verified per owner-supplied 2026-12-19 execution evidence; production recovery proof remains NOT VERIFIED.
+- Note: P0-17 CLOSED in owner-approved conformance accounting for the fixture mechanism only; see docs/g8/CONFORMANCE_RECALCULATION_2026-12-19.md, P0-17 Verification.
 
 ### §13.8 — P0-18 — حالات الفشل لا تُنتج نجاحًا كاذبًا ولا تفقد السياق.
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L576
 - Priority: P0
-- Implementation Status: PARTIAL
+- Implementation Status: VERIFIED
 - Evidence: src/lib/mirrorSync.ts:302 — status: rejected ? "rejected" : "failed"; src/pages/SupervisoryReportsPage.tsx:115 — role="alert"
 - Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:306 — real browser IndexedDB retains evidence after a persistent meter-state rejection without fabricating success; src/lib/report-utils.test.ts:12 — fails closed when an API row limit truncates a report dataset — execution NOT VERIFIED
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Selected failure paths only.
+- Evidence boundary: Selected failure paths only; VERIFIED within the owner-approved F3 scope, not a claim of exhaustive failure-path or production acceptance.
+- Additional evidence: F3 fixed (PR #161), 48/48 tests PASS, 4 dashboard paths verified (customers, meters, faults, maintenance_work_orders). src/pages/DashboardPage.tsx:25–34, 55–68; tests/e2e/p0-18-dashboard-silent-zeros-reproduce.spec.ts. Execution results owner-confirmed and reported in PR #161; not independently re-executed.
 
 ### §13.9 — P0-21 — كل AI ذي أثر مهم لديه نقطة مراجعة بشرية أو ضابط بديل مناسب.
 
@@ -230,6 +234,19 @@ Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce 
 - Test Coverage: supabase/tests/090_wp_closure_and_baseline_contract.test.sql:94 — Manager approval attributed; tests/mrx-browser/mrx-browser-runtime.spec.ts:288 — manual fallback capture syncs through the governed exception method with required human reason and retained photo — execution NOT VERIFIED
 - Discovery Plan: NO DIRECT EVIDENCE
 - Evidence boundary: Reading review only; all high-impact AI paths remain NOT VERIFIED.
+
+## A.8.15 Audit Logging Compliance — PARTIAL
+
+Application-level: VERIFIED (PR #161)
+- Structured logs with all required fields (6/6)
+- No sensitive data in the inspected structured logs
+- SHA-256 hashes
+
+System-level: NOT_VERIFIED — TICKET-24
+Security-level: NOT_VERIFIED — TICKET-25
+Operations-level: NOT_VERIFIED — TICKET-26
+
+Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastError): Requires Further Evidence — TICKET-27. The layer taxonomy is an owner-approved project governance convention, not a formal ISO subdivision.
 
 ### §13.10 — P1-01 — خط أساس واضح للمشاريع القائمة ومتابعة تطور المشاريع الجديدة.
 
@@ -337,4 +354,5 @@ Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce 
 - Added: 19 (P0-07 to P0-21, P1-01 to P1-15)
 - Rationale: Align contract with MIZAN_Master_Product_Reference_v1.0 §17
 - Status: PROPOSED — pending owner approval
-- Conformance: 50/76 (historical) → 53/95 (proposed)
+- Conformance: 50/76 (historical) → 53/95 (proposed, historical record)
+- Current owner-approved conformance proposed for documentation in this PR: 54/95 (56.84%) → 55/95 (57.89%), including P0-17 fixture mechanism only. Historical 50/76 preserved. No change to the 95-clause denominator or full delivery acceptance.
