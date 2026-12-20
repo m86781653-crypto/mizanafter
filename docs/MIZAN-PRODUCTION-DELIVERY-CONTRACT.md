@@ -327,7 +327,7 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 - Priority: P1
 - Implementation Status: PARTIAL
 - Evidence: docs/g7/02_R2_EMERGENCY_RUNBOOK.md:3 — When to authorize R2; docs/g7/02_R2_EMERGENCY_RUNBOOK.md:35 — If execution fails, stop.; docs/g7/02_R2_EMERGENCY_RUNBOOK.md:54 — If R2 fails after starting
-- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
+- Test Coverage: PARTIAL — docs/G7_RELEASE_READINESS_AND_RUNBOOK.md (P1-13 escalation and access recovery rehearsal). Local synthetic drill via `DR_MODE=fixture bash scripts/ci/backup-dr.sh` (EXIT_CODE=0). `Isolated restore verified. Drill duration: 11s; recovery point age at completion: 12s.`
 - Discovery Plan: NO DIRECT EVIDENCE
 - Evidence boundary: Comprehensive incident and recovery rehearsal remains NOT VERIFIED.
 
