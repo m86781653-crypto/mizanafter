@@ -209,10 +209,11 @@
 - Status: OPEN — P0
 - Date: 2026-12-19
 - Owner: Mofeed Alsalami
-- Finding: 6 P0 reference requirements are PARTIAL:
+- Original finding (2026-12-19): 6 P0 reference requirements classified PARTIAL:
   P0-07, P0-11, P0-12, P0-17, P0-18, P0-21
 - Remediation: See audit report for specific gaps.
-- Update (2026-12-20; proposed docs PR): P0-18 VERIFIED (PR #161); P0-17 CLOSED — VERIFIED (fixture mechanism, owner-approved); P0-12 PARTIAL (F1 fixed, F2 pending TICKET-23); P0-07 Discovery pending (Track C); P0-11 DEFERRED_NEEDS_ENV; P0-21 pending. Original finding preserved.
+- Update (2026-12-20): 3/6 P0s VERIFIED — P0-07 (Owner-approved contractual status, PR #164), P0-17 (owner-approved fixture mechanism), P0-18 (PR #161).
+- Remaining: P0-11 (DEFERRED_NEEDS_ENV), P0-12 (F1 fixed, F2 pending TICKET-23), P0-21 (TICKET-29).
 - Priority: P0
 
 ## G8-P1-TICKET-20: Complete 10 P1 PARTIAL Reference Requirements
@@ -326,3 +327,16 @@
 - Remediation: Complete AI path inventory + behavioral test coverage
 - Priority: P2 (coverage gap, not confirmed bug)
 - Evidence boundary: Discovery results and grep count are owner-supplied; independent verification of execution and inventory is NOT VERIFIED in this docs-only round. Contract P0-21 remains PARTIAL; TICKET-19 remains OPEN.
+
+## TICKET-30: Apply P0-07 dashboard signals to production
+- Status: RESOLVED (migration applied to production 2026-12-20)
+- Owner-verified database objects: 3 triggers, 1 SECURITY DEFINER function with `search_path=""` and `auth_exec=false`, 1 SELECT policy for authenticated. The publication remains at 3 tables.
+- Production live behavioral test: NOT_VERIFIED
+- Reference: [§13.1 P0-07](../MIZAN-PRODUCTION-DELIVERY-CONTRACT.md), PR #164 and [rollback plan](ROLLBACK_PLAN_20261221001003.md).
+
+## G8-P2-TICKET-31: P0-07 migration registry version mismatch
+- Status: OPEN — P2 (governance)
+- Registry parity: MISMATCH — TICKET-31 (repo: 20261221001003 vs production: 20261220184241)
+- Repository: `supabase/migrations/20261221001003_cc03_realtime_dashboard_signals.sql`
+- Production registry: `20261220184241` (owner-supplied)
+- Decision: Options A/B/C pending evaluation. File rename safety: NOT_VERIFIED. Evaluate migration ordering and replay behavior before selecting an option.

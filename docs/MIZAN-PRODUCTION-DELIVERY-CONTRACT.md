@@ -145,12 +145,14 @@ Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce 
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L565
 - Priority: P0
-- Implementation Status: PARTIAL
-- Evidence: supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:783 — private.mizan_bill_reviewed_reading; supabase/migrations/20261217030000_wp_closure_and_baseline_governance.sql:809 — private.mizan_issue_invoice_for_reading
-- Test Coverage: supabase/tests/090_wp_closure_and_baseline_contract.test.sql:68 — One immediate source-bound invoice — execution NOT VERIFIED
-- Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Selected live billing path only.
-- Note: Discovery pending (Track C).
+- Contractual status (§13.1 P0-07): VERIFIED — Owner-approved (Contractual)
+- Implementation: [PR #164](https://github.com/m86781653-crypto/mizanafter/pull/164) at `937d0d4f5248124c7e588d78de077a79efd9bb50`. Changes to customers, faults and maintenance work orders signal a private project channel. The dashboard re-reads data with the signed-in user's permissions.
+- Local evidence: LIVE-01..08 (8/8 PASS), 089 SQL Contract (56/56 PASS), P0-07 Reproduce (1/1 PASS)
+- Production database objects: APPLIED — VERIFIED (2026-12-20; 3 triggers, 1 function with SECURITY DEFINER + search_path="" + auth_exec=false, 1 SELECT policy for authenticated, publication unchanged: 3 tables)
+- Production live behavioral test: NOT_VERIFIED
+- Registry parity: MISMATCH — TICKET-31 (repo: 20261221001003 vs production: 20261220184241)
+- Evidence source: The owner supplied the production verification and registry versions. This documentation update used no production connection.
+- [Rollback plan](g8/ROLLBACK_PLAN_20261221001003.md): DOCUMENTED — NOT EXECUTED. Duration: NOT_MEASURED. Frontend fallback: NOT_TESTED. Data-loss outcome: NOT_VERIFIED.
 
 ### §13.2 — P0-08 — عدم إعادة كتابة النتائج التاريخية المثبتة بسبب تغير الحالة الحالية.
 
@@ -355,4 +357,11 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 - Rationale: Align contract with MIZAN_Master_Product_Reference_v1.0 §17
 - Status: PROPOSED — pending owner approval
 - Conformance: 50/76 (historical) → 53/95 (proposed, historical record)
+
+### Historical P0-17 documentation milestone
+
 - Current owner-approved conformance proposed for documentation in this PR: 54/95 (56.84%) → 55/95 (57.89%), including P0-17 fixture mechanism only. Historical 50/76 preserved. No change to the 95-clause denominator or full delivery acceptance.
+
+### Current conformance after PR #164
+
+- Owner-approved conformance: 55/95 (57.89%) → 56/95 (58.95%) with §13.1 P0-07. Remaining: 39 clauses. Full delivery acceptance remains separate.
