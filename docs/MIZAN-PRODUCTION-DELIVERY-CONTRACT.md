@@ -150,7 +150,8 @@ Source baseline: `f9f60e9948bf4c62c5d5416c77890df156584f03`. Statuses reproduce 
 - Local evidence: LIVE-01..08 (8/8 PASS), 089 SQL Contract (56/56 PASS), P0-07 Reproduce (1/1 PASS)
 - Production database objects: APPLIED — VERIFIED (2026-12-20; 3 triggers, 1 function with SECURITY DEFINER + search_path="" + auth_exec=false, 1 SELECT policy for authenticated, publication unchanged: 3 tables)
 - Production live behavioral test: NOT_VERIFIED
-- Registry parity: MISMATCH — TICKET-31 (repo: 20261221001003 vs production: 20261220184241)
+- Registry parity: ACCEPTED AS-IS (repo: 20261221001003 vs production: 20261220184241).
+- Registry mismatch accepted (TICKET-31 resolved via Option C — accept + use `--include-all` for future ops). Follow the [TICKET-31 preflight](g8/G8_P1_BACKLOG.md#g8-p2-ticket-31-p0-07-migration-registry-version-mismatch) before any push. The flag does not prevent replay under a different version.
 - Evidence source: The owner supplied the production verification and registry versions. This documentation update used no production connection.
 - [Rollback plan](g8/ROLLBACK_PLAN_20261221001003.md): DOCUMENTED — NOT EXECUTED. Duration: NOT_MEASURED. Frontend fallback: NOT_TESTED. Data-loss outcome: NOT_VERIFIED.
 
