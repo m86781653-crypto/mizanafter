@@ -1,3 +1,4 @@
+import { matchesPortfolioScope } from '@/lib/governed-report';
 import { formatDateTime } from '@/lib/utils';
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -91,11 +92,8 @@ export function SupervisoryReportsPage() {
       p_period_start:start,p_period_end:exclusiveEnd,p_project_id:project || null,p_district_id:district || null,
     }).then(({data,error}) => {
       if (!active) return;
-      const valid = !error && Array.isArray(data) && data.every(row =>
-        projects.some(p=>p.id===row?.project_id) && (!project || project===row.project_id)
-        && (!district || district===row.district_id) && row.operation
-        && (row.operation.project_id == null || row.operation.project_id===row.project_id))
-        && new Set(data.map(row=>row.project_id)).size===data.length;
+      const valid = !error && Array.isArray(data) && matchesPortfolioScope(data, projects, start, exclusiveEnd)
+        && data.every(row => (!project || project === row.project_id) && (!district || district === row.district_id));
       setRows(valid ? data : []);
       setLoadedKey(selectionKey);
       setStatus(valid ? 'ready' : 'error');

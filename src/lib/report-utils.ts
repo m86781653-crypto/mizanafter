@@ -43,8 +43,10 @@ export function toYemenBoundaryUtc(date: string): string {
 export function serializeCsv(rows: ReadonlyArray<ReadonlyArray<string | number | null | undefined>>): string {
   const escapeCell = (value: string | number | null | undefined): string => {
     const text = String(value ?? '');
-    // Spreadsheet formula injection is relevant to untrusted text, not numeric values.
-    const safeText = typeof value === 'string' && /^[=+@-]/.test(text.trimStart())
+    // Check the serialized cell, including compatibility forms and invisible prefixes.
+    // Keep original text intact and negative numeric cells numeric.
+    const prefix = text.normalize('NFKC');
+    const safeText = typeof value !== 'number' && /^[\s\p{Cf}\p{Cc}]*[=+@\-\t\r\n]/u.test(prefix)
       ? `'${text}`
       : text;
     return `"${safeText.replace(/"/g, '""')}"`;

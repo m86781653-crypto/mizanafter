@@ -1,4 +1,5 @@
 import { FieldError, toArabicError } from '@/lib/arabic-error';
+import { matchesPortfolioScope } from '@/lib/governed-report';
 import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
 import { capacityForPeriod, capacityLabel, declaredCapacity, metric, showMetric, type SupervisoryRow } from '@/lib/supervisory-reports';
 import { suggestEnglishProjectName, taizDistrictNames } from '@/lib/taiz-districts';
@@ -33,8 +34,11 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
     if (!canCreateSubtenant) return;
     let active = true;
     setPortfolio(null);
-    void supabase.rpc('mizan_central_supervisory_report', {p_period_start:today,p_period_end:getExclusiveDateEnd(today)})
-      .then(({data,error})=>{ if (active) setPortfolio(!error && Array.isArray(data) ? data : null); });
+    const until = getExclusiveDateEnd(today);
+    void supabase.rpc('mizan_central_supervisory_report', {p_period_start:today,p_period_end:until})
+      .then(({data,error}) => {
+        if (active) setPortfolio(!error && matchesPortfolioScope(data, projects, today, until) ? data : null);
+      });
     return () => { active=false; };
   }, [canCreateSubtenant,projects,today,profile?.id]);
   const totalDesign = projects.every(p => declaredCapacity(p.design_capacity) !== null)

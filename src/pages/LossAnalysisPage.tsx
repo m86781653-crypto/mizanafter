@@ -1,6 +1,6 @@
 import { getExclusiveDateEnd, getYemenBusinessDate, isValidDateRange } from '@/lib/report-utils';
 import { metric, showMetric } from '@/lib/supervisory-reports';
-import { parseGovernedReport, reportSourceLabel } from '@/lib/governed-report';
+import { matchesReportScope, parseGovernedReport, reportSourceLabel } from '@/lib/governed-report';
 import { useAuth } from '@/context/AuthContext';
 import { useEffect, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
@@ -34,7 +34,7 @@ export function LossAnalysisPage() {
       const row=central?report.data?.[0]:null;
       const op=central?row?.operation:governed?.report_snapshot.operation;
       const source=central?row:governed;
-      if(report.error || cycles.error || !Array.isArray(cycles.data) || !op || !source || (central && row.project_id!==scope)){
+      if(report.error || cycles.error || !Array.isArray(cycles.data) || !op || !source || (central && (row.project_id!==scope || !matchesReportScope(op, scope, start, exclusive)))){
         setResult({key,balance:null,cycles:[],failed:true});return;
       }
       setResult({key,failed:false,cycles:cycles.data as Cycle[],balance:{
