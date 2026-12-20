@@ -265,21 +265,21 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L584
 - Priority: P1
-- Implementation Status: PARTIAL
-- Evidence: src/pages/ProjectsPage.tsx:178 — الطاقة التصميمية المسجلة; src/pages/ProjectsPage.tsx:216 — p.operational_capacity
-- Test Coverage: supabase/tests/084_wave4_supervisory_contract.test.sql:35 — provisioning keeps the engineering design capacity — execution NOT VERIFIED
+- Implementation Status: VERIFIED — Contractual
+- Evidence: [PR #167](https://github.com/m86781653-crypto/mizanafter/pull/167) merged at `d1d233cfc58c1825b5c2b33d387f26746200a329`. `capacityForPeriod` in `src/lib/supervisory-reports.ts:42` separates the design baseline, declared operational capacity and actual average daily output (measured production divided by days in the Aden reporting period, in m³/day). Utilization is actual output as a percentage of design capacity.
+- Test Coverage: `tests/unit/supervisory-capacity.test.ts` (4/4), `tests/sql/p1-06-p1-02.test.sql` and `tests/onboarding/p1-06-p1-02.spec.ts` cover measured output, units, periods and missing values.
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Actual capacity distinction remains NOT VERIFIED.
+- Evidence boundary: A confirmed zero measurement displays as `0`. The default operational zero cannot establish a declared value and displays as `—`. Closed reports do not substitute a current operational declaration for a missing historical value (`src/pages/SupervisoryReportsPage.tsx:19`).
 
 ### §13.12 — P1-06 — رؤية مجمعة متعددة المشاريع مع نزول للمصدر حسب الصلاحية.
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L588
 - Priority: P1
-- Implementation Status: PARTIAL
-- Evidence: src/pages/SupervisoryReportsPage.tsx:74 — mizan_central_supervisory_report; src/pages/SupervisoryReportsPage.tsx:75 — p_project_id:project || null; src/pages/SupervisoryReportsPage.tsx:125 — ملخص المحفظة
-- Test Coverage: supabase/tests/084_wave4_supervisory_contract.test.sql:20 — central reports only the active direct child; supabase/tests/084_wave4_supervisory_contract.test.sql:22 — explicit outside scope returns no row — execution NOT VERIFIED
+- Implementation Status: VERIFIED — Contractual
+- Evidence: [PR #167](https://github.com/m86781653-crypto/mizanafter/pull/167) merged at `d1d233cfc58c1825b5c2b33d387f26746200a329`. `PortfolioSources` in `src/pages/SupervisoryReportsPage.tsx:166` links portfolio indicators to an authorized project and period. `readPage` in `src/components/PortfolioSources.tsx:20` reads completed pump cycles, faults and open maintenance orders under user RLS and retains source IDs.
+- Test Coverage: `tests/sql/p1-06-p1-02.test.sql` (13/13) and `tests/onboarding/p1-06-p1-02.spec.ts` (8/8) are shared with P1-02. Local pgTAP verifies role and project isolation. Playwright uses mocked responses to check drilldown, denied access, foreign rows and closed periods.
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Authorized drill-down to all relevant sources remains NOT VERIFIED.
+- Evidence boundary: Central governance sees project billing totals and closure references. Authorized project users can trace net billing to non-void invoices in the governed project report (`src/pages/ReportsPage.tsx:399`). Closed central reports do not query live source records.
 
 ### §13.13 — P1-08 — وصولية وفق WCAG 2.2 على المسارات الأساسية.
 
@@ -363,6 +363,6 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 
 - Current owner-approved conformance proposed for documentation in this PR: 54/95 (56.84%) → 55/95 (57.89%), including P0-17 fixture mechanism only. Historical 50/76 preserved. No change to the 95-clause denominator or full delivery acceptance.
 
-### Current conformance after PR #164
+### Current conformance after PR #167
 
-- Owner-approved conformance: 55/95 (57.89%) → 56/95 (58.95%) with §13.1 P0-07. Remaining: 39 clauses. Full delivery acceptance remains separate.
+- Contractual conformance: 56/95 (58.95%) → 58/95 (61.05%) with §13.11 P1-02 and §13.12 P1-06. Remaining: 37 clauses. Full delivery acceptance remains separate.
