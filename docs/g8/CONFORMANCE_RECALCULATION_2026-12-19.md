@@ -47,3 +47,35 @@ This note refers to the contract omission; it does not negate the remaining impl
 - TICKET-22: Harden before delivery
 - Not counted in current Conformance
 - Finding and deferral are owner-supplied; no production database connection or PostGIS changes were made in this round.
+
+## P0-12 + P0-18 Verification (2026-12-20)
+
+- F1 (Storage 409): VERIFIED — SYNC-01..06 PASS
+  * 6/6 audit fields verified
+  * No sensitive data in structured logs
+  * SHA-256 hashes logged
+- F3 (Dashboard): VERIFIED — FAIL-01..07 PASS
+  * 4/4 error fields verified
+  * console.warn only (no backend message leak)
+
+Evidence boundary: Test execution results are owner-confirmed and reported in PR #161; not independently re-executed in this round. Static evidence: src/lib/mirrorSync.ts:203–224; src/pages/DashboardPage.tsx:61–68. Merged SHA: 1881a9be3e036432ce309127627bff9f9d00b235.
+
+### ISO 27001 A.8.15 Status: PARTIAL
+
+**Application-level:** VERIFIED (PR #161)
+- Structured audit logs ✅
+- Audit fields: capture_id, project_id, user_id, action, result, timestamp ✅
+- No image/secrets in structured logs ✅
+- SHA-256 hashes stored ✅
+
+**System-level:** NOT_VERIFIED — TICKET-24
+**Security-level:** NOT_VERIFIED — TICKET-25
+**Operations-level:** NOT_VERIFIED — TICKET-26
+
+**Full A.8.15 compliance = separate "Logging Infrastructure" project**
+— not a PR-level requirement under the owner-approved override. The layer taxonomy is a project governance convention. OBS-161-AUD-01 (lastError) remains Requires Further Evidence — TICKET-27.
+
+- P0-18: VERIFIED (owner-approved scope)
+- P0-12: PARTIAL (F1 fixed, F2 pending)
+- Current owner-approved conformance: 53/95 → 54/95 (56.84%).
+- Historical 50/76 (65.79%) and 53/95 (55.79%) preserved; no full delivery approval implied.
