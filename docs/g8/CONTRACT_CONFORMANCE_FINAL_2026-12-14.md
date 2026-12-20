@@ -227,11 +227,11 @@ Notable absent-name groups: 002_auth_and_project_isolation 57 historical policy 
 | §7.6 | 185 | التقاط دليل توقف وعودة عبر RPC | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
 | §7.7 | 186 | مسار دليل الانقطاع محدد النطاق | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
 | §7.8 | 187 | تقدير الإنتاج المتأثر بمعدل ومدة | PARTIAL | PARTIAL | PARTIAL | لم يختبر اختيار معدل المرجع وحالات غيابه ميدانياً في الإصدار الحالي |
-| §7.9 | 188 | لا تسمية التقدير فاقداً فعلياً | PARTIAL | PARTIAL | PARTIAL | لم يراجع كل عنوان ومخرج وتصدير وإجابة Copilot |
+| §7.9 | 188 | لا تسمية التقدير فاقداً فعلياً | PARTIAL | PARTIAL | PARTIAL | لم يراجع كل عنوان ومخرج وتصدير وإجابة Copilot · [PR #170 — PARTIAL](#pr-170-evidence) |
 | §8.1 | 189 | فترة تقرير واحدة | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
 | §8.2 | 190 | نهاية حصرية في DB | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
 | §8.3 | 191 | تحويل نهاية UI إلى اليوم التالي | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
-| §8.4 | 192 | معنى فترة موحد لكل المؤشرات | PARTIAL | PARTIAL | PARTIAL | لم يثبت تعريف موحد لكل مؤشر وتفصيل؛ اختلاف overlap/starts قد يكون مقصوداً لا خطأ مثبتاً |
+| §8.4 | 192 | معنى فترة موحد لكل المؤشرات | PARTIAL | PARTIAL | PARTIAL | لم يثبت تعريف موحد لكل مؤشر وتفصيل؛ اختلاف overlap/starts قد يكون مقصوداً لا خطأ مثبتاً · [PR #170 — PARTIAL](#pr-170-evidence) |
 | §8.5 | 193 | التقرير التشغيلي سلطة KPI | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
 | §8.6 | 194 | view invoker ودورات وحالات استهلاك معتمدة | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
 | §9.1 | 195 | تمييز الإنتاج المقاس | CONFORMANT | CONFORMANT | CONFORMANT | Retained: approved Update 1 |
@@ -278,3 +278,19 @@ Unresolved security/performance advisor items remain tracked in Update 1, includ
 - Previous conformance: 61.84% (47/76); updated: 64.47% (49/76); clauses upgraded: 2. 26 PARTIAL, 0 NON-CONFORMANT, 1 UNVERIFIED.
 - Production DB writes: 0; DDL/DML: 0; new migrations: 0; application/Edge/test edits: 0; no deployment triggered manually. Only authorized contract and new report repository changes; docs commits use [skip ci], which is not proof of any Vercel auto-deployment outcome.
 - Blockers: incomplete comprehensive behavioral/Edge/runtime evidence, historical migration provenance, field UAT and recovery/acceptance. See §7. No blocker to authorized documentation publication.
+
+## PR 170 evidence
+
+[PR #170](https://github.com/m86781653-crypto/mizanafter/pull/170) at `e3cf2f436e7cf5681a563d8786661e0935936c05` adds local evidence to the §3.1 findings. The earlier matrix records the original review. [Test output and current accounting](CONFORMANCE_RECALCULATION_2026-12-19.md#pr-170-local-results) cover the merged change.
+
+### §7.9 — PARTIAL
+
+The UI and CSV use “الإنتاج المحتمل المتأثر” (`src/pages/ReportsPage.tsx:242–243,453–460`). The portable report marks `potentially_affected_production_m3` as `estimate` (`src/lib/report-export.ts:49`). The browser tests check the CSV label and value, both print views and extracted PDF text (`tests/onboarding/reporting-export.spec.ts:69–88,122–143`). Neither PDF presented the fixture estimate as measured loss.
+
+The local Copilot verifier rejects unsupported loss metrics and an added “فاقد فعلي” label (`tests/unit/reporting-export.test.ts:108–116`). The model context still includes `estimated_water_loss_m3` and the server verifies claims before returning the answer (`supabase/functions/mizan-copilot/index.ts:105,166,202`). The field name alone does not establish a mislabelled answer. **NOT VERIFIED** — live Gemini responses and complete deployed output coverage.
+
+### §8.4 — PARTIAL
+
+The local tests cover Aden midnight, leap day, the exclusive end, invoice and fault timestamps, maintenance events and conflicting project or period metadata (`tests/unit/reporting-export.test.ts:31–72`). For 2024-02-29 the browser sent `p_period_end: '2024-03-01'`. The fixture had one interruption start and two overlapping details, including an earlier start (`tests/onboarding/reporting-export.spec.ts:69–88`). The two counts answer different questions.
+
+The SQL counts starts within the period and selects overlapping interruptions for detail (`supabase/migrations/20261221001000_wp_deep_governed_reporting_snapshots.sql:111,281–284`). The projection omits `restored_at`, so the client cannot independently check every carry-in against the start boundary (`src/lib/governed-report.ts:69–71`). **NOT VERIFIED** — first and last day agreement between database results and the UI across all indicators in [the reporting contract](../MIZAN-PRODUCTION-DELIVERY-CONTRACT.md#8-reporting-contract), including production, consumption and collection. PR #170 used mocked transport.

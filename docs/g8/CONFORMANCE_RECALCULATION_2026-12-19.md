@@ -105,7 +105,8 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | After P1-02 (§13.11) and P1-06 (§13.12, PR #167) | 58/95 (61.05%) | VERIFIED — Contractual |
 | After P1-15 (§13.19, [Decision Log v0.2](../mizanbaseline/MIZAN_Decision_Log_v0.2.md)) | 59/95 (62.11%) | VERIFIED — Contractual |
 
-- Conformance: 58/95 (61.05%) -> 59/95 (62.11%), remaining 36 clauses
+- After P1-15: 58/95 (61.05%) -> 59/95 (62.11%), remaining 36 clauses
+- Current conformance after PR #170: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
 - TICKET-20: P1-15 adds one verified clause. RG-04 records repository synchronization of D-012 within that clause.
 - TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
@@ -168,3 +169,31 @@ P0-21 discovery added no verified clause to the 55/95 (57.89%) baseline.
 | Period Closure | 1/1 | `1 passed (10.4s)` | `Closure EXIT_CODE=0` |
 
 **Total: 131/131 passed.** The total counts 19 unit tests, 75 pgTAP assertions and 37 Playwright tests. Shared suites count once. TypeScript is a separate check.
+
+## PR 170 local results
+
+[PR #170](https://github.com/m86781653-crypto/mizanafter/pull/170) at `e3cf2f436e7cf5681a563d8786661e0935936c05` used local fixtures and mocked browser transport. The following results come directly from the merged PR description. This documentation update did not rerun the tests.
+
+| Clause | Status | Evidence still needed |
+|---|---|---|
+| [§8.4](CONTRACT_CONFORMANCE_FINAL_2026-12-14.md#pr-170-evidence) | PARTIAL | First and last day agreement across all indicators and details |
+| [§7.9](CONTRACT_CONFORMANCE_FINAL_2026-12-14.md#pr-170-evidence) | PARTIAL | Complete output coverage, including live Gemini answers |
+| [P1-14](../MIZAN-PRODUCTION-DELIVERY-CONTRACT.md) (§13.18) | PARTIAL | Production RLS, complete authorized export and actual transfer to another provider |
+
+**59/95 (62.11%) → 59/95 (62.11%)**. The three PARTIAL clauses add zero to the numerator. 95 − 59 = 36 remaining.
+
+- npm run typecheck · `EXIT_CODE=0`
+- npm run build -- --outDir (temporary output) · ✓ built in 5.02s · `EXIT_CODE=0`
+- Vitest · tests/unit · Tests  13 passed (13) · `EXIT_CODE=0`
+- Bun · focused reporting, Copilot, access and format tests · 34 pass · 0 fail · `EXIT_CODE=0`
+- Playwright · reporting-export · 7 passed (49.3s) · `EXIT_CODE=0`
+- Playwright · P1-06 and P1-02 · 8 passed (48.3s) · `EXIT_CODE=0`
+- Playwright · G8 remediation · 16 passed (1.2m) · `EXIT_CODE=0`
+- Playwright · dashboard failure isolation (local fixture server on 4173) · 8 passed (1.6m) · `EXIT_CODE=0`
+- Playwright · G8 + Onboarding before portfolio validation · 27 passed (2.0m) · `EXIT_CODE=0`
+- bun test src supabase/functions · branch · 104 pass · 8 fail · `EXIT_CODE=1`
+- bun test src supabase/functions · archived base, failure summary · 104 pass · 8 fail · `EXIT_CODE=1`
+
+The combined Onboarding run includes G8. The final G8 run repeats that coverage. The full Bun run includes the focused tests. These counts overlap.
+
+**Pre-existing Bun failures on main.** PR #170 compared the branch with the archived base `dbbf0151c9654273c3bd3c2527969e33bc1af572`. The sorted unique names of the eight failed tests matched after removing timings. Seven errors occurred at `src/lib/mirrorSync.ts:319:28` and one assertion failed at `src/lib/meter-reading-lifecycle.test.ts:463:20`. All eight failures predate PR #170. The full suite remained red.
