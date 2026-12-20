@@ -61,6 +61,16 @@ Recorded migration versions identify Production ledger entries; repository filen
 
 Before release, approve thresholds, sampling cadence, retention/access and on-call routing for the named operators. Test delivery and acknowledgement in isolation. For suspected isolation failure, data loss or unreconciled finance, stop the affected release/workflow and escalate immediately to the incident lead. Capture deployment SHA, time, error class and correlation IDs; restrict logs to authorized staff and omit credentials, tokens, personal data and field evidence from the handover record. Compare the last good release, contain the failure, and select rollback or forward recovery using the approved plan. Repeat smoke and reconciliation, record reopening criteria, and assign follow-up owners in the post-incident review.
 
+### P1-13 escalation and access recovery rehearsal
+
+Use a synthetic incident in isolation. The incident lead records a UTC timeline, affected scope, last trusted deployment and sanitized evidence references. Stop affected writes for suspected isolation or integrity loss. Route the alert to the security owner and responsible operator above. Record acknowledgement and escalate to the designated alternate if the primary cannot respond. Keep the service contained if the recovery operator or authority cannot be verified.
+
+1. Simulate loss of operator access. Verify the operator through the approved recovery contact, require recorded authorization and recover a named least-privilege account using the provider recovery process. Revoke the old sessions, re-establish MFA and verify both intended access and denial outside the approved scope. Never put passwords, tokens or recovery codes in the record.
+2. For a synthetic restore run `DR_MODE=fixture bash scripts/ci/backup-dr.sh`. Record exit code, drill duration and recovery point age. On any integrity, restore or objective failure, keep writes stopped and escalate. A fixture run grants no restore authority. [R2 approval and stop rules](g7/02_R2_EMERGENCY_RUNBOOK.md) still apply.
+3. Before reopening, record sign-in, tenant isolation, evidence integrity, payment and closure reconciliation, alert health, revocation of temporary access and the incident lead's decision. On a failed or missing check, keep the affected scope closed. Notify affected operators and assign review actions.
+
+Retain the acknowledgement, authorization, access checks, recovery output and reopening decision separately. A successful fixture exercises the backup and restore path only. Human escalation, account recovery and service reopening require their own witnessed rehearsal.
+
 ## Backup, restore and RPO/RTO
 
 **Approved objectives:** RPO **24 hours**, RTO **2 hours**. These are targets. No real-source achieved metric has been recorded by this package.

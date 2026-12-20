@@ -1,6 +1,6 @@
 -- CC-05: exercise authorization under authenticated RLS, then check lifecycle unfiltered.
 BEGIN;
-SELECT plan(12);
+SELECT plan(18);
 
 INSERT INTO public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) VALUES
  ('00000000-0000-4000-8000-00000000cc01','CC-05 Main','main_tenant','active',NULL),
@@ -32,6 +32,31 @@ SELECT set_config('cc05.assigned_id',(public.mizan_assign_work_order(
   '00000000-0000-4000-8000-00000000cc07'::uuid,NULL)).id::text,true);
 
 SET LOCAL request.jwt.claim.sub='00000000-0000-4000-8000-00000000cc05';
+-- §3.6: a visible, active project must still reject operational writes.
+SELECT ok(private.mizan_can_access_project('00000000-0000-4000-8000-00000000cc03'),
+  'Admin fixture has project visibility before denial checks');
+SELECT ok(NOT EXISTS (
+  SELECT 1 FROM unnest(ARRAY['customers','meters','meter_readings','payments','invoices',
+    'tariffs','tariff_tiers','faults','maintenance_work_orders','service_interruptions',
+    'water_production_readings','pump_operation_cycles','mizan_project_period_closures']) AS t(resource)
+  CROSS JOIN unnest(ARRAY['insert','update','delete']) AS op(action_name)
+  WHERE private.mizan_can_write_project('00000000-0000-4000-8000-00000000cc03',
+                                        t.resource,op.action_name) IS DISTINCT FROM false
+), 'Project visibility confers no operational write permission');
+-- These RPCs must reject before looking up the target or writing any rows.
+SELECT throws_ok($$ SELECT public.mizan_toggle_customer_status(
+  '00000000-0000-4000-8000-00000000cc03','00000000-0000-4000-8000-00000000cc08','inactive') $$,
+  'P0001','CUSTOMER_WRITE_FORBIDDEN','Platform Admin cannot change customer status');
+SELECT throws_ok($$ SELECT public.mizan_report_fault_with_impact(
+  '00000000-0000-4000-8000-00000000cc03','mechanical') $$,
+  'P0001','FAULT_CREATE_FORBIDDEN','Platform Admin cannot submit a fault');
+SELECT throws_ok($$ SELECT public.mizan_start_pump_operation_cycle(
+  '00000000-0000-4000-8000-00000000cc09','00000000-0000-4000-8000-00000000cc10') $$,
+  '42501','PRODUCTION_CAPTURE_FORBIDDEN','Platform Admin cannot start a pump cycle');
+SELECT throws_ok($$ SELECT public.mizan_stop_pump_operation_cycle(
+  '00000000-0000-4000-8000-00000000cc11','00000000-0000-4000-8000-00000000cc10') $$,
+  '42501','PRODUCTION_CAPTURE_FORBIDDEN','Platform Admin cannot stop a pump cycle');
+
 SELECT throws_ok($$ SELECT public.mizan_create_work_order(
   '00000000-0000-4000-8000-00000000cc03','CC-05 Manual') $$,
   '42501','PLATFORM_ADMIN_OPERATIONAL_ACTION_FORBIDDEN','Platform Admin cannot create work order');
