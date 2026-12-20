@@ -100,9 +100,11 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | Historical | 50/76 (65.79%) | PRESERVED |
 | After PR #160 (TICKET-21) | 53/95 (55.79%) | Owner-approved |
 | After PR #161 (F1+F3) | 54/95 (56.84%) | Owner-approved; F1 remains partial at P0-12 clause level |
-| After P0-17 (documentation) | 55/95 (57.89%) | NEW — owner-approved fixture scope; MERGED (PR #162, SHA f2603d3740ef0da18a376bb8d7543330b5ca2544) |
+| After P0-17 (documentation) | 55/95 (57.89%) | Owner-approved fixture scope, PR #162 at f2603d3740ef0da18a376bb8d7543330b5ca2544 |
+| After P0-07 (§13.1, PR #164) | 56/95 (58.95%) | VERIFIED — Owner-approved (Contractual) |
 
-- Pending (TICKET-19): P0-07, P0-11, P0-21; P0-12 remains PARTIAL (F2 pending TICKET-23).
+- Conformance: 55/95 (57.89%) -> 56/95 (58.95%), remaining 39 clauses
+- TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
 
 ## P0-11 Classification
@@ -132,4 +134,13 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 - Evidence boundary: Discovery results and inventory counts are owner-supplied; raw execution logs, grep counts and independent test re-execution are NOT VERIFIED in this documentation round.
 
 Contract §13.9 classification: PARTIAL (unchanged).
-Conformance = 55/95 (57.89%) — UNCHANGED.
+P0-21 discovery added no verified clause to the 55/95 (57.89%) baseline.
+
+## P0-07 contractual verification (2026-12-20)
+
+- [§13.1 P0-07](../MIZAN-PRODUCTION-DELIVERY-CONTRACT.md): VERIFIED — Owner-approved (Contractual). PR #164 at `937d0d4f5248124c7e588d78de077a79efd9bb50` accounts for the one-clause increase.
+- Local evidence: LIVE-01..08 (8/8 PASS), 089 SQL Contract (56/56 PASS), P0-07 Reproduce (1/1 PASS)
+- Production database objects: APPLIED — VERIFIED (owner evidence, TICKET-30 RESOLVED).
+- Production live behavioral test: NOT_VERIFIED
+- Registry parity: MISMATCH — TICKET-31 (repo: 20261221001003 vs production: 20261220184241)
+- [Rollback plan](ROLLBACK_PLAN_20261221001003.md): DOCUMENTED — NOT EXECUTED.
