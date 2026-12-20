@@ -308,3 +308,21 @@
 - Options: Sentry, Logflare, Supabase Logs, Axiom
 - Remediation: Evaluate cost/features/compliance; select one
 - Reference: TICKET-24 dependency
+
+## G8-P2-TICKET-29: Full AI Coverage Audit (P0-21)
+- Status: OPEN — P2
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: P0-21 Discovery (2026-12-20) verified 3 critical AI paths:
+  * WaterProduction OCR — PASS
+  * Maintenance serial — PASS
+  * Copilot numeric verification — PASS
+- Full AI inventory: 32 files, 212 non-test lines (grep count)
+- Not tested:
+  * Dashboard AI indicators
+  * CopilotPage full integration
+  * Edge Runtime with real Gemini
+  * Other AI paths
+- Remediation: Complete AI path inventory + behavioral test coverage
+- Priority: P2 (coverage gap, not confirmed bug)
+- Evidence boundary: Discovery results and grep count are owner-supplied; independent verification of execution and inventory is NOT VERIFIED in this docs-only round. Contract P0-21 remains PARTIAL; TICKET-19 remains OPEN.

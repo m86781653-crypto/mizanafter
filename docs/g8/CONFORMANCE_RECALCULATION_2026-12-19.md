@@ -100,7 +100,7 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | Historical | 50/76 (65.79%) | PRESERVED |
 | After PR #160 (TICKET-21) | 53/95 (55.79%) | Owner-approved |
 | After PR #161 (F1+F3) | 54/95 (56.84%) | Owner-approved; F1 remains partial at P0-12 clause level |
-| After P0-17 (documentation) | 55/95 (57.89%) | NEW — owner-approved fixture scope; pending docs PR merge |
+| After P0-17 (documentation) | 55/95 (57.89%) | NEW — owner-approved fixture scope; MERGED (PR #162, SHA f2603d3740ef0da18a376bb8d7543330b5ca2544) |
 
 - Pending (TICKET-19): P0-07, P0-11, P0-21; P0-12 remains PARTIAL (F2 pending TICKET-23).
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
@@ -115,3 +115,21 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 - Action: Requires owner-provided test device
 - Priority: P2 (blocked until device available)
 - Evidence boundary: Contract §13.5 remains PARTIAL; field acceptance NOT VERIFIED. This is a discovery/environment classification, not a change to the contractual P0 requirement priority.
+
+## P0-21 Discovery Results (2026-12-20)
+
+- Status in contract: PARTIAL (unchanged)
+- Discovery evidence:
+  * WaterProduction OCR — mismatchBlocked true (PASS)
+  * Maintenance serial — writes [] (rejected, PASS)
+  * Copilot — answer false (4 failure scenarios, PASS)
+- Test results: 3/3 PASS
+- Coverage gap:
+  * 32 AI files (212 non-test lines) — not all tested
+  * External Gemini / Edge Runtime — not tested
+- Reference: TICKET-29 (full AI coverage audit)
+- Classification note: 3 critical paths verified; full P0-21 closure requires TICKET-29
+- Evidence boundary: Discovery results and inventory counts are owner-supplied; raw execution logs, grep counts and independent test re-execution are NOT VERIFIED in this documentation round.
+
+Contract §13.9 classification: PARTIAL (unchanged).
+Conformance = 55/95 (57.89%) — UNCHANGED.
