@@ -345,11 +345,10 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L597
 - Priority: P1
-- Implementation Status: PARTIAL
-- Evidence: docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md:10 — D-012 — Four operational roles per child water-project tenant; docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md:30 — Required follow-through; docs/mizanbaseline/MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.0.md:4 — OPEN
-- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
-- Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Complete synchronization of decision sources remains NOT VERIFIED.
+- Implementation Status: VERIFIED — Contractual
+- Evidence: [MIZAN Decision Log v0.2](mizanbaseline/MIZAN_Decision_Log_v0.2.md) is the authoritative repository version dated 2026-12-20, owned by Mofeed Alsalami. It records D-001 through D-012, the change rule and the D-012 role boundaries.
+- Verification: P1-15-VF-01..04 cover the version header, single decision table, change rule from the v0.1 extract (lines 140–142) and complete D-012 boundaries from the 2026-10-15 addendum (lines 22–26).
+- Evidence boundary: [RG-04](mizanbaseline/MIZAN_REFERENCE_GOVERNANCE_CLOSURE_REGISTER_v1.0.md#rg-04--synchronize-decision-log-d-012) closes repository synchronization only. Library DOCX parity and operational enforcement of the roles remain NOT VERIFIED by this record.
 
 ## Contract Extension — 2026-12-19
 
@@ -363,6 +362,6 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 
 - Current owner-approved conformance proposed for documentation in this PR: 54/95 (56.84%) → 55/95 (57.89%), including P0-17 fixture mechanism only. Historical 50/76 preserved. No change to the 95-clause denominator or full delivery acceptance.
 
-### Current conformance after PR #167
+### Current conformance after Decision Log v0.2
 
-- Contractual conformance: 56/95 (58.95%) → 58/95 (61.05%) with §13.11 P1-02 and §13.12 P1-06. Remaining: 37 clauses. Full delivery acceptance remains separate.
+- Contractual conformance: 58/95 (61.05%) → 59/95 (62.11%) with §13.19 P1-15. Remaining: 36 clauses. Full delivery acceptance remains separate.

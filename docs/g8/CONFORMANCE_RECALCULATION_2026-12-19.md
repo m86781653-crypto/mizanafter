@@ -103,8 +103,10 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | After P0-17 (documentation) | 55/95 (57.89%) | Owner-approved fixture scope, PR #162 at f2603d3740ef0da18a376bb8d7543330b5ca2544 |
 | After P0-07 (§13.1, PR #164) | 56/95 (58.95%) | VERIFIED — Owner-approved (Contractual) |
 | After P1-02 (§13.11) and P1-06 (§13.12, PR #167) | 58/95 (61.05%) | VERIFIED — Contractual |
+| After P1-15 (§13.19, [Decision Log v0.2](../mizanbaseline/MIZAN_Decision_Log_v0.2.md)) | 59/95 (62.11%) | VERIFIED — Contractual |
 
-- Conformance: 56/95 (58.95%) -> 58/95 (61.05%), remaining 37 clauses
+- Conformance: 58/95 (61.05%) -> 59/95 (62.11%), remaining 36 clauses
+- TICKET-20: P1-15 adds one verified clause. RG-04 records repository synchronization of D-012 within that clause.
 - TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
 
