@@ -212,6 +212,7 @@
 - Finding: 6 P0 reference requirements are PARTIAL:
   P0-07, P0-11, P0-12, P0-17, P0-18, P0-21
 - Remediation: See audit report for specific gaps.
+- Update (2026-12-20; proposed docs PR): P0-18 VERIFIED (PR #161); P0-17 CLOSED — VERIFIED (fixture mechanism, owner-approved); P0-12 PARTIAL (F1 fixed, F2 pending TICKET-23); P0-07 Discovery pending (Track C); P0-11 DEFERRED_NEEDS_ENV; P0-21 pending. Original finding preserved.
 - Priority: P0
 
 ## G8-P1-TICKET-20: Complete 10 P1 PARTIAL Reference Requirements
@@ -246,6 +247,22 @@
 - Pre-Delivery: Activate → Verify → REVOKE writes → Keep SELECT
 - Blocking: NO for dev, YES for final delivery
 - Monitoring: log write attempts until fixed
+
+## G8-P2-TICKET-23: Docker permission blocks F2 verification
+- Status: OPEN — P2
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: F2 test (supabase/tests/p0-12-client-capture-id-reproduce.test.sql) planned 7 assertions, 0 executed.
+  * Docker socket permission aborted (21s timeout)
+  * Error: "permission denied while trying to connect to the docker API"
+- Impact: P0-12 F2 (client_capture_id reuse) — NOT_VERIFIED
+- Closure Path:
+  * When Docker socket access available → run pgTAP test
+  * If F2 confirms bug → radical fix required
+  * If F2 safe → P0-12 closure possible
+- Blocking: P0-12 final closure (F1 fixed, F2 pending)
+- Reference: TICKET-19 Discovery + F2 test file
+- Evidence boundary: Execution counts, timeout and error are owner-supplied; no Docker test execution in this docs-only round.
 
 ## G8-P2-TICKET-24: Central audit log storage (A.8.15 System-layer)
 - Status: OPEN — P2
