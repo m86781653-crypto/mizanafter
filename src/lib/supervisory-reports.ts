@@ -32,3 +32,24 @@ export function waterMetrics(row: SupervisoryRow) {
 export function showMetric(value: number | null, suffix = '') {
   return value === null ? 'غير متاح' : `${formatNumber(value)}${suffix}`;
 }
+
+/** Provisioning stores zero even without a declaration. Only measured zeros are evidence. */
+export function declaredCapacity(value: unknown) {
+  const n = metric(value);
+  return n !== null && n > 0 ? n : null;
+}
+
+export function capacityForPeriod(design: unknown, operational: unknown, days: number,
+  operation?: Record<string, unknown>) {
+  const baseline = declaredCapacity(design);
+  const volume = metric(operation?.production_m3);
+  const actual = operation?.has_production_measurement === true &&
+    volume !== null && volume >= 0 && Number.isSafeInteger(days) && days > 0
+    ? volume / days : null;
+  return { design: baseline, operational: declaredCapacity(operational), actual,
+    utilization: percent(actual, baseline) };
+}
+
+export function capacityLabel(value: number | null, period: string) {
+  return (value === null ? '—' : formatNumber(value) + ' م³/يوم') + ' · ' + period;
+}

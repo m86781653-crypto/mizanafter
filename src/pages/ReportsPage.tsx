@@ -396,7 +396,19 @@ export function ReportsPage() {
           <div className="flex items-center gap-2 mb-3"><Receipt size={18} className="text-success-600" /><h3 className="font-bold text-neutral-800">الإيرادات</h3></div>
           <div className="space-y-2 text-sm">
             <div className="flex justify-between"><span className="text-neutral-400">إجمالي الفواتير شاملاً المتأخرات</span><span className="font-semibold text-neutral-700">{formatCurrency(totalRevenue)}</span></div>
-            <div className="flex justify-between"><span className="text-neutral-400">صافي الاستحقاقات الجديدة للفترة</span><span className="font-semibold text-neutral-700">{newInvoiced}</span></div>
+            <details key={selectionKey + governed?.observed_at}>
+              <summary className="cursor-pointer text-primary-700">
+                <span>صافي الاستحقاقات الجديدة للفترة</span> · {newInvoiced} · مصادر الفوترة
+              </summary>
+              <p className="my-2">{currentProject.name_ar} · <bdi>{currentProject.id}</bdi> · <bdi>{periodStart}</bdi> إلى <bdi>{periodEnd}</bdi></p>
+              <p>{sourceLabel} · <bdi>{governed?.closure_id ?? governed?.observed_at}</bdi></p>
+              <ul className="divide-y">
+                {data.invoices.filter(invoice => invoice.status && invoice.status !== 'void').map(invoice =>
+                  <li key={invoice.invoice_number} className="py-2">
+                    <bdi>{invoice.invoice_number}</bdi> · <bdi>{formatDateTime(invoice.issue_date)}</bdi> · {formatCurrency(metric(invoice.total_amount))}
+                  </li>)}
+              </ul>
+            </details>
             <div className="flex justify-between"><span className="text-neutral-400">المحصّل</span><span className="font-semibold text-success-600">{formatCurrency(collected)}</span></div>
             <div className="flex justify-between"><span className="text-neutral-400">{outstandingLabel}</span><span className="font-semibold text-error-600">{formatCurrency(outstanding)}</span></div>
             <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">عدد الفواتير</span><span className="font-semibold text-neutral-700">{metric(report.invoice_count)}</span></div>
