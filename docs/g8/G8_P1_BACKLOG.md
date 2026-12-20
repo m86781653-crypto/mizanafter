@@ -246,3 +246,48 @@
 - Pre-Delivery: Activate → Verify → REVOKE writes → Keep SELECT
 - Blocking: NO for dev, YES for final delivery
 - Monitoring: log write attempts until fixed
+
+## G8-P2-TICKET-24: Central audit log storage (A.8.15 System-layer)
+- Status: OPEN — P2
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: PR #161 audit records are stored in local IndexedDB; Dashboard diagnostics use the browser console. Central persistent storage for these events is NOT_VERIFIED.
+- Impact: Central queryability and aggregate analysis are NOT_VERIFIED.
+- Remediation: Implement central logging (Sentry / Logflare / Supabase Logs) for audit events
+- Reference: ISO 27001 A.8.15 System layer
+
+## G8-P2-TICKET-25: Tamper protection for audit logs (A.8.15 Security-layer)
+- Status: OPEN — P2
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: Protection of local evidenceChecks from client tampering is NOT_VERIFIED.
+- Impact: Potential client modification of local evidenceChecks; no actual tampering established.
+- Remediation: Server-side immutable audit log + hash chain
+- Reference: ISO 27001 A.8.15 Security layer
+
+## G8-P2-TICKET-26: Log retention & analysis (A.8.15 Operations-layer)
+- Status: OPEN — P2
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: Retention policy and analysis pipeline for PR #161 audit events are NOT_VERIFIED.
+- Impact: Pattern detection and event correlation capabilities are NOT_VERIFIED.
+- Remediation: Implement retention (90 days min, owner-defined target) + analysis dashboard + alerting on suspicious patterns
+- Reference: ISO 27001 A.8.15 Operations layer
+
+## G8-P2-TICKET-27: Sanitize lastError in mirrorSync (OBS-161-AUD-01)
+- Status: OPEN — P2
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: mirrorSync.ts:270, 368, 385–387 stores error messages in lastError without verified sanitization.
+- Impact: Potential leak of sensitive info in error messages; no actual leak established.
+- Remediation: Sanitize error messages before storage; whitelist known safe messages; strip any PII/stack traces
+- Reference: OBS-161-AUD-01 — Requires Further Evidence
+
+## G8-P3-TICKET-28: Evaluate central logging provider
+- Status: OPEN — P3
+- Date: 2026-12-20
+- Owner: Mofeed Alsalami
+- Finding: Need to select provider for TICKET-24
+- Options: Sentry, Logflare, Supabase Logs, Axiom
+- Remediation: Evaluate cost/features/compliance; select one
+- Reference: TICKET-24 dependency
