@@ -42,8 +42,9 @@ The owner-approved four-role decision D-012 defines the four child-project opera
 |---|---|---|---|
 | Master Reference v0.1 | Owner Library; extracted mirror at `docs/mizanbaseline/official-reference-extracts/MIZAN_Master_Reference_v0.1.extract.md` | Original DOCX not found in the inspected `main` repository inventory; extraction is available | Compare the mirror to the owner source, including tables and critical wording; preserve source provenance |
 | Current System Baseline v0.1 | Owner Library; extracted mirror at `docs/mizanbaseline/official-reference-extracts/MIZAN_Current_System_Baseline_v0.1.extract.md` | Original DOCX not found in the inspected `main` repository inventory; dated baseline is not current-state proof | Compare extraction to source and re-verify dated technical claims against current systems |
-| Decision Log v0.1 | Owner Library; extracted mirror at `docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_v0.1.extract.md` | Original DOCX not found in the inspected `main` repository inventory | Compare extraction to source and synchronize D-012 in a controlled, versioned way |
-| Decision Addendum D-012 | `docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md` | Repository addendum is present; it is explicitly not the original Decision Log | Owner must transcribe it into the owner-maintained Decision Log or approve a formally versioned successor; then refresh extraction |
+| Decision Log v0.2 | [MIZAN_Decision_Log_v0.2.md](MIZAN_Decision_Log_v0.2.md) | AUTHORITATIVE in the repository, 2026-12-20 | RG-04 closed for D-001 through D-012 and the change rule |
+| Decision Log v0.1 | Owner Library; extracted mirror at `docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_v0.1.extract.md` | Original DOCX not found in the inspected `main` repository inventory | Compare extraction to the owner source under RG-02. The repository successor incorporates D-012. |
+| Decision Addendum D-012 | `docs/mizanbaseline/official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md` | Repository addendum is present; it is explicitly not the original Decision Log | Incorporated in v0.2 under RG-04. Refresh the extract if the owner revises the Library source. |
 | Product Reference v1.0 DOCX | `docs/mizanbaseline/MIZAN_Master_Product_Reference_v1.0.docx` | Present in repository; original counterpart also exists in the owner Library | Compare the DOCX and Markdown semantically, including tables, requirements, priorities, exceptions and gates |
 | Product Reference v1.0 Markdown | `docs/mizanbaseline/MIZAN_Master_Product_Reference_v1.0.md` | Present; crosswalk exists; semantic parity remains OPEN | Resolve every substantive difference and obtain owner approval before declaring it synchronized |
 | Authority Index v1.0 | `docs/mizanbaseline/MIZAN_REFERENCE_AUTHORITY_INDEX_v1.0.md` | Present; labels itself proposed documentation alignment | Confirm the hierarchy with the owner and update status only after outstanding actions close |
@@ -62,7 +63,7 @@ The existing crosswalk identifies, at minimum:
 3. Sections 17–19 are present as corresponding top-level sections in both formats. Earlier assertions that these headings were absent from the DOCX were incorrect and are superseded by the full read of pages 22–25.
 4. DOCX section 15 defines execution stages 0–8 plus a 100% completion gate; DOCX section 18 and Markdown section 18 define quality gates 0–7. These are distinct structures in the DOCX itself. The comparison must verify that requirement alignment is enforced in the execution workflow, not infer a missing Markdown section from the different numbering.
 5. Text extraction may lose or distort table structure, formatting, and some context; the original DOCX must be visually inspected for material differences.
-6. D-012 is a repository addendum, not yet synchronized to the owner-maintained Decision Log source.
+6. The original audit found D-012 only in a repository addendum. The v0.2 repository log now incorporates D-012. Library DOCX synchronization remains NOT VERIFIED.
 
 Do not resolve these by automatically preferring the newer-looking Markdown, nor by assuming that all Markdown elaborations are wrong. Classify each difference and obtain an owner decision wherever scope or behavior changes.
 
@@ -95,8 +96,11 @@ Do not resolve these by automatically preferring the newer-looking Markdown, nor
 - Crosswalk and parity audit updated with evidence; parity marked CLOSED only after approval.
 
 ### RG-04 — Synchronize Decision Log D-012
-**Status:** OPEN  
-**Acceptance evidence:**
+**Status:** CLOSED (Repository-Synchronized — v0.2.md)
+
+**Repository review (2026-12-20):** Codex checked the [versioned successor v0.2](MIZAN_Decision_Log_v0.2.md) against the [v0.1 extract](official-reference-extracts/MIZAN_Decision_Log_v0.1.extract.md) and the [D-012 addendum](official-reference-extracts/MIZAN_Decision_Log_Addendum_2026-10-15.md). The log records the four roles, supersession of the three-role statement, all four boundaries and the change rule. This closes repository synchronization only. Library DOCX synchronization and independent source parity remain NOT VERIFIED.
+
+**Original acceptance criteria:**
 - D-012 transcribed into the owner-maintained Decision Log or a formally versioned successor.
 - Any earlier three-role decision is explicitly superseded.
 - Owner source and repository extract are rechecked and synchronized.
@@ -129,9 +133,9 @@ Do not resolve these by automatically preferring the newer-looking Markdown, nor
 
 ## 7. Current decision
 
-**Reference governance: OPEN.** The hierarchy is documented and the repository contains useful extracts and a crosswalk, but synchronization, semantic parity, D-012 source update, and canonical execution-prompt identity remain unresolved.
+**Reference governance: OPEN.** RG-04 closes repository synchronization of D-012 in v0.2. Library source verification, semantic parity, authority ratification and canonical execution-prompt identity remain open.
 
-**Next action:** close RG-01 through RG-05 before treating the reference set as formally synchronized. Technical audit work may continue only against the hierarchy above, with any requirement ambiguity explicitly marked and without speculative implementation changes.
+**Next action:** close RG-01, RG-02, RG-03 and RG-05 before treating the reference set as formally synchronized. Technical audit work may continue only against the hierarchy above, with any requirement ambiguity explicitly marked and without speculative implementation changes.
 
 
 ## 8. Additional source-package inventory verification — 2026-10-17

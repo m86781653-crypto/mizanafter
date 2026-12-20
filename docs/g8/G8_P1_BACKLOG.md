@@ -223,7 +223,8 @@
 - Owner: Mofeed Alsalami
 - Original finding: 10 P1 reference requirements were PARTIAL.
 - P1-06 (§13.12) and P1-02 (§13.11) → VERIFIED — Contractual (PR #167).
-- Remaining PARTIAL (8): P1-01, P1-08, P1-09, P1-10, P1-12, P1-13, P1-14, P1-15.
+- P1-15 (§13.19) → VERIFIED — Contractual (v0.2.md). [Decision Log v0.2](../mizanbaseline/MIZAN_Decision_Log_v0.2.md) closes RG-04 for the repository.
+- Remaining PARTIAL (7): P1-01, P1-08, P1-09, P1-10, P1-12, P1-13, P1-14.
 - Remediation: Complete gaps per audit report.
 - Priority: P1
 
