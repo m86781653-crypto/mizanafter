@@ -1,6 +1,6 @@
 import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
-import { metric,showMetric,type SupervisoryRow } from '@/lib/supervisory-reports';
+import { capacityForPeriod, capacityLabel, declaredCapacity, metric, showMetric, type SupervisoryRow } from '@/lib/supervisory-reports';
 import { suggestEnglishProjectName, taizDistrictNames } from '@/lib/taiz-districts';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -27,15 +27,18 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
   const { projects, setCurrentProjectId, currentProject, refreshProjects } = useProject();
   const { profile } = useAuth();
   const canCreateSubtenant = profile?.role === 'central_governance';
+  const today = getYemenBusinessDate();
   const [portfolio, setPortfolio] = useState<SupervisoryRow[] | null>(null);
   useEffect(() => {
     if (!canCreateSubtenant) return;
     let active = true;
-    const today = getYemenBusinessDate();
+    setPortfolio(null);
     void supabase.rpc('mizan_central_supervisory_report', {p_period_start:today,p_period_end:getExclusiveDateEnd(today)})
       .then(({data,error})=>{ if (active) setPortfolio(!error && Array.isArray(data) ? data : null); });
     return () => { active=false; };
-  }, [canCreateSubtenant,projects]);
+  }, [canCreateSubtenant,projects,today,profile?.id]);
+  const totalDesign = projects.every(p => declaredCapacity(p.design_capacity) !== null)
+    ? projects.reduce((sum,p) => sum+p.design_capacity,0) : null;
   const openFaults = portfolio && portfolio.length > 0 && portfolio.every(row=>metric(row.operation.open_fault_count) !== null)
     ? portfolio.reduce((sum,row)=>sum+(metric(row.operation.open_fault_count) ?? 0),0) : null;
   const [districts, setDistricts] = useState<{id:string;name_ar:string}[]>([]);
@@ -175,16 +178,24 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="card p-4">المشاريع النشطة <strong>{formatNumber(projects.filter(p => p.status === 'active').length)}</strong></div>
             <div className="card p-4">المديريات الممثلة <strong>{formatNumber(new Set(projects.map(p => p.district_id).filter(Boolean)).size)}</strong></div>
-            <div className="card p-4">الطاقة التصميمية المسجلة <strong>{formatNumber(projects.reduce((sum, p) => sum + (Number(p.design_capacity) || 0), 0))} م³/يوم</strong></div>
+            <div className="card p-4">الطاقة التصميمية المسجلة <strong>{capacityLabel(totalDesign,'خط الأساس')}</strong></div>
             <div className="card p-4">الأعطال المفتوحة <strong>{showMetric(openFaults)}</strong></div>
           </div>
           <div className="card overflow-x-auto"><table className="w-full text-right text-sm">
-            <thead><tr>{['المشروع','المديرية','الحالة','الطاقة التصميمية (م³/يوم)','أوامر الصيانة المفتوحة','فتح المشروع'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
-            <tbody>{projects.map(p => <tr key={p.id} className="border-t">
+            <thead><tr>{['المشروع','المديرية','الحالة','القدرات (م³/يوم)','أوامر الصيانة المفتوحة','فتح المشروع'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead>
+            <tbody>{projects.map(p => {
+              const row = portfolio?.find(item => item.project_id === p.id);
+              const values = capacityForPeriod(p.design_capacity, p.operational_capacity, 1,
+                row?.days === 1 ? row.operation : undefined);
+              return <tr key={p.id} className="border-t">
               <th className="p-3">{p.name_ar}</th><td>{districts.find(d => d.id === p.district_id)?.name_ar ?? 'غير محددة'}</td>
-              <td><Badge status={p.status} label={displayLabel(projectStatusLabels, p.status)}/></td><td>{showCapacity(p.design_capacity)}</td><td>{showMetric(metric(portfolio?.find(row=>row.project_id===p.id)?.operation.open_maintenance_count))}</td>
+              <td><Badge status={p.status} label={displayLabel(projectStatusLabels, p.status)}/></td><td className="p-3 leading-6">
+                <div>التصميمية: {capacityLabel(values.design,'خط الأساس')}</div>
+                <div>التشغيلية: {capacityLabel(values.operational,'المسجلة حالياً')}</div>
+                <div>الفعلية: {capacityLabel(values.actual,today + ' بتوقيت عدن')}</div>
+              </td><td>{showMetric(metric(row?.operation.open_maintenance_count))}</td>
               <td><button className="btn-secondary" onClick={() => { setCurrentProjectId(p.id); onOpenProject(); }}>فتح {p.name_ar}</button></td>
-            </tr>)}</tbody>
+            </tr>; })}</tbody>
           </table></div>
         </section>
       ) : (
@@ -213,7 +224,7 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                   <Users size={14} className="text-neutral-400" /> المستفيدون: {formatNumber(p.beneficiary_count)}
                 </div>
                 <div className="flex items-center gap-2 text-neutral-600">
-                  <Droplets size={14} className="text-neutral-400" /> الطاقة التشغيلية: {formatNumber(p.operational_capacity)} م³/يوم
+                  <Droplets size={14} className="text-neutral-400" /> الطاقة التشغيلية: {capacityLabel(declaredCapacity(p.operational_capacity), "المسجلة حالياً")}
                 </div>
                 {p.established_date && (
                   <div className="flex items-center gap-2 text-neutral-600">
@@ -426,5 +437,3 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
     </div>
   );
 }
-
-function showCapacity(capacity: number) { return capacity > 0 ? formatNumber(capacity) : 'غير متاحة'; }
