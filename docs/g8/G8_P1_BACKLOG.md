@@ -221,8 +221,9 @@
 - Status: OPEN — P1
 - Date: 2026-12-19
 - Owner: Mofeed Alsalami
-- Finding: 10 P1 reference requirements are PARTIAL:
-  P1-01, P1-02, P1-06, P1-08, P1-09, P1-10, P1-12, P1-13, P1-14, P1-15
+- Original finding: 10 P1 reference requirements were PARTIAL.
+- P1-06 (§13.12) and P1-02 (§13.11) → VERIFIED — Contractual (PR #167).
+- Remaining PARTIAL (8): P1-01, P1-08, P1-09, P1-10, P1-12, P1-13, P1-14, P1-15.
 - Remediation: Complete gaps per audit report.
 - Priority: P1
 

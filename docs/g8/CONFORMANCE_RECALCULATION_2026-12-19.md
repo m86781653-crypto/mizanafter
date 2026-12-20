@@ -102,8 +102,9 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | After PR #161 (F1+F3) | 54/95 (56.84%) | Owner-approved; F1 remains partial at P0-12 clause level |
 | After P0-17 (documentation) | 55/95 (57.89%) | Owner-approved fixture scope, PR #162 at f2603d3740ef0da18a376bb8d7543330b5ca2544 |
 | After P0-07 (§13.1, PR #164) | 56/95 (58.95%) | VERIFIED — Owner-approved (Contractual) |
+| After P1-02 (§13.11) and P1-06 (§13.12, PR #167) | 58/95 (61.05%) | VERIFIED — Contractual |
 
-- Conformance: 55/95 (57.89%) -> 56/95 (58.95%), remaining 39 clauses
+- Conformance: 56/95 (58.95%) -> 58/95 (61.05%), remaining 37 clauses
 - TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
 
@@ -144,3 +145,24 @@ P0-21 discovery added no verified clause to the 55/95 (57.89%) baseline.
 - Production live behavioral test: NOT_VERIFIED
 - Registry parity: MISMATCH — TICKET-31 (repo: 20261221001003 vs production: 20261220184241)
 - [Rollback plan](ROLLBACK_PLAN_20261221001003.md): DOCUMENTED — NOT EXECUTED.
+
+## TICKET-20 — P1-02 and P1-06 verification
+
+[PR #167](https://github.com/m86781653-crypto/mizanafter/pull/167) merged at `d1d233cfc58c1825b5c2b33d387f26746200a329`. The two clauses add one each to the verified count. The following local results come from the PR. This documentation update did not rerun the tests.
+
+| Check | Passed | PR #167 output | Exit code |
+|---|---:|---|---|
+| TypeScript | — | `TypeScript EXIT_CODE=0` | 0 |
+| Vitest | 4/4 | `Tests  4 passed (4)` | `Vitest EXIT_CODE=0` |
+| Bun | 15/15 | `15 pass`, `0 fail` | `Bun EXIT_CODE=0` |
+| New pgTAP | 13/13 | `Files=1, Tests=13`, `Result: PASS` | `P1-SQL EXIT_CODE=0` |
+| SQL 084 | 16/16 | `Files=1, Tests=16`, `Result: PASS` | `SQL084 EXIT_CODE=0` |
+| SQL 091 | 11/11 | `Files=1, Tests=11`, `Result: PASS` | `SQL091 EXIT_CODE=0` |
+| SQL 093 | 35/35 | `Files=1, Tests=35`, `Result: PASS` | `SQL093 EXIT_CODE=0` |
+| New Playwright | 8/8 | `8 passed (36.0s)` | `P1-UI EXIT_CODE=0` |
+| G8 Remediation | 16/16 | `16 passed (1.1m)` | `G8 EXIT_CODE=0` |
+| Onboarding | 11/11 | `11 passed (46.0s)` | `Onboarding EXIT_CODE=0` |
+| Operational Cycle | 1/1 | `1 passed (26.2s)` | `Operational EXIT_CODE=0` |
+| Period Closure | 1/1 | `1 passed (10.4s)` | `Closure EXIT_CODE=0` |
+
+**Total: 131/131 passed.** The total counts 19 unit tests, 75 pgTAP assertions and 37 Playwright tests. Shared suites count once. TypeScript is a separate check.
