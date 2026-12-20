@@ -20,6 +20,83 @@ import {
 } from '@/lib/utils';
 import type { Invoice, Fault, WorkOrder, MeterReading, Well, Pump } from '@/types';
 
+type PanelState<T> = { status: 'loading' } | { status: 'error' } | { status: 'success'; value: T };
+
+const panelQueries = {
+  customers: (id: string, signal: AbortSignal) => supabase.from('customers')
+    .select('id', { count: 'exact', head: true }).eq('project_id', id).eq('status', 'active').abortSignal(signal),
+  meters: (id: string, signal: AbortSignal) => supabase.from('meters')
+    .select('id', { count: 'exact', head: true }).eq('project_id', id).eq('status', 'active').abortSignal(signal),
+  faults: (id: string, signal: AbortSignal) => supabase.from('faults')
+    .select('*').eq('project_id', id).order('reported_at', { ascending: false }).limit(10).abortSignal(signal),
+  maintenance_work_orders: (id: string, signal: AbortSignal) => supabase.from('maintenance_work_orders')
+    .select('*').eq('project_id', id).order('created_at', { ascending: false }).limit(10).abortSignal(signal),
+};
+
+type PanelData = { customers: number; meters: number; faults: Fault[]; maintenance_work_orders: WorkOrder[] };
+
+function useDashboardPanel<K extends keyof PanelData>(resource: K, projectId?: string) {
+  const [state, setState] = useState<PanelState<PanelData[K]>>({ status: 'loading' });
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    active.current?.abort();
+    active.current = null;
+  }, [projectId]);
+
+  const reload = useCallback(async () => {
+    if (!projectId) return;
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setState({ status: 'loading' });
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    let httpStatus = 0;
+    try {
+      const result = await panelQueries[resource](projectId, controller.signal);
+      if (active.current !== controller) return;
+      httpStatus = result.status;
+      const countOnly = resource === 'customers' || resource === 'meters';
+      const value = countOnly ? result.count : result.data;
+      const valid = countOnly ? typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 : Array.isArray(value);
+      if (controller.signal.aborted || result.error || !valid) throw new Error('Dashboard query failed');
+      setState({ status: 'success', value: value as PanelData[K] });
+    } catch {
+      if (active.current !== controller) return;
+      console.warn('Dashboard query failed', {
+        resource, httpStatus, timeout: controller.signal.aborted, timestamp: new Date().toISOString(),
+      });
+      setState({ status: 'error' });
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }, [projectId, resource]);
+  return [state, reload] as const;
+}
+
+function PanelNotice({ label, status, retry }: {
+  label: string; status: 'loading' | 'error'; retry: () => void;
+}) {
+  if (status === 'loading') return <span role="status">جارٍ تحميل {label}…</span>;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-error-700">
+      <span>تعذر تحميل {label}. تحقق من الاتصال ثم أعد المحاولة.</span>
+      <button type="button" className="btn-secondary text-sm" onClick={retry}>إعادة المحاولة</button>
+    </div>
+  );
+}
+
+function ActiveCount({ label, state, retry }: {
+  label: string; state: PanelState<number>; retry: () => void;
+}) {
+  return (
+    <section aria-label={label} className="flex flex-wrap items-center gap-3 text-sm">
+      <span>{label}</span>
+      <strong>{state.status === 'success' ? formatNumber(state.value) : '—'}</strong>
+      {state.status !== 'success' && <PanelNotice label={label} status={state.status} retry={retry} />}
+    </section>
+  );
+}
+
 export function DashboardPage() {
   const { currentProject } = useProject();
   const { profile, session, loading: authLoading, user } = useAuth();
@@ -27,9 +104,11 @@ export function DashboardPage() {
   const realtimeToken = authLoading ? undefined : session?.access_token;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [customers, loadCustomers] = useDashboardPanel('customers', currentProject?.id);
+  const [meters, loadMeters] = useDashboardPanel('meters', currentProject?.id);
+  const [faults, loadFaults] = useDashboardPanel('faults', currentProject?.id);
+  const [orders, loadOrders] = useDashboardPanel('maintenance_work_orders', currentProject?.id);
   const [stats, setStats] = useState({
-    customers: 0,
-    meters: 0,
     invoices: [] as Invoice[],
     outstandingAmount: null as number | null,
     totalRevenue: 0,
@@ -38,8 +117,6 @@ export function DashboardPage() {
     tankStorageDelta: null as number | null,
     storageAdjustedGap: null as number | null,
     collectedRevenue: 0,
-    faults: [] as Fault[],
-    workOrders: [] as WorkOrder[],
     readings: [] as MeterReading[],
     wells: [] as Well[],
     pumps: [] as Pump[],
@@ -62,16 +139,16 @@ export function DashboardPage() {
     const pid = currentProject.id;
     if (!silent) setLoading(true);
     setError(null);
+    void loadCustomers();
+    void loadMeters();
+    void loadFaults();
+    void loadOrders();
     try {
       const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const [year, month, day] = today.split('-').map(Number);
       const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
-      const [customers, meters, invoices, faults, wos, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
-        supabase.from('customers').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('status', 'active'),
-        supabase.from('meters').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('status', 'active'),
+      const [invoices, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
         supabase.from('invoices').select('*').eq('project_id', pid).order('issue_date', { ascending: false }).limit(50),
-        supabase.from('faults').select('*').eq('project_id', pid).order('reported_at', { ascending: false }).limit(10),
-        supabase.from('maintenance_work_orders').select('*').eq('project_id', pid).order('created_at', { ascending: false }).limit(10),
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(10),
         supabase.from('wells').select('*').eq('project_id', pid),
         supabase.from('pumps').select('*').eq('project_id', pid),
@@ -99,8 +176,6 @@ export function DashboardPage() {
       const consumption = Number(operationalReport.recorded_consumption_m3 || 0);
 
       setStats({
-        customers: customers.count || 0,
-        meters: meters.count || 0,
         invoices: invData,
         outstandingAmount: getCurrentOutstandingAmount(operationalReport),
         totalRevenue: totalRev,
@@ -111,8 +186,6 @@ export function DashboardPage() {
         storageAdjustedGap: operationalReport.water_balance_adjusted_gap_m3 == null
           ? null : Number(operationalReport.water_balance_adjusted_gap_m3),
         collectedRevenue: collectedRev,
-        faults: faults.data as Fault[] || [],
-        workOrders: wos.data as WorkOrder[] || [],
         readings: readings.data as MeterReading[] || [],
         wells: wells.data as Well[] || [],
         pumps: pumps.data as Pump[] || [],
@@ -136,7 +209,7 @@ export function DashboardPage() {
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, [currentProject, profile?.role]);
+  }, [currentProject, profile?.role, loadCustomers, loadMeters, loadFaults, loadOrders]);
 
   useEffect(() => {
     if (!currentProject || !realtimeUserId || !realtimeToken) return;
@@ -202,7 +275,9 @@ export function DashboardPage() {
     ? stats.waterProduction - stats.tankStorageDelta : null;
   const waterGapPercent = stats.measuredBalance ? stats.measuredBalance.percentage : percent(correctedGap, systemInput);
   const collectionRate = percent(stats.collectedRevenue,stats.newInvoiced);
-  const openFaults = stats.faults.filter(f => f.status !== 'closed' && f.status !== 'resolved');
+  const openFaults = faults.status === 'success'
+    ? faults.value.filter(f => f.status !== 'closed' && f.status !== 'resolved')
+    : null;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -221,6 +296,11 @@ export function DashboardPage() {
           <Badge status={currentProject.status} label={currentProject.status === 'active' ? 'نشط' : 'غير نشط'} />
           <button className="btn-secondary" onClick={() => void fetchData(true)}>تحديث البيانات</button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <ActiveCount label="المشتركون النشطون" state={customers} retry={loadCustomers} />
+        <ActiveCount label="العدادات النشطة" state={meters} retry={loadMeters} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -301,11 +381,13 @@ export function DashboardPage() {
             <Wrench size={18} className="text-warning-600" />
             <h3 className="font-bold text-neutral-800">آخر أوامر الصيانة</h3>
           </div>
-          {stats.workOrders.length === 0 ? (
+          {orders.status !== 'success' ? (
+            <PanelNotice label="أوامر الصيانة" status={orders.status} retry={loadOrders} />
+          ) : orders.value.length === 0 ? (
             <p className="text-sm text-neutral-400 py-4">لا توجد أوامر صيانة</p>
           ) : (
             <div className="space-y-3">
-              {stats.workOrders.slice(0, 5).map((w) => (
+              {orders.value.slice(0, 5).map((w) => (
                 <div key={w.id} className="flex items-center justify-between text-sm">
                   <div className="min-w-0">
                     <span className="font-medium text-neutral-700">{w.work_order_number}</span>
@@ -367,11 +449,13 @@ export function DashboardPage() {
               <h3 className="font-bold text-neutral-800">آخر البلاغات والأعطال</h3>
             </div>
           </div>
-          {stats.faults.length === 0 ? (
+          {faults.status !== 'success' ? (
+            <PanelNotice label="الأعطال" status={faults.status} retry={loadFaults} />
+          ) : faults.value.length === 0 ? (
             <p className="text-sm text-neutral-400 py-4">لا توجد أعطال مسجلة</p>
           ) : (
             <div className="space-y-3">
-              {stats.faults.slice(0, 6).map((f) => (
+              {faults.value.slice(0, 6).map((f) => (
                 <div key={f.id} className="flex items-start justify-between gap-2 py-2 border-b border-neutral-100 last:border-0">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -405,7 +489,7 @@ export function DashboardPage() {
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">شذوذ مكتشف</p><p className="text-xl font-bold text-error-600">{formatNumber(stats.anomalies)}</p></div>
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">OCR منخفض الثقة</p><p className="text-xl font-bold text-warning-600">{formatNumber(stats.lowConfidence)}</p></div>
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">الفجوة المائية</p><p className="text-xl font-bold">{waterGapPercent === null ? '—' : formatNumber(waterGapPercent) + '%'}</p></div>
-            <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">أعطال مفتوحة</p><p className="text-xl font-bold">{formatNumber(openFaults.length)}</p></div>
+            <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">أعطال مفتوحة</p><p className="text-xl font-bold">{formatNumber(openFaults?.length)}</p></div>
           </div>
           <div className="mt-4 rounded-xl bg-white border border-neutral-100 p-4">
             <p className="text-sm font-semibold text-neutral-800 mb-2">دعم القرار</p>
@@ -413,8 +497,8 @@ export function DashboardPage() {
               {stats.anomalies > 0 && <li>• مراجعة القراءات الشاذة قبل اعتمادها في الفوترة.</li>}
               {stats.lowConfidence > 0 && <li>• التحقق من صور العدادات ذات الثقة المنخفضة.</li>}
               {waterGapPercent !== null && waterGapPercent > 30 && <li>• فتح تحليل فاقد تشغيلي/شبكي لأن الفجوة المائية تجاوزت 30%.</li>}
-              {openFaults.some(f => f.severity === 'critical') && <li>• إعطاء أولوية للأعطال الحرجة المفتوحة.</li>}
-              {stats.anomalies === 0 && stats.lowConfidence === 0 && (waterGapPercent === null || waterGapPercent <= 30) && !openFaults.some(f => f.severity === 'critical') && <li>• لا توجد إشارة حرجة تلقائياً من البيانات الحالية؛ استمر في دورة القياس والتحقق.</li>}
+              {openFaults?.some(f => f.severity === 'critical') && <li>• إعطاء أولوية للأعطال الحرجة المفتوحة.</li>}
+              {stats.anomalies === 0 && stats.lowConfidence === 0 && (waterGapPercent === null || waterGapPercent <= 30) && openFaults && !openFaults.some(f => f.severity === 'critical') && <li>• لا توجد إشارة حرجة تلقائياً من البيانات الحالية؛ استمر في دورة القياس والتحقق.</li>}
             </ul>
             <p className="text-xs text-neutral-400 mt-3">التوصيات تفسيرية ولا تنفذ أي تغيير تلقائياً. مساعد ميزان يعمل ضمن صلاحيات المشروع ويعتمد على البيانات المصرح بها.</p>
           </div>
