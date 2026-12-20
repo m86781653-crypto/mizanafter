@@ -1,6 +1,7 @@
 import { toArabicError } from '@/lib/arabic-error';
 import { metric, showMetric } from '@/lib/supervisory-reports';
 import { printText, renderReportPrint, type ReportPrintModel } from '@/lib/report-print';
+import { canRequestProjectReport, downloadReport, portableReport } from '@/lib/report-export';
 import { parseGovernedReport, reportSourceLabel, type GovernedReport, type ReportDetails } from '@/lib/governed-report';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
@@ -30,8 +31,9 @@ export function ReportsPage() {
   const [loaded, setLoaded] = useState<{key:string; report:GovernedReport} | null>(null);
   const validPeriod = isValidDateRange(periodStart, periodEnd);
   const periodEndExclusive = isValidIsoDate(periodEnd) ? getExclusiveDateEnd(periodEnd) : periodEnd;
-  const selectionKey = `${profile?.id ?? ''}:${profile?.role ?? ''}:${currentProject?.id ?? ''}:${periodStart}:${periodEndExclusive}`;
-  const governed = loaded?.key===selectionKey && validPeriod ? loaded.report : null;
+  const authorized = canRequestProjectReport(realtimeUserId, profile, currentProject);
+  const selectionKey = JSON.stringify([profile?.id, profile?.role, profile?.tenant_id, currentProject?.id, periodStart, periodEndExclusive]);
+  const governed = authorized && loaded?.key===selectionKey && validPeriod ? loaded.report : null;
   const completeReport = governed !== null && governed.report_source !== 'closed_legacy' && governed.report_snapshot.details !== null;
   const data: ReportDetails = governed?.report_snapshot.details ?? {
     customers:0,meters:0,readingCount:0,faultCount:0,wellCount:0,pumpCount:0,assetCount:0,
@@ -42,7 +44,7 @@ export function ReportsPage() {
 
   const fetchData = useCallback(async (silent = false) => {
     const requestGeneration = ++fetchGeneration.current;
-    if (!currentProject || !profile || !validPeriod) { setLoading(false); setError(null); return; }
+    if (!authorized || !currentProject || !profile || !validPeriod) { setLoading(false); setError(null); return; }
     if (!silent) setLoading(true);
     setError(null);
     try {
@@ -61,12 +63,12 @@ export function ReportsPage() {
     } finally {
       if (requestGeneration === fetchGeneration.current) setLoading(false);
     }
-  }, [currentProject,profile,periodStart,periodEndExclusive,validPeriod,selectionKey]);
+  }, [authorized,currentProject,profile,periodStart,periodEndExclusive,validPeriod,selectionKey]);
 
   useEffect(() => { void fetchData(false); }, [fetchData]);
 
   useEffect(() => {
-    if (!currentProject || !realtimeUserId || !realtimeToken) return;
+    if (!authorized || !currentProject || !realtimeUserId || !realtimeToken) return;
     return startAuthenticatedRealtime(supabase, realtimeToken, () => {
       const channel = supabase.channel(`mizan-reports-${currentProject.id}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'meter_readings', filter: `project_id=eq.${currentProject.id}` }, () => { void fetchData(true); })
@@ -81,9 +83,12 @@ export function ReportsPage() {
         void supabase.removeChannel(channel);
       };
     });
-  }, [currentProject, fetchData, realtimeUserId, realtimeToken]);
+  }, [authorized, currentProject, fetchData, realtimeUserId, realtimeToken]);
 
   if (!currentProject) return <div className="text-center py-20 text-neutral-400">اختر مشروعاً للبدء</div>;
+
+  if (authLoading) return <LoadingSpinner label="جاري التحقق من صلاحية التقرير..." />;
+  if (!authorized) return <p role="alert">لا تملك صلاحية عرض تقارير هذا المشروع.</p>;
 
   const report = operationalReport ?? {};
   const totalRevenue = metric(report.invoiced_amount);
@@ -267,15 +272,18 @@ export function ReportsPage() {
     }
 
     const csv = serializeCsv(rows.map((row,index) => index===0
-      ? [...row,'مصدر التقرير','مرجع الإغلاق','وقت الملاحظة','بداية الفترة','نهاية الفترة الحصرية']
-      : [...row,sourceLabel,governed.closure_id,governed.observed_at,governed.period_start,governed.period_end_exclusive]));
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${filename}_${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+      ? [...row,'مصدر التقرير','مرجع الإغلاق','وقت الملاحظة','بداية الفترة','نهاية الفترة الحصرية','معرّف المشروع','المنطقة الزمنية']
+      : [...row,sourceLabel,governed.closure_id,governed.observed_at,governed.period_start,governed.period_end_exclusive,governed.project_id,governed.timezone]));
+    downloadReport(governed, filename, 'csv', csv);
+  };
+
+  const exportJSON = () => {
+    if (!governed || !completeReport || loading || error) return;
+    try {
+      downloadReport(governed, 'project_report', 'json', portableReport(governed));
+    } catch {
+      setError('تعذر إعداد نسخة التقرير للنقل.');
+    }
   };
 
   const reports = [
@@ -304,6 +312,7 @@ export function ReportsPage() {
         {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
         <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
         <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF الصيانة</button>
+        <button disabled={!completeReport || loading || Boolean(error)} onClick={exportJSON} className="btn-secondary flex items-center gap-2"><Download size={16} /> نسخة التقرير للنقل (JSON)</button>
       </div>
 
       {validPeriod && profile && (

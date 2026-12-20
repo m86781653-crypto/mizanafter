@@ -1,7 +1,8 @@
 import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { DashboardMetricChart } from '@/components/DashboardMetricChart';
 import { showMetric, percent, metric } from '@/lib/supervisory-reports';
-import { getCurrentOutstandingAmount } from '@/lib/report-utils';
+import { matchesReportScope } from '@/lib/governed-report';
+import { getCurrentOutstandingAmount, getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
 import { startAuthenticatedRealtime, subscribeWithRefresh, watchDashboardChanges, watchProduction } from '@/lib/realtime-subscription';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -144,9 +145,8 @@ export function DashboardPage() {
     void loadFaults();
     void loadOrders();
     try {
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-      const [year, month, day] = today.split('-').map(Number);
-      const tomorrow = new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+      const today = getYemenBusinessDate();
+      const tomorrow = getExclusiveDateEnd(today);
       const [invoices, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
         supabase.from('invoices').select('*').eq('project_id', pid).order('issue_date', { ascending: false }).limit(50),
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(10),
@@ -169,7 +169,10 @@ export function DashboardPage() {
       const central = profile?.role === 'central_governance';
       const child = central ? operational.data?.[0] : null;
       if (central && !child) throw new FieldError('المشروع غير متاح للتقارير الإشرافية.');
-      const operationalReport = (central ? child.operation : operational.data || {}) as any;
+      const operationalReport = (central ? child.operation : operational.data) as any;
+      if ((central && child.project_id !== pid) || !matchesReportScope(operationalReport, pid, today, tomorrow)) {
+        throw new FieldError('تعذر التحقق من مشروع التقرير وفترته.');
+      }
       const totalRev = Number(operationalReport.invoiced_amount || 0);
       const collectedRev = Number(operationalReport.approved_collected_amount || 0);
       const production = operationalReport.water_balance_has_production === true ? metric(operationalReport.production_m3) : null;

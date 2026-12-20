@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/onboarding',
-  testMatch: ['onboarding.spec.ts', 'g8-remediation.spec.ts'],
+  testMatch: ['onboarding.spec.ts', 'g8-remediation.spec.ts', 'reporting-export.spec.ts'],
   fullyParallel: false,
   retries: 0,
   timeout: 30_000,
