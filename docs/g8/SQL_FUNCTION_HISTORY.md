@@ -2,8 +2,8 @@
 
 Regenerate with `python3 scripts/ci/audit-function-history.py` from the repository root (pglast 8.9). Locations are relative to `supabase/migrations/`.
 
-201 migration files, 350 CREATE / CREATE OR REPLACE declarations, 164 distinct input signatures, 24 ALTER / DROP actions.
-- SET search_path TO '' — 324
+202 migration files, 351 CREATE / CREATE OR REPLACE declarations, 164 distinct input signatures, 24 ALTER / DROP actions.
+- SET search_path TO '' — 325
 - SET search_path TO 'pg_catalog', 'public' — 20
 - SET search_path TO 'public' — 6
 
@@ -368,6 +368,7 @@ Current grants, production installation and live behavior are NOT VERIFIED.
 | public.mizan_central_supervisory_report(date, date, uuid, uuid) | 20261221001000_wp_deep_governed_reporting_snapshots.sql:546 | SET search_path TO '' | no flag | EMPTY |
 | public.mizan_toggle_customer_status(uuid, uuid, text) | 20261221001001_g8_p1_ticket_06_expand_customers_governed_rpc.sql:78 | SET search_path TO '' | no flag | EMPTY |
 | private.mizan_signal_dashboard_change() | 20261221001003_cc03_realtime_dashboard_signals.sql:21 | SET search_path TO '' | no flag | EMPTY |
+| private.mizan_reject_period_closure_mutation() | 20261221001004_harden_period_closure_mutation_search_path.sql:4 | SET search_path TO '' | no flag | EMPTY |
 
 ## Subsequent ALTER and DROP actions
 
@@ -400,7 +401,6 @@ Current grants, production installation and live behavior are NOT VERIFIED.
 
 ## Remaining path exceptions after textual CREATE, ALTER and DROP replay
 
-- private.mizan_reject_period_closure_mutation() — 20261207210000_section6_project_period_closure.sql:28 — SET search_path TO 'pg_catalog', 'public'
 
 ## Public non-trigger candidates by input signature
 
