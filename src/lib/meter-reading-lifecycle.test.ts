@@ -35,7 +35,9 @@ afterEach(() => {
 const fakeSyncState: {
   queue: FakeQueueItem[];
   blobs: Map<string, Blob>;
-  uploadedPaths: Set<string>;
+  uploadedPaths: Map<string, Blob>;
+  downloads: string[];
+  duplicateStatus: number | undefined;
   uploadAttempts: string[];
   serverRows: Map<string, { id: string; client_capture_id: string }>;
   rpcCalls: string[];
@@ -50,7 +52,9 @@ const fakeSyncState: {
 } = {
   queue: [],
   blobs: new Map(),
-  uploadedPaths: new Set(),
+  uploadedPaths: new Map(),
+  downloads: [],
+  duplicateStatus: undefined,
   uploadAttempts: [],
   serverRows: new Map(),
   rpcCalls: [],
@@ -111,12 +115,18 @@ mock.module("@supabase/supabase-js", () => ({
     auth: { getUser: async () => ({ data: { user: { id: "owner-1" } }, error: null }) },
     storage: {
       from: () => ({
-        upload: async (path: string) => {
+        // A lost response can leave a committed object. A retry must verify its actual bytes.
+        download: async (path: string) => {
+          fakeSyncState.downloads.push(path);
+          const data = fakeSyncState.uploadedPaths.get(path);
+          return data ? { data, error: null } : { data: null, error: { status: 404 } };
+        },
+        upload: async (path: string, blob: Blob) => {
           fakeSyncState.uploadAttempts.push(path);
           if (fakeSyncState.uploadedPaths.has(path)) {
-            return { error: { message: "The resource already exists", statusCode: "409" } };
+            return { error: { message: "The resource already exists", status: fakeSyncState.duplicateStatus, statusCode: "409" } };
           }
-          fakeSyncState.uploadedPaths.add(path);
+          fakeSyncState.uploadedPaths.set(path, blob.slice(0, blob.size, blob.type));
           if (fakeSyncState.loseUploadResponse && !fakeSyncState.uploadResponseLost) {
             fakeSyncState.uploadResponseLost = true;
             return { error: { message: "Network timeout" } };
@@ -171,7 +181,9 @@ function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-reje
     createdAt: "2026-10-18T10:00:00.000Z",
   }];
   fakeSyncState.blobs = new Map([[clientId, new Blob(["meter evidence"], { type: "image/jpeg" })]]);
-  fakeSyncState.uploadedPaths = new Set();
+  fakeSyncState.uploadedPaths = new Map();
+  fakeSyncState.downloads = [];
+  fakeSyncState.duplicateStatus = undefined;
   fakeSyncState.uploadAttempts = [];
   fakeSyncState.serverRows = new Map();
   fakeSyncState.rpcCalls = [];
@@ -193,6 +205,55 @@ function section(source: string, startMarker: string, endMarker: string) {
 }
 
 describe("meter reading lifecycle contracts", () => {
+  test("concurrent callers share one in-memory sync when Web Locks are unavailable", async () => {
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.rpcStatus = null;
+    const { syncPendingReadings } = await syncModulePromise;
+    const results = await Promise.all([syncPendingReadings(), syncPendingReadings(true)]);
+    expect(results).toEqual([{ synced: 1, failed: 0 }, { synced: 0, failed: 0 }]);
+    expect(fakeSyncState.uploadAttempts).toHaveLength(1);
+    expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
+  });
+
+  test("shared storage requires a lock and a rejected owner lock never falls back to an unlocked sync", async () => {
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.rpcStatus = null;
+    const { syncPendingReadings } = await syncModulePromise;
+    const original = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+    try {
+      Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: {} });
+      await expect(syncPendingReadings(true)).rejects.toThrow("MIZAN_METER_SYNC_LOCK_UNAVAILABLE");
+      const request = mock(async (_name: string) => { throw new Error("LOCK_DENIED"); });
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: { onLine: true, locks: { request } } });
+      await expect(syncPendingReadings(true)).rejects.toThrow("LOCK_DENIED");
+      expect(request.mock.calls[0]?.[0]).toBe("mizan-meter-sync:owner-1");
+      expect(fakeSyncState.uploadAttempts).toEqual([]);
+      expect(fakeSyncState.rpcCalls).toEqual([]);
+      expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+      expect(fakeSyncState.queue[0]?.status).toBe("pending");
+    } finally {
+      if (original) Object.defineProperty(globalThis, "indexedDB", original);
+      else Reflect.deleteProperty(globalThis, "indexedDB");
+    }
+  });
+
+  test("HTTP 400 wrapping storage 409 compares bytes and preserves conflicting evidence without RPC", async () => {
+    resetFakeSync("upload-timeout");
+    const { syncPendingReadings } = await syncModulePromise;
+    expect(await syncPendingReadings(true)).toEqual({ synced: 0, failed: 1 });
+    const path = fakeSyncState.uploadAttempts[0];
+    const local = fakeSyncState.blobs.get("stable-capture-id");
+    fakeSyncState.uploadedPaths.set(path, new Blob(["other evidence"], { type: "image/jpeg" }));
+    fakeSyncState.duplicateStatus = 400;
+    expect(await syncPendingReadings(true)).toEqual({ synced: 0, failed: 1 });
+    expect(fakeSyncState.downloads).toEqual([path]);
+    expect(fakeSyncState.queue[0]).toMatchObject({ status: "conflict", evidenceState: "conflict_requires_review" });
+    expect(await syncPendingReadings(true)).toEqual({ synced: 0, failed: 0 });
+    expect(fakeSyncState.blobs.get("stable-capture-id")).toBe(local);
+    expect(await fakeSyncState.uploadedPaths.get(path)?.text()).toBe("other evidence");
+    expect(fakeSyncState.rpcCalls).toEqual([]);
+  });
+
   test("commit followed by RPC timeout retries the same capture without deleting evidence early", async () => {
     resetFakeSync("rpc-timeout");
     const { syncPendingReadings } = await syncModulePromise;
@@ -312,6 +373,8 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.uploadedPaths.size).toBe(1);
     expect(fakeSyncState.uploadAttempts).toHaveLength(2);
     expect(fakeSyncState.uploadAttempts[0]).toBe(fakeSyncState.uploadAttempts[1]);
+    expect(fakeSyncState.downloads).toEqual([fakeSyncState.uploadAttempts[0]]);
+    expect(fakeSyncState.queue[0]?.evidenceState).toBe("matched");
     expect(fakeSyncState.serverRows.size).toBe(1);
     expect(fakeSyncState.rpcCalls).toEqual(["stable-capture-id"]);
     expect(fakeSyncState.queue[0]?.status).toBe("synced");
@@ -460,7 +523,8 @@ describe("meter reading lifecycle contracts", () => {
     const sendReading = section(source, "async function sendReading", "async function syncOne");
     expect(upload).toContain('item.projectId + "/" + item.meterId + "/" + item.clientId + "." + ext');
     expect(upload).toContain("upload(path, blob");
-    expect(upload).toContain('(error as { statusCode?: unknown }).statusCode === "409"');
+    expect(upload).toContain('if (errorStatus(error) !== 409 && !("statusCode" in error && String(error.statusCode) === "409")) throw error;');
+    expect(upload).toContain("await verifyExistingEvidence(item, blob, client, ownerUserId, path)");
     expect(sendReading).toContain("p_client_capture_id: item.clientId");
     expect(sendReading).toContain("p_image_url: imagePath");
     expect(sendReading).not.toContain("supabase.storage.from('meter-readings').remove");
