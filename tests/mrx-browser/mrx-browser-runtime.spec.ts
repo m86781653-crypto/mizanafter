@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 type Backend = {
   serverRows: Map<string, { id: string; client_capture_id: string }>;
-  uploadedObjects: Set<string>;
+  uploadedObjects: Map<string, { content: Uint8Array; sha256: string }>;
   uploadCalls: string[];
   loseFirstUploadResponse: boolean;
   lostUploadResponse: boolean;
@@ -19,7 +20,7 @@ type Backend = {
 async function installBackend(page: Page, options: { loseFirstRpcResponse?: boolean; loseFirstUploadResponse?: boolean; misleadingUploadError?: boolean; rejectAsConflict?: boolean } = {}) {
   const backend: Backend = {
     serverRows: new Map(),
-    uploadedObjects: new Set(),
+    uploadedObjects: new Map(),
     uploadCalls: [],
     loseFirstUploadResponse: options.loseFirstUploadResponse ?? false,
     lostUploadResponse: false,
@@ -31,6 +32,32 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     meterActive: true,
     rejectAsConflict: options.rejectAsConflict ?? false,
   };
+
+  // F1 verifies duplicate uploads by downloading the committed bytes, even after
+  // a lost response. Chromium can omit multipart files from request.postDataBuffer().
+  // Observe the SDK's file part before fetch, leaving the actual request unchanged.
+  const storagePrefix = 'https://test.supabase.co/storage/v1/object/meter-readings/';
+  const pending = new Map<string, Uint8Array>();
+  await page.exposeFunction('recordMeterUpload', (path: string, bytes: number[]) => {
+    pending.set(path, Uint8Array.from(bytes));
+  });
+  await page.addInitScript(prefix => {
+    const send = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith(prefix) && (init?.method === 'POST' || init?.method === 'PUT')) {
+        const body = init.body;
+        const file = body instanceof FormData ? body.get('') : body;
+        if (file instanceof Blob) {
+          const capture = (window as Window & {
+            recordMeterUpload: (path: string, bytes: number[]) => Promise<void>;
+          }).recordMeterUpload;
+          await capture(url.slice(prefix.length).split('?')[0], Array.from(new Uint8Array(await file.arrayBuffer())));
+        }
+      }
+      return send(input, init);
+    };
+  }, storagePrefix);
 
   const corsHeaders = {
     "access-control-allow-origin": "*",
@@ -62,6 +89,18 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
 
     if (pathname.startsWith('/storage/v1/object/meter-readings/')) {
       const objectPath = pathname.slice('/storage/v1/object/meter-readings/'.length);
+      const existing = backend.uploadedObjects.get(objectPath);
+      if (request.method() === 'GET') {
+        if (!existing) return route.fulfill({ headers: corsHeaders, status: 404, json: { message: 'Object not found' } });
+        return route.fulfill({ headers: corsHeaders, status: 200,
+          contentType: 'application/octet-stream', body: Buffer.from(existing.content) });
+      }
+      if (request.method() !== 'POST' && request.method() !== 'PUT') {
+        return route.fulfill({ headers: corsHeaders, status: 405 });
+      }
+      const multipart = request.headers()['content-type']?.startsWith('multipart/form-data');
+      const content = pending.get(objectPath) ?? (multipart ? null : request.postDataBuffer());
+      pending.delete(objectPath);
       backend.uploadCalls.push(objectPath);
       if (backend.misleadingUploadError) {
         await route.fulfill({ headers: corsHeaders,
@@ -71,15 +110,18 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         });
         return;
       }
-      if (backend.uploadedObjects.has(objectPath)) {
+      if (existing) {
         await route.fulfill({ headers: corsHeaders,
-          status: 400,
+          status: 409,
           contentType: 'application/json',
-          body: JSON.stringify({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }),
+          body: JSON.stringify({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists',
+            metadata: { sha256: existing.sha256 } }),
         });
         return;
       }
-      backend.uploadedObjects.add(objectPath);
+      if (!content) throw new Error('Missing meter evidence upload bytes');
+      const sha256 = createHash('sha256').update(content).digest('hex');
+      backend.uploadedObjects.set(objectPath, { content, sha256 });
       if (backend.loseFirstUploadResponse && !backend.lostUploadResponse) {
         backend.lostUploadResponse = true;
         await route.abort('failed');
