@@ -213,7 +213,8 @@
   P0-07, P0-11, P0-12, P0-17, P0-18, P0-21
 - Remediation: See audit report for specific gaps.
 - Update (2026-12-20): 3/6 P0s VERIFIED — P0-07 (Owner-approved contractual status, PR #164), P0-17 (owner-approved fixture mechanism), P0-18 (PR #161).
-- Remaining: P0-11 (DEFERRED_NEEDS_ENV), P0-12 (F1 fixed, F2 pending TICKET-23), P0-21 (TICKET-29).
+- P0-07 VERIFIED (Contractual, PR #165). TICKET-31 RESOLVED (Option C). Remaining P0s: P0-11 (Android), P0-12 F2 (Docker), P0-21 (AI coverage).
+- Tracking: P0-11 DEFERRED_NEEDS_ENV, P0-12 F1 fixed with F2 pending TICKET-23, P0-21 pending TICKET-29.
 - Priority: P0
 
 ## G8-P1-TICKET-20: Complete 10 P1 PARTIAL Reference Requirements
@@ -335,8 +336,20 @@
 - Reference: [§13.1 P0-07](../MIZAN-PRODUCTION-DELIVERY-CONTRACT.md), PR #164 and [rollback plan](ROLLBACK_PLAN_20261221001003.md).
 
 ## G8-P2-TICKET-31: P0-07 migration registry version mismatch
-- Status: OPEN — P2 (governance)
-- Registry parity: MISMATCH — TICKET-31 (repo: 20261221001003 vs production: 20261220184241)
-- Repository: `supabase/migrations/20261221001003_cc03_realtime_dashboard_signals.sql`
-- Production registry: `20261220184241` (owner-supplied)
-- Decision: Options A/B/C pending evaluation. File rename safety: NOT_VERIFIED. Evaluate migration ordering and replay behavior before selecting an option.
+- Status: RESOLVED — Option C (Accepted)
+- Registry parity: ACCEPTED AS-IS
+- Repository filename version: `20261221001003` in `supabase/migrations/20261221001003_cc03_realtime_dashboard_signals.sql`
+- Production registry version: `20261220184241` (MCP-generated, owner-supplied)
+- All database objects verified: 3 triggers + 1 function + 1 policy (TICKET-30, owner verification on 2026-12-20).
+- Functional behavior: VERIFIED (contractual)
+- Production live behavioral test: NOT_VERIFIED
+- Reference: [PR #165](https://github.com/m86781653-crypto/mizanafter/pull/165), TICKET-30 and contract §13.1.
+- The owner accepted the version difference without renaming the file or repairing the registry. This preserves existing references. This decision supersedes the open status recorded in the [rollback plan](ROLLBACK_PLAN_20261221001003.md).
+
+### Future database pushes
+
+Supabase CLI 3.5.0 describes `--include-all` as “Include all migrations not found in the migration history table.” The flag does not establish that the two versions represent the same migration. The repository file contains plain `CREATE POLICY`, `CREATE FUNCTION` and `CREATE TRIGGER` statements. Replaying it can conflict with existing objects.
+
+1. For a separately authorized push, confirm the target and preview the plan with `supabase db push --include-all --dry-run`.
+2. Stop if the CLI reports a history mismatch, lists `20261221001003` for a target where TICKET-30 was applied, or includes any other already-applied or unexpected migration. Escalate for review before making changes.
+3. Only if the preview lists exclusively approved, unapplied migrations, use `supabase db push --include-all` against the same target. Review the list again before confirming.
