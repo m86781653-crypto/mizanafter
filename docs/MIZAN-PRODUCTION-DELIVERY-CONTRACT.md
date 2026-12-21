@@ -117,6 +117,7 @@ Copilot and dashboards must use the same governed reporting semantics as the ope
 **§10.3 production evidence (2026-12-21).** The owner reported 7/7 post-application checks passing for migration `20261221001004`. The trigger function `private.mizan_reject_period_closure_mutation()` now has an empty `search_path`. Its invoker privileges, ACL and trigger binding to OID `24141` were preserved. The [production evidence](g8/CONFORMANCE_RECALCULATION_2026-12-19.md#production-migration-20261221001004) covers this function only.
 
 **§3.6 and §10.7 CI evidence.** pgTAP 091 (platform admin) and 036 (operational governance) remain **BLOCKED / NOT VERIFIED**. [Run 50815248330](https://github.com/m86781653-crypto/mizanafter/actions/runs/50815248330) stopped before any steps due to GitHub Actions billing. The owner will re-run the database contract in clean CI when billing or quota permits.
+(Reference: G8-P2-TICKET-18, G8_P1_BACKLOG.md:200 — GitHub Actions billing blocks CC03-WP06)
 
 ## 11. Release verification
 

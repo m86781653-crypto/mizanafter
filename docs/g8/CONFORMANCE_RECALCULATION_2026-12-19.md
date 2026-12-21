@@ -106,7 +106,9 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | After P1-15 (§13.19, [Decision Log v0.2](../mizanbaseline/MIZAN_Decision_Log_v0.2.md)) | 59/95 (62.11%) | VERIFIED — Contractual |
 
 - After P1-15: 58/95 (61.05%) -> 59/95 (62.11%), remaining 36 clauses
-- Current conformance after PR #175 and migration `20261221001004`: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
+- Current conformance after PR #174 and local verification: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
+
+  **Additional context (2026-12-21, post-PR #175):** Current conformance after PR #175 and migration 20261221001004: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
 - TICKET-20: P1-15 adds one verified clause. RG-04 records repository synchronization of D-012 within that clause.
 - TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
@@ -209,7 +211,9 @@ The combined Onboarding run includes G8. The final G8 run repeats that coverage.
 | [#173](https://github.com/m86781653-crypto/mizanafter/pull/173) · `e7ae3103206aa219a75d94d204aa9b971bb9cd29` | TypeScript and build exit 0. Vitest 13/13, official Bun 115/115, Edge 8/8, platform UI 1/1. Fixture restore exit 0, 11 s drill and 12 s recovery point age. | Local database startup failed before SQL 091 with missing signing keys, exit 1. P1-13 human escalation, access recovery and service reopening remain NOT VERIFIED. |
 | [#174](https://github.com/m86781653-crypto/mizanafter/pull/174) · `f1125fef5faeb6a5c671474a8e09857cb458b068` | TypeScript and build exit 0. Vitest 19 pass / 1 fail → 20/20 after reading the actual 12-file OCR manifest. Official Bun 115/115, P1 Playwright 13/13 and Onboarding 34/34. | 036 was parsed only. P1-01 uses certified closures. Project history before the earliest available closure remains NOT VERIFIED. |
 
-Two merged changes supersede intermediate PR measurements. For §10.3, [SQL_FUNCTION_HISTORY.md](SQL_FUNCTION_HISTORY.md) lists 202 migrations, 351 declarations, 164 distinct signatures and 24 ALTER/DROP actions. After `20261221001004_harden_period_closure_mutation_search_path.sql:4` the textual replay has zero remaining path exceptions. At that stage, dynamic references, the production catalog and privileges remained NOT VERIFIED. The [subsequent production checks](#production-migration-20261221001004) cover one trigger function and its binding. The #174 merge includes route splitting. The base build here produced `index-Dv11MEjB.js` at 412.10 kB.
+Two merged changes supersede intermediate PR measurements. For §10.3, [SQL_FUNCTION_HISTORY.md](SQL_FUNCTION_HISTORY.md) lists 202 migrations, 351 declarations, 164 distinct signatures and 24 ALTER/DROP actions. After `20261221001004_harden_period_closure_mutation_search_path.sql:4` the textual replay has zero remaining path exceptions. Dynamic references, production catalog and privileges remain NOT VERIFIED. The #174 merge includes route splitting. The base build here produced `index-Dv11MEjB.js` at 412.10 kB.
+
+**Additional context (2026-12-21, post-PR #175):** Production migration 20261221001004 was applied. The production checks cover one trigger function (private.mizan_reject_period_closure_mutation) and its binding. Dynamic references, production catalog integrity, and privileges for other functions remain NOT VERIFIED. Full physical schema parity across historical migrations remains UNVERIFIED. See the [subsequent production checks](#production-migration-20261221001004).
 
 ### Database contract · §3.6 and §10.7
 
@@ -217,7 +221,9 @@ Two merged changes supersede intermediate PR measurements. For §10.3, [SQL_FUNC
 
 > The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings
 
-Log download returned `Forbidden` (CLI exit 1). No SQL test ran or produced an exit code. `.github/workflows/database-contract.yml:137–141` already generates an ephemeral ES256 key. Lines 575–576 invoke `036_production_operational_governance_contract.test.sql` (plan 30). Lines 743–745 invoke `091_platform_admin_role_alignment.test.sql` (plan 18) after local startup succeeds. The latter differs from the metrics test numbered 091. **pgTAP 036 and 091 CI execution: BLOCKED / NOT VERIFIED.** GitHub stopped the jobs before workflow or application code ran. The recorded failure was a billing constraint. No workflow change was needed.
+Log download returned `Forbidden` (CLI exit 1). No SQL test ran or produced an exit code. `.github/workflows/database-contract.yml:137–141` already generates an ephemeral ES256 key. Lines 575–576 invoke `036_production_operational_governance_contract.test.sql` (plan 30). Lines 743–745 invoke `091_platform_admin_role_alignment.test.sql` (plan 18) after local startup succeeds. The latter differs from the metrics test numbered 091. Both database results remain **NOT VERIFIED**. No CI or migration change was made.
+
+**Additional context (2026-12-21, post-PR #175):** pgTAP 036 and 091 CI execution: BLOCKED / NOT VERIFIED. GitHub stopped the jobs before workflow or application code ran. The recorded failure was a billing constraint (see TICKET-18). No workflow change was needed because the failure was environmental, not code-related. (Reference: G8-P2-TICKET-18, G8_P1_BACKLOG.md:200 — GitHub Actions billing blocks CC03-WP06)
 
 **Owner statement and plan (2026-12-21).** The owner attributes the block to payment and billing restrictions affecting accounts in Yemen. GitHub’s annotation above does not specify a country. Once payment access becomes available or free GitHub Actions quota or credits are restored, the owner will subscribe or enable billing as needed and re-run `database-contract.yml` to execute both tests in clean CI. Record the resulting run and individual test outcomes before changing either status.
 
