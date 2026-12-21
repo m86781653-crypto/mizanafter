@@ -1,6 +1,5 @@
 import { AccountMfa } from '@/components/AccountMfa';
 import { supabase } from '@/lib/supabase';
-import { OperationsDashboard } from '@/pages/OperationsDashboard';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ProjectProvider } from '@/context/ProjectContext';
@@ -9,17 +8,11 @@ import { LoginPage } from '@/pages/LoginPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
-import { DashboardPage } from '@/pages/DashboardPage';
-import { InfrastructurePage } from '@/pages/InfrastructurePage';
-import { CustomersPage } from '@/pages/CustomersPage';
+// Keep field capture, OCR and sync available without fetching a route chunk.
 import { ReadingsPage } from '@/pages/ReadingsPage';
-import { BillingPage } from '@/pages/BillingPage';
-import { MaintenancePage } from '@/pages/MaintenancePage';
-import { SettingsPage } from '@/pages/SettingsPage';
 import { isOperationsDashboard, roleAccess, type PageId } from '@/lib/page-access';
 
 
-// Keep field capture and sync available in the entry bundle.
 function chunkUnavailable() {
   return { default: () => <div role="alert" className="card p-4">
     تعذر تحميل الصفحة. تحقق من الاتصال ثم أعد تحميل التطبيق.
@@ -27,6 +20,13 @@ function chunkUnavailable() {
   </div> };
 }
 
+const DashboardPage = lazy(() => import('@/pages/DashboardPage').then(m => ({ default: m.DashboardPage })).catch(chunkUnavailable));
+const OperationsDashboard = lazy(() => import('@/pages/OperationsDashboard').then(m => ({ default: m.OperationsDashboard })).catch(chunkUnavailable));
+const InfrastructurePage = lazy(() => import('@/pages/InfrastructurePage').then(m => ({ default: m.InfrastructurePage })).catch(chunkUnavailable));
+const CustomersPage = lazy(() => import('@/pages/CustomersPage').then(m => ({ default: m.CustomersPage })).catch(chunkUnavailable));
+const BillingPage = lazy(() => import('@/pages/BillingPage').then(m => ({ default: m.BillingPage })).catch(chunkUnavailable));
+const MaintenancePage = lazy(() => import('@/pages/MaintenancePage').then(m => ({ default: m.MaintenancePage })).catch(chunkUnavailable));
+const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })).catch(chunkUnavailable));
 const ProjectsPage = lazy(() => import('@/pages/ProjectsPage').then(m => ({ default: m.ProjectsPage })).catch(chunkUnavailable));
 const SupervisoryReportsPage = lazy(() => import('@/pages/SupervisoryReportsPage').then(m => ({ default: m.SupervisoryReportsPage })).catch(chunkUnavailable));
 const ReportsPage = lazy(() => import('@/pages/ReportsPage').then(m => ({ default: m.ReportsPage })).catch(chunkUnavailable));
