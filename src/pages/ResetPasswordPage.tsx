@@ -45,7 +45,7 @@ export function ResetPasswordPage() {
 
         {success ? (
           <div className="space-y-5">
-            <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-success-50 text-success-700 text-sm">
+            <div role="status" className="flex items-center gap-2 px-4 py-3 rounded-xl bg-success-50 text-success-700 text-sm">
               <CheckCircle2 size={18} className="shrink-0"/>
               <span>تم تحديث كلمة المرور بنجاح.</span>
             </div>
@@ -56,20 +56,20 @@ export function ResetPasswordPage() {
         ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-neutral-700 mb-1.5">كلمة المرور الجديدة</label>
+              <label htmlFor="reset-password" className="block text-sm font-medium text-neutral-700 mb-1.5">كلمة المرور الجديدة</label>
               <div className="relative">
-                <input type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required disabled={loading} minLength={8} className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-200 disabled:opacity-60" dir="ltr"/>
-                <button type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" aria-label={showPassword?'إخفاء كلمة المرور':'إظهار كلمة المرور'}>{showPassword?<EyeOff size={20}/>:<Eye size={20}/>}</button>
+                <input id="reset-password" autoComplete="new-password" type={showPassword?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} required disabled={loading} minLength={8} className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-200 disabled:opacity-60" dir="ltr"/>
+                <button type="button" onClick={()=>setShowPassword(v=>!v)} className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-neutral-600" aria-label={showPassword?'إخفاء كلمة المرور':'إظهار كلمة المرور'}>{showPassword?<EyeOff size={20}/>:<Eye size={20}/>}</button>
               </div>
             </div>
             <div>
-              <label className="block text-sm font-medium text-neutral-700 mb-1.5">تأكيد كلمة المرور</label>
+              <label htmlFor="reset-confirm" className="block text-sm font-medium text-neutral-700 mb-1.5">تأكيد كلمة المرور</label>
               <div className="relative">
-                <input type={showConfirmation?'text':'password'} value={confirmation} onChange={e=>setConfirmation(e.target.value)} required disabled={loading} minLength={8} className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-200 disabled:opacity-60" dir="ltr"/>
-                <button type="button" onClick={()=>setShowConfirmation(v=>!v)} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" aria-label={showConfirmation?'إخفاء كلمة المرور':'إظهار كلمة المرور'}>{showConfirmation?<EyeOff size={20}/>:<Eye size={20}/>}</button>
+                <input id="reset-confirm" autoComplete="new-password" type={showConfirmation?'text':'password'} value={confirmation} onChange={e=>setConfirmation(e.target.value)} required disabled={loading} minLength={8} className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-200 disabled:opacity-60" dir="ltr"/>
+                <button type="button" onClick={()=>setShowConfirmation(v=>!v)} className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-neutral-600" aria-label={showConfirmation?'إخفاء كلمة المرور':'إظهار كلمة المرور'}>{showConfirmation?<EyeOff size={20}/>:<Eye size={20}/>}</button>
               </div>
             </div>
-            {error && <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm"><AlertCircle size={18} className="shrink-0"/><span>{error}</span></div>}
+            {error && <div role="alert" className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm"><AlertCircle size={18} className="shrink-0"/><span>{error}</span></div>}
             <button type="submit" disabled={loading || !password || !confirmation} className="w-full px-4 py-3 rounded-xl bg-primary-600 text-white font-semibold disabled:opacity-50">
               {loading ? 'جاري تحديث كلمة المرور...' : 'تحديث كلمة المرور'}
             </button>

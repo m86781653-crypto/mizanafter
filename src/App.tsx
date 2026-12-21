@@ -1,8 +1,7 @@
 import { AccountMfa } from '@/components/AccountMfa';
 import { supabase } from '@/lib/supabase';
 import { OperationsDashboard } from '@/pages/OperationsDashboard';
-import { SupervisoryReportsPage } from '@/pages/SupervisoryReportsPage';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ProjectProvider } from '@/context/ProjectContext';
 import { Layout } from '@/components/Layout';
@@ -11,20 +10,30 @@ import { OnboardingPage } from '@/pages/OnboardingPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
 import { DashboardPage } from '@/pages/DashboardPage';
-import { ProjectsPage } from '@/pages/ProjectsPage';
 import { InfrastructurePage } from '@/pages/InfrastructurePage';
 import { CustomersPage } from '@/pages/CustomersPage';
 import { ReadingsPage } from '@/pages/ReadingsPage';
 import { BillingPage } from '@/pages/BillingPage';
 import { MaintenancePage } from '@/pages/MaintenancePage';
-import { ReportsPage } from '@/pages/ReportsPage';
-import { CopilotPage } from '@/pages/CopilotPage';
 import { SettingsPage } from '@/pages/SettingsPage';
-import { LossAnalysisPage } from '@/pages/LossAnalysisPage';
-import { CostsPage } from '@/pages/CostsPage';
-import { UsersPage } from '@/pages/UsersPage';
 import { isOperationsDashboard, roleAccess, type PageId } from '@/lib/page-access';
 
+
+// Keep field capture and sync available in the entry bundle.
+function chunkUnavailable() {
+  return { default: () => <div role="alert" className="card p-4">
+    تعذر تحميل الصفحة. تحقق من الاتصال ثم أعد تحميل التطبيق.
+    <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>إعادة التحميل</button>
+  </div> };
+}
+
+const ProjectsPage = lazy(() => import('@/pages/ProjectsPage').then(m => ({ default: m.ProjectsPage })).catch(chunkUnavailable));
+const SupervisoryReportsPage = lazy(() => import('@/pages/SupervisoryReportsPage').then(m => ({ default: m.SupervisoryReportsPage })).catch(chunkUnavailable));
+const ReportsPage = lazy(() => import('@/pages/ReportsPage').then(m => ({ default: m.ReportsPage })).catch(chunkUnavailable));
+const CopilotPage = lazy(() => import('@/pages/CopilotPage').then(m => ({ default: m.CopilotPage })).catch(chunkUnavailable));
+const UsersPage = lazy(() => import('@/pages/UsersPage').then(m => ({ default: m.UsersPage })).catch(chunkUnavailable));
+const LossAnalysisPage = lazy(() => import('@/pages/LossAnalysisPage').then(m => ({ default: m.LossAnalysisPage })).catch(chunkUnavailable));
+const CostsPage = lazy(() => import('@/pages/CostsPage').then(m => ({ default: m.CostsPage })).catch(chunkUnavailable));
 
 function AuthedApp(){
   const {profile,loading,session,signOut}=useAuth();
@@ -90,7 +99,9 @@ function AuthedApp(){
 
   const handleNavigate=(p:string)=>{if(allowedPages.includes(p as PageId))setPageSelection({userId:profile.id,page:p as PageId});};
 
-  return <ProjectProvider><Layout activePage={effectivePage} onNavigate={handleNavigate} allowedPages={allowedPages}>{renderPage()}</Layout></ProjectProvider>;
+  return <ProjectProvider><Layout activePage={effectivePage} onNavigate={handleNavigate} allowedPages={allowedPages}>
+    <Suspense fallback={<p role="status">جارٍ تحميل الصفحة…</p>}>{renderPage()}</Suspense>
+  </Layout></ProjectProvider>;
 }
 
 function App(){return <AuthProvider><AuthedApp/></AuthProvider>}

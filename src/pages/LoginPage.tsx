@@ -63,18 +63,18 @@ export function LoginPage() {
           </div>
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-neutral-700 mb-1.5">البريد الإلكتروني</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading || resetLoading} className="w-full px-4 py-3 rounded-xl border border-neutral-300 text-neutral-800 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-smooth disabled:opacity-60" placeholder="name@example.com" dir="ltr" style={{ textAlign: 'right' }} />
+              <label htmlFor="login-email" className="block text-sm font-medium text-neutral-700 mb-1.5">البريد الإلكتروني</label>
+              <input id="login-email" autoComplete="username" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required disabled={loading || resetLoading} className="w-full px-4 py-3 rounded-xl border border-neutral-300 text-neutral-800 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-smooth disabled:opacity-60" placeholder="name@example.com" dir="ltr" style={{ textAlign: 'right' }} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-neutral-700 mb-1.5">كلمة المرور</label>
+              <label htmlFor="login-password" className="block text-sm font-medium text-neutral-700 mb-1.5">كلمة المرور</label>
               <div className="relative">
-                <input type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading || resetLoading} className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-smooth disabled:opacity-60" placeholder="••••••••" dir="ltr" style={{ textAlign: 'right' }} />
-                <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 transition-smooth" aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+                <input id="login-password" autoComplete="current-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} required disabled={loading || resetLoading} className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-smooth disabled:opacity-60" placeholder="••••••••" dir="ltr" style={{ textAlign: 'right' }} />
+                <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-neutral-600 hover:text-neutral-600 transition-smooth" aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}>{showPassword ? <EyeOff size={20} /> : <Eye size={20} />}</button>
               </div>
             </div>
-            {error && <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm animate-fade-in"><AlertCircle size={18} className="shrink-0" /><span>{error}</span></div>}
-            {resetMessage && <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-primary-50 text-primary-700 text-sm animate-fade-in"><Mail size={18} className="shrink-0" /><span>{resetMessage}</span></div>}
+            {error && <div role="alert" className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm animate-fade-in"><AlertCircle size={18} className="shrink-0" /><span>{error}</span></div>}
+            {resetMessage && <div role="status" className="flex items-center gap-2 px-4 py-3 rounded-xl bg-primary-50 text-primary-700 text-sm animate-fade-in"><Mail size={18} className="shrink-0" /><span>{resetMessage}</span></div>}
             <button type="submit" disabled={loading || resetLoading || !email || !password} className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary-600 text-white font-semibold hover:bg-primary-700 active:bg-primary-800 transition-smooth disabled:opacity-50 disabled:cursor-not-allowed shadow-lg">
               <LogIn size={20} />{loading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}
             </button>

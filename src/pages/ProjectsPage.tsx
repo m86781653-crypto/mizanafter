@@ -1,3 +1,4 @@
+import { ProjectBaseline } from '@/components/ProjectBaseline';
 import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { matchesPortfolioScope } from '@/lib/governed-report';
 import { getExclusiveDateEnd, getYemenBusinessDate } from '@/lib/report-utils';
@@ -28,6 +29,8 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
   const { projects, setCurrentProjectId, currentProject, refreshProjects } = useProject();
   const { profile } = useAuth();
   const canCreateSubtenant = profile?.role === 'central_governance';
+  const [historyId, setHistoryId] = useState<string | null>(null);
+  const historyProject = canCreateSubtenant && projects.find(p => p.id === historyId);
   const today = getYemenBusinessDate();
   const [portfolio, setPortfolio] = useState<SupervisoryRow[] | null>(null);
   useEffect(() => {
@@ -198,7 +201,10 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                 <div>التشغيلية: {capacityLabel(values.operational,'المسجلة حالياً')}</div>
                 <div>الفعلية: {capacityLabel(values.actual,today + ' بتوقيت عدن')}</div>
               </td><td>{showMetric(metric(row?.operation.open_maintenance_count))}</td>
-              <td><button className="btn-secondary" onClick={() => { setCurrentProjectId(p.id); onOpenProject(); }}>فتح {p.name_ar}</button></td>
+              <td><button className="btn-secondary" onClick={() => { setCurrentProjectId(p.id); onOpenProject(); }}>فتح {p.name_ar}</button>
+                <button type="button" className="btn-secondary" onClick={() => setHistoryId(p.id)}
+                  aria-label={'خط الأساس والمتابعة · ' + p.name_ar}>خط الأساس والمتابعة</button>
+              </td>
             </tr>; })}</tbody>
           </table></div>
         </section>
@@ -246,11 +252,16 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
         </div>
       )}
 
-      {/* Create Project Modal */}
+      {historyProject && <Modal open title={'خط الأساس والمتابعة · ' + historyProject.name_ar}
+        onClose={() => setHistoryId(null)} size="lg">
+        <ProjectBaseline key={JSON.stringify([profile?.id, historyProject.id])} project={historyProject}
+          today={today} row={portfolio?.find(row => row.project_id === historyProject.id)} />
+      </Modal>}
+
       <Modal open={showForm} onClose={() => setShowForm(false)} title="إنشاء مستأجر فرعي ومشروع مع 4 حسابات مستخدمين" size="lg">
 
         {error && (
-          <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm mb-4 animate-fade-in">
+          <div role="alert" className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm mb-4 animate-fade-in">
             <AlertCircle size={18} className="shrink-0" />
             <span>{error}</span>
           </div>
@@ -258,36 +269,36 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="label-field">اسم المشروع (عربي) *</label>
-            <input className="input-field" value={form.name_ar} onChange={(e) => setForm({ ...form, name_ar: e.target.value, name_en: englishEdited ? form.name_en : suggestEnglishProjectName(e.target.value) })} placeholder="مثال: مشروع مياه الخالد" />
+            <label htmlFor="project-name_ar" className="label-field">اسم المشروع (عربي) *</label>
+            <input id="project-name_ar" className="input-field" value={form.name_ar} onChange={(e) => setForm({ ...form, name_ar: e.target.value, name_en: englishEdited ? form.name_en : suggestEnglishProjectName(e.target.value) })} placeholder="مثال: مشروع مياه الخالد" />
           </div>
           <div>
-            <label className="label-field">الاسم (إنجليزي)</label>
-            <input className="input-field" value={form.name_en} onChange={(e) => { setEnglishEdited(true); setForm({ ...form, name_en: e.target.value }); }} placeholder="Al-Khalid Water Project" />
+            <label htmlFor="project-name_en" className="label-field">الاسم (إنجليزي)</label>
+            <input id="project-name_en" className="input-field" value={form.name_en} onChange={(e) => { setEnglishEdited(true); setForm({ ...form, name_en: e.target.value }); }} placeholder="Al-Khalid Water Project" />
           </div>
           <div>
-            <label className="label-field">عدد المستفيدين</label>
-            <input type="number" className="input-field" value={form.beneficiary_count} onChange={(e) => setForm({ ...form, beneficiary_count: e.target.value })} placeholder="3500" />
+            <label htmlFor="project-beneficiary_count" className="label-field">عدد المستفيدين</label>
+            <input id="project-beneficiary_count" type="number" className="input-field" value={form.beneficiary_count} onChange={(e) => setForm({ ...form, beneficiary_count: e.target.value })} placeholder="3500" />
           </div>
           <div>
-            <label className="label-field">مصدر التمويل</label>
-            <input className="input-field" value={form.funding_source} onChange={(e) => setForm({ ...form, funding_source: e.target.value })} placeholder="منحة إنسانية" />
+            <label htmlFor="project-funding_source" className="label-field">مصدر التمويل</label>
+            <input id="project-funding_source" className="input-field" value={form.funding_source} onChange={(e) => setForm({ ...form, funding_source: e.target.value })} placeholder="منحة إنسانية" />
           </div>
           <div>
-            <label className="label-field">مبلغ التمويل</label>
-            <input type="number" min="0" className="input-field" value={form.funding_amount} onChange={(e) => setForm({ ...form, funding_amount: e.target.value })} placeholder="100000" />
+            <label htmlFor="project-funding_amount" className="label-field">مبلغ التمويل</label>
+            <input id="project-funding_amount" type="number" min="0" className="input-field" value={form.funding_amount} onChange={(e) => setForm({ ...form, funding_amount: e.target.value })} placeholder="100000" />
           </div>
           <div>
-            <label className="label-field">عملة التمويل</label>
-            <input className="input-field" value={form.funding_currency} onChange={(e) => setForm({ ...form, funding_currency: e.target.value })} placeholder="USD" />
+            <label htmlFor="project-funding_currency" className="label-field">عملة التمويل</label>
+            <input id="project-funding_currency" className="input-field" value={form.funding_currency} onChange={(e) => setForm({ ...form, funding_currency: e.target.value })} placeholder="USD" />
           </div>
           <div>
-            <label className="label-field">الجهة الداعمة</label>
-            <input className="input-field" value={form.donor} onChange={(e) => setForm({ ...form, donor: e.target.value })} placeholder="UNICEF" />
+            <label htmlFor="project-donor" className="label-field">الجهة الداعمة</label>
+            <input id="project-donor" className="input-field" value={form.donor} onChange={(e) => setForm({ ...form, donor: e.target.value })} placeholder="UNICEF" />
           </div>
           <div>
-            <label className="label-field">الطاقة التصميمية (م³/يوم) *</label>
-            <input type="number" min="0" step="any" required className="input-field" value={form.design_capacity} onChange={(e) => setForm({ ...form, design_capacity: e.target.value })} placeholder="500" />
+            <label htmlFor="project-design_capacity" className="label-field">الطاقة التصميمية (م³/يوم) *</label>
+            <input id="project-design_capacity" type="number" min="0" step="any" required className="input-field" value={form.design_capacity} onChange={(e) => setForm({ ...form, design_capacity: e.target.value })} placeholder="500" />
           </div>
           <label className="label-field">اسم المديرية *
             <select className="input-field" required value={form.district_id} onChange={event => setForm({...form, district_id:event.target.value})}>
@@ -296,12 +307,12 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
             </select>
           </label>
           <div className="md:col-span-2">
-            <label className="label-field">العنوان</label>
-            <input className="input-field" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="تعز - مديرية الخالد" />
+            <label htmlFor="project-address" className="label-field">العنوان</label>
+            <input id="project-address" className="input-field" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="تعز - مديرية الخالد" />
           </div>
           <div>
-            <label className="label-field">تاريخ الإنشاء</label>
-            <input dir="ltr" lang="en-US" type="date" className="input-field" value={form.established_date} onChange={(e) => setForm({ ...form, established_date: e.target.value })} />
+            <label htmlFor="project-established_date" className="label-field">تاريخ الإنشاء</label>
+            <input id="project-established_date" dir="ltr" lang="en-US" type="date" className="input-field" value={form.established_date} onChange={(e) => setForm({ ...form, established_date: e.target.value })} />
           </div>
         </div>
 
@@ -318,8 +329,8 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                 <span className="text-sm font-semibold text-neutral-800">مدير المشروع</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <input className="input-field" placeholder="الاسم الكامل" value={form.manager_name} onChange={(e) => setForm({ ...form, manager_name: e.target.value })} />
-                <input type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.manager_email} onChange={(e) => setForm({ ...form, manager_email: e.target.value })} />
+                <input aria-label="الاسم الكامل · مدير المشروع" className="input-field" placeholder="الاسم الكامل" value={form.manager_name} onChange={(e) => setForm({ ...form, manager_name: e.target.value })} />
+                <input aria-label="البريد الإلكتروني · مدير المشروع" type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.manager_email} onChange={(e) => setForm({ ...form, manager_email: e.target.value })} />
               </div>
             </div>
 
@@ -330,8 +341,8 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                 <span className="text-sm font-semibold text-neutral-800">قارئ العدادات</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <input className="input-field" placeholder="الاسم الكامل" value={form.reader_name} onChange={(e) => setForm({ ...form, reader_name: e.target.value })} />
-                <input type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.reader_email} onChange={(e) => setForm({ ...form, reader_email: e.target.value })} />
+                <input aria-label="الاسم الكامل · قارئ العدادات" className="input-field" placeholder="الاسم الكامل" value={form.reader_name} onChange={(e) => setForm({ ...form, reader_name: e.target.value })} />
+                <input aria-label="البريد الإلكتروني · قارئ العدادات" type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.reader_email} onChange={(e) => setForm({ ...form, reader_email: e.target.value })} />
               </div>
             </div>
 
@@ -342,8 +353,8 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                 <span className="text-sm font-semibold text-neutral-800">المحصل</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <input className="input-field" placeholder="الاسم الكامل" value={form.collector_name} onChange={(e) => setForm({ ...form, collector_name: e.target.value })} />
-                <input type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.collector_email} onChange={(e) => setForm({ ...form, collector_email: e.target.value })} />
+                <input aria-label="الاسم الكامل · المحصل" className="input-field" placeholder="الاسم الكامل" value={form.collector_name} onChange={(e) => setForm({ ...form, collector_name: e.target.value })} />
+                <input aria-label="البريد الإلكتروني · المحصل" type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.collector_email} onChange={(e) => setForm({ ...form, collector_email: e.target.value })} />
               </div>
             </div>
             {/* Operations & Maintenance */}
@@ -353,8 +364,8 @@ export function ProjectsPage({ onOpenProject }: { onOpenProject: () => void }) {
                 <span className="text-sm font-semibold text-neutral-800">مسؤول التشغيل والصيانة</span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <input className="input-field" placeholder="الاسم الكامل" value={form.operations_name} onChange={(e) => setForm({ ...form, operations_name: e.target.value })} />
-                <input type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.operations_email} onChange={(e) => setForm({ ...form, operations_email: e.target.value })} />
+                <input aria-label="الاسم الكامل · مسؤول التشغيل والصيانة" className="input-field" placeholder="الاسم الكامل" value={form.operations_name} onChange={(e) => setForm({ ...form, operations_name: e.target.value })} />
+                <input aria-label="البريد الإلكتروني · مسؤول التشغيل والصيانة" type="email" className="input-field" placeholder="البريد الإلكتروني *" value={form.operations_email} onChange={(e) => setForm({ ...form, operations_email: e.target.value })} />
               </div>
             </div>
           </div>

@@ -46,7 +46,7 @@ button, a, .transition-smooth {
 
 /* Focus visible */
 :focus-visible {
-  outline: 2px solid #0ea5e9;
+  outline: 2px solid #0369a1 !important;
   outline-offset: 2px;
 }
 
