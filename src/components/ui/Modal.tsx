@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -10,13 +10,18 @@ interface ModalProps {
 }
 
 export function Modal({ open, onClose, title, children, size = 'md' }: ModalProps) {
-  useEffect(() => {
-    if (open) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!open || !element) return;
+    const overflow = document.body.style.overflow;
+    element.showModal();
+    document.body.style.overflow = 'hidden';
+    return () => {
+      element.close();
+      document.body.style.overflow = overflow;
+    };
   }, [open]);
 
   if (!open) return null;
@@ -29,11 +34,13 @@ export function Modal({ open, onClose, title, children, size = 'md' }: ModalProp
   }[size];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-fade-in">
-      <div className="absolute inset-0 bg-neutral-900/50 backdrop-blur-sm" onClick={onClose} />
-      <div className={`relative bg-white rounded-2xl shadow-elevated w-full ${sizeClass} max-h-[90vh] flex flex-col animate-scale-in`}>
+    <dialog ref={dialog} aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); onClose(); }}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      className={`m-auto w-[calc(100%-2rem)] ${sizeClass} rounded-2xl p-0 shadow-elevated backdrop:bg-neutral-900/50 backdrop:backdrop-blur-sm`}>
+      <div className="flex max-h-[90vh] flex-col bg-white animate-scale-in">
         <div className="flex items-center justify-between px-6 py-4 border-b border-neutral-200">
-          <h3 className="text-lg font-bold text-neutral-900">{title}</h3>
+          <h3 id={titleId} className="text-lg font-bold text-neutral-900">{title}</h3>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg hover:bg-neutral-100 transition-smooth text-neutral-500 hover:text-neutral-700"
@@ -46,6 +53,6 @@ export function Modal({ open, onClose, title, children, size = 'md' }: ModalProp
           {children}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

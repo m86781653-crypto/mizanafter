@@ -1,4 +1,4 @@
-const CACHE = 'mizan-offline-v4';
+const CACHE = 'mizan-offline-v5';
 const APP_SHELL = ['/', '/index.html'];
 
 const OCR_ASSETS = {
@@ -17,17 +17,17 @@ const OCR_ASSETS = {
 };
 
 async function cacheOcrAssets(cache) {
-  const results = await Promise.allSettled(
-    Object.entries(OCR_ASSETS).map(async ([localPath, remoteUrl]) => {
+  // Bound concurrent Wasm/language downloads on constrained connections.
+  // Installation still requires every pinned asset. Never publish a partial cache.
+  const entries = Object.entries(OCR_ASSETS).values();
+  async function download() {
+    for (const [localPath, remoteUrl] of entries) {
       const response = await fetch(remoteUrl, { mode: 'cors', cache: 'no-cache' });
-      if (!response.ok) throw new Error(`OCR asset failed: ${remoteUrl} (${response.status})`);
+      if (!response.ok) throw new Error('OCR_OFFLINE_ASSETS_INCOMPLETE');
       await cache.put(new Request(new URL(localPath, self.location.origin)), response);
-    }),
-  );
-  const failures = results.filter((result) => result.status === 'rejected');
-  if (failures.length) {
-    throw new Error(`OCR_OFFLINE_ASSETS_INCOMPLETE:${failures.length}`);
+    }
   }
+  await Promise.all([download(), download()]);
 }
 
 self.addEventListener('install', (event) => {
@@ -44,7 +44,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => /^mizan-offline-v\d+$/.test(key) && key !== CACHE).map((key) => caches.delete(key))))
       .then(() => self.clients.claim()),
   );
 });

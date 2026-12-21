@@ -79,14 +79,14 @@ export function OnboardingPage() {
           <p className="text-sm text-neutral-500 mt-1 text-center">{user ? 'استخدم رمز الدعوة لربط حسابك بالمشروع.' : 'استخدم رمز الدعوة لتفعيل حسابك.'}</p>
         </div>
         <form onSubmit={submit} className="space-y-4">
-          {!user && <div><label className="label-field">البريد الإلكتروني</label><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" dir="ltr" /></div>}
-          <div><label className="label-field">رمز التهيئة</label><input required value={token} onChange={(e) => setToken(e.target.value)} className="input-field font-mono" dir="ltr" autoComplete="one-time-code" /></div>
+          {!user && <div><label htmlFor="onboarding-email" className="label-field">البريد الإلكتروني</label><input id="onboarding-email" autoComplete="username" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" dir="ltr" /></div>}
+          <div><label htmlFor="onboarding-token" className="label-field">رمز التهيئة</label><input id="onboarding-token" required value={token} onChange={(e) => setToken(e.target.value)} className="input-field font-mono" dir="ltr" autoComplete="one-time-code" /></div>
           {!user && <>
-          <div><label className="label-field">كلمة المرور الجديدة</label><input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="input-field" dir="ltr" /></div>
-          <div><label className="label-field">تأكيد كلمة المرور</label><input type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} className="input-field" dir="ltr" /></div>
+          <div><label htmlFor="onboarding-password" className="label-field">كلمة المرور الجديدة</label><input id="onboarding-password" autoComplete="new-password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className="input-field" dir="ltr" /></div>
+          <div><label htmlFor="onboarding-confirm" className="label-field">تأكيد كلمة المرور</label><input id="onboarding-confirm" autoComplete="new-password" type="password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} className="input-field" dir="ltr" /></div>
           </>}
-          {error && <div className="flex items-start gap-2 rounded-xl bg-error-50 text-error-700 px-4 py-3 text-sm"><AlertCircle size={18} className="mt-0.5 shrink-0" /><span>{error}</span></div>}
-          {notice && <div className="flex items-start gap-2 rounded-xl bg-success-50 text-success-700 px-4 py-3 text-sm"><CheckCircle2 size={18} className="mt-0.5 shrink-0" /><span>{notice}</span></div>}
+          {error && <div role="alert" className="flex items-start gap-2 rounded-xl bg-error-50 text-error-700 px-4 py-3 text-sm"><AlertCircle size={18} className="mt-0.5 shrink-0" /><span>{error}</span></div>}
+          {notice && <div role="status" className="flex items-start gap-2 rounded-xl bg-success-50 text-success-700 px-4 py-3 text-sm"><CheckCircle2 size={18} className="mt-0.5 shrink-0" /><span>{notice}</span></div>}
           <button type="submit" disabled={loading} className="btn-primary w-full flex items-center justify-center gap-2"><KeyRound size={18} />{loading ? 'جارٍ التحقق...' : user ? 'ربط الحساب' : 'إنشاء الحساب'}</button>
         </form>
         <button onClick={() => { window.location.href = '/'; }} className="w-full mt-3 text-sm text-primary-700 hover:text-primary-900">العودة لتسجيل الدخول</button>

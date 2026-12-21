@@ -1,8 +1,44 @@
 import { toArabicError } from '@/lib/arabic-error';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Lock, Eye, EyeOff, CheckCircle, AlertCircle, KeyRound } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
+
+function PasswordField({
+    label, value, onChange, show, toggle, fieldName,
+  }: {
+    label: string; value: string; onChange: (v: string) => void;
+    show: boolean; toggle: () => void; fieldName: string;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-neutral-700 mb-1.5">{label}</label>
+      <div className="relative">
+        <input
+          id={id}
+          type={show ? 'text' : 'password'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required
+          className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-smooth"
+          dir="ltr"
+          style={{ textAlign: 'right' }}
+          autoComplete={fieldName}
+        />
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={(show ? 'إخفاء ' : 'إظهار ') + label}
+          className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-neutral-600 hover:text-neutral-800 transition-smooth"
+        >
+          {show ? <EyeOff size={20} /> : <Eye size={20} />}
+        </button>
+      </div>
+    </div>
+  );
+
+}
 
 export function ChangePasswordPage() {
   const { signOut } = useAuth();
@@ -94,36 +130,6 @@ export function ChangePasswordPage() {
     );
   }
 
-  const PasswordField = ({
-    label, value, onChange, show, toggle, fieldName,
-  }: {
-    label: string; value: string; onChange: (v: string) => void;
-    show: boolean; toggle: () => void; fieldName: string;
-  }) => (
-    <div>
-      <label className="block text-sm font-medium text-neutral-700 mb-1.5">{label}</label>
-      <div className="relative">
-        <input
-          type={show ? 'text' : 'password'}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          required
-          className="w-full px-4 py-3 pl-12 rounded-xl border border-neutral-300 text-neutral-800 focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-smooth"
-          dir="ltr"
-          style={{ textAlign: 'right' }}
-          autoComplete={fieldName}
-        />
-        <button
-          type="button"
-          onClick={toggle}
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 transition-smooth"
-        >
-          {show ? <EyeOff size={20} /> : <Eye size={20} />}
-        </button>
-      </div>
-    </div>
-  );
-
   return (
     <div className="max-w-md mx-auto animate-fade-in">
       <div className="mb-6">
@@ -150,7 +156,7 @@ export function ChangePasswordPage() {
           <PasswordField label="تأكيد كلمة المرور الجديدة" value={confirmPassword} onChange={setConfirmPassword} show={showConfirm} toggle={() => setShowConfirm(!showConfirm)} fieldName="new-password" />
 
           {error && (
-            <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm animate-fade-in">
+            <div role="alert" className="flex items-center gap-2 px-4 py-3 rounded-xl bg-error-50 text-error-700 text-sm animate-fade-in">
               <AlertCircle size={18} className="shrink-0" />
               <span>{error}</span>
             </div>
