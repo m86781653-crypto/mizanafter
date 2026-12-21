@@ -256,10 +256,10 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L583
 - Priority: P1
 - Implementation Status: PARTIAL
-- Evidence: src/pages/ProjectsPage.tsx:104 — p_established_date; src/pages/ProjectsPage.tsx:102 — p_design_capacity
-- Test Coverage: supabase/tests/084_wave4_supervisory_contract.test.sql:33 — valid Taiz provisioning succeeds — execution NOT VERIFIED
+- Evidence: PR #174 · `src/components/ProjectBaseline.tsx` and `src/lib/project-baseline.ts` compare certified periods with project and snapshot identity checks.
+- Test Coverage: `tests/unit/project-baseline.test.ts` and `tests/onboarding/group-a.spec.ts` cover missing history, scope rejection and follow-up selection using fixtures.
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Comprehensive project baselines and longitudinal tracking remain NOT VERIFIED.
+- Evidence boundary: Complete pre-operational history and production behavior remain NOT VERIFIED.
 
 ### §13.11 — P1-02 — التمييز بين القدرة التصميمية والتشغيلية والفعلية عند توفرها.
 
@@ -286,20 +286,20 @@ Full compliance requires Logging Infrastructure project. OBS-161-AUD-01 (lastErr
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L590
 - Priority: P1
 - Implementation Status: PARTIAL
-- Evidence: src/pages/SupervisoryReportsPage.tsx:104 — aria-pressed; src/pages/SupervisoryReportsPage.tsx:115 — role="alert"; src/pages/SupervisoryReportsPage.tsx:116 — role="status"
-- Test Coverage: NOT VERIFIED — no direct test declaration established in this round
+- Evidence: PR #174 keyboard and focus tests plus the [built-route audit](g8/CONFORMANCE_RECALCULATION_2026-12-19.md#built-accessibility-audit).
+- Test Coverage: `tests/audit/wcag-built.mjs` · axe-core 4.14.1, 22 states × 2 viewports. Critical 10 → 0, serious 32 → 0.
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: WCAG 2.2 evaluation remains NOT VERIFIED.
+- Evidence boundary: Incomplete checks require manual review. Full WCAG 2.2 AA conformance remains NOT VERIFIED.
 
 ### §13.14 — P1-09 — أداء مناسب للشبكات والأجهزة المحدودة.
 
 - Reference: MIZAN_Master_Product_Reference_v1.0.md §17:L591
 - Priority: P1
 - Implementation Status: PARTIAL
-- Evidence: public/mizan-offline.js:1 — mizan-offline-v4; public/mizan-offline.js:37 — cache.addAll(APP_SHELL); src/lib/registerOffline.ts:4 — navigator.serviceWorker.register
-- Test Coverage: tests/mrx-browser/mrx-browser-runtime.spec.ts:371 — online reconnection automatically retries the durable capture with the same id — execution NOT VERIFIED
+- Evidence: PR #174 · `src/App.tsx` defers operational routes. `public/mizan-offline.js` bounds concurrent OCR downloads.
+- Test Coverage: `tests/unit/offline-install.test.ts` and [local Lighthouse Mobile evidence](g8/CONFORMANCE_RECALCULATION_2026-12-19.md#mobile-performance). Login scored 99/100 with 421276 decoded script bytes.
 - Discovery Plan: NO DIRECT EVIDENCE
-- Evidence boundary: Related offline test only; performance benchmarks remain NOT VERIFIED.
+- Evidence boundary: Physical Redmi 9A field measurement on `https://mizanafterv1.vercel.app` and performance across real operational workflows remain NOT VERIFIED.
 
 ### §13.15 — P1-10 — مراقبة حداثة البيانات وأخطاء المزامنة والأداء والتكاليف.
 

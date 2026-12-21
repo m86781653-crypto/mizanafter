@@ -59,7 +59,7 @@ button, a, .transition-smooth {
     @apply bg-white rounded-xl shadow-card border border-neutral-200/60 hover:shadow-card-hover transition-all duration-200;
   }
   .btn-primary {
-    @apply bg-primary-600 text-white px-4 py-2.5 rounded-lg font-medium hover:bg-primary-700 active:bg-primary-800 transition-smooth disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2;
+    @apply bg-primary-700 text-white px-4 py-2.5 rounded-lg font-medium hover:bg-primary-800 active:bg-primary-900 transition-smooth disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2;
   }
   .btn-secondary {
     @apply bg-white text-neutral-700 px-4 py-2.5 rounded-lg font-medium border border-neutral-300 hover:bg-neutral-50 active:bg-neutral-100 transition-smooth inline-flex items-center justify-center gap-2;

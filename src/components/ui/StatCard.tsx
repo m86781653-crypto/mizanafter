@@ -24,9 +24,9 @@ export function StatCard({ title, value, icon: Icon, color = 'primary', subtitle
     <div className="card-hover p-5">
       <div className="flex items-start justify-between">
         <div className="flex-1">
-          <p className="text-sm text-neutral-500 font-medium">{title}</p>
+          <p className="text-sm text-neutral-600 font-medium">{title}</p>
           <p className="text-2xl font-bold text-neutral-900 mt-2">{value}</p>
-          {subtitle && <p className="text-xs text-neutral-400 mt-1">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-neutral-600 mt-1">{subtitle}</p>}
           {trend && (
             <p className={`text-xs font-medium mt-2 ${trend.positive ? 'text-success-600' : 'text-error-600'}`}>
               {trend.value}

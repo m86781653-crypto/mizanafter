@@ -170,7 +170,7 @@ export function CopilotPage() {
             onKeyDown={(e) => e.key === 'Enter' && handleSend()}
             disabled={loading}
           />
-          <button onClick={() => handleSend()} disabled={loading || !input.trim()} className="btn-primary shrink-0">
+          <button aria-label="إرسال الرسالة" onClick={() => handleSend()} disabled={loading || !input.trim()} className="btn-primary shrink-0">
             <Send size={18} />
           </button>
         </div>

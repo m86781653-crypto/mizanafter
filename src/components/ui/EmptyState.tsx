@@ -14,7 +14,7 @@ export function EmptyState({ icon: Icon, title, description, action }: EmptyStat
         <Icon size={40} />
       </div>
       <h3 className="text-lg font-bold text-neutral-700">{title}</h3>
-      {description && <p className="text-sm text-neutral-500 mt-1.5 max-w-sm">{description}</p>}
+      {description && <p className="text-sm text-neutral-600 mt-1.5 max-w-sm">{description}</p>}
       {action && (
         <button onClick={action.onClick} className="btn-primary mt-5">
           {action.label}
