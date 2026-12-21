@@ -46,7 +46,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         }
         const { data, error } = await query;
         if (error) {
-          console.error('Failed to load central governance projects:', error.message);
+          console.error('Failed to load central governance projects');
           setProjects([]);
           setCurrentProject(null);
           setLoading(false);
@@ -60,7 +60,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
           .eq('id', profile.project_id || '')
           .order('name_ar');
         if (error) {
-          console.error('Failed to load project:', error.message);
+          console.error('Failed to load project');
           setProjects([]);
           setCurrentProject(null);
           setLoading(false);
