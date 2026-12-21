@@ -106,7 +106,7 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 | After P1-15 (§13.19, [Decision Log v0.2](../mizanbaseline/MIZAN_Decision_Log_v0.2.md)) | 59/95 (62.11%) | VERIFIED — Contractual |
 
 - After P1-15: 58/95 (61.05%) -> 59/95 (62.11%), remaining 36 clauses
-- Current conformance after PR #170: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
+- Current conformance after PR #174 and local verification: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
 - TICKET-20: P1-15 adds one verified clause. RG-04 records repository synchronization of D-012 within that clause.
 - TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
@@ -197,3 +197,102 @@ P0-21 discovery added no verified clause to the 55/95 (57.89%) baseline.
 The combined Onboarding run includes G8. The final G8 run repeats that coverage. The full Bun run includes the focused tests. These counts overlap.
 
 **Pre-existing Bun failures on main.** PR #170 compared the branch with the archived base `dbbf0151c9654273c3bd3c2527969e33bc1af572`. The sorted unique names of the eight failed tests matched after removing timings. Seven errors occurred at `src/lib/mirrorSync.ts:319:28` and one assertion failed at `src/lib/meter-reading-lifecycle.test.ts:463:20`. All eight failures predate PR #170. The full suite remained red.
+
+
+## Unified verification after PRs #172–174
+
+**59/95 (62.11%) unchanged, 36 remaining.** Historical 50/76 (65.79%) preserved. The PR descriptions report overlapping test runs. No totals are combined across runs.
+
+| Merge | Recorded local evidence | Limits |
+|---|---|---|
+| [#172](https://github.com/m86781653-crypto/mizanafter/pull/172) · `9953dc2f19361bccbedab539b881a819bf2c431b` | TypeScript and build exit 0. Official Bun 104 pass / 8 fail → 115 pass / 0 fail. Vitest 13/13, lifecycle 35/35, expanded Bun 133/133, MRX + SYNC Playwright 22/22. | Unscoped root `bun test` also discovered Playwright files and recorded 133 pass, 12 fail, 12 errors, exit 1. |
+| [#173](https://github.com/m86781653-crypto/mizanafter/pull/173) · `e7ae3103206aa219a75d94d204aa9b971bb9cd29` | TypeScript and build exit 0. Vitest 13/13, official Bun 115/115, Edge 8/8, platform UI 1/1. Fixture restore exit 0, 11 s drill and 12 s recovery point age. | Local database startup failed before SQL 091 with missing signing keys, exit 1. P1-13 human escalation, access recovery and service reopening remain NOT VERIFIED. |
+| [#174](https://github.com/m86781653-crypto/mizanafter/pull/174) · `f1125fef5faeb6a5c671474a8e09857cb458b068` | TypeScript and build exit 0. Vitest 19 pass / 1 fail → 20/20 after reading the actual 12-file OCR manifest. Official Bun 115/115, P1 Playwright 13/13 and Onboarding 34/34. | 036 was parsed only. P1-01 uses certified closures. Project history before the earliest available closure remains NOT VERIFIED. |
+
+Two merged changes supersede intermediate PR measurements. For §10.3, [SQL_FUNCTION_HISTORY.md](SQL_FUNCTION_HISTORY.md) lists 202 migrations, 351 declarations, 164 distinct signatures and 24 ALTER/DROP actions. After `20261221001004_harden_period_closure_mutation_search_path.sql:4` the textual replay has zero remaining path exceptions. Dynamic references, production catalog and privileges remain NOT VERIFIED. The #174 merge includes route splitting. The base build here produced `index-Dv11MEjB.js` at 412.10 kB.
+
+### Database contract · §3.6 and §10.7
+
+[Main run 50815248330](https://github.com/m86781653-crypto/mizanafter/actions/runs/50815248330) at the #174 merge SHA returned `completed` / `failure`. Both `postgres-contract` (156823430700) and `g8-production-baseline` (156823431230) had `"steps":[]`. GitHub reported the same annotation for each job.
+
+> The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings
+
+Log download returned `Forbidden` (CLI exit 1). No SQL test ran or produced an exit code. `.github/workflows/database-contract.yml:137–141` already generates an ephemeral ES256 key. Lines 575–576 invoke `036_production_operational_governance_contract.test.sql` (plan 30). Lines 743–745 invoke `091_platform_admin_role_alignment.test.sql` (plan 18) after local startup succeeds. The latter differs from the metrics test numbered 091. Both database results remain **NOT VERIFIED**. No CI or migration change was made.
+
+### Candidate checks
+
+TypeScript and Vite production build exited 0 (`✓ built in 4.52s`). Vitest `tests/unit --globals` reported `20 passed (20)` in five files. Official `npm test` ran `bun test src supabase/functions` and reported `115 pass`, `0 fail`, `555 expect() calls` in 22 files. Both suites exited 0.
+
+### Built accessibility audit
+
+P1-08 · [Playwright audit](../../tests/audit/wcag-built.mjs) of the production build using axe-core 4.14.1 with WCAG A and AA tags through 2.2. Synthetic sessions, mocked API, blocked external traffic and service workers. Each of 22 states was scanned at 1440×960 and 390×844. Route names identify SPA selections or authentication states.
+
+| Run | Scans | critical | serious | moderate | minor | Exit |
+|---|---:|---:|---:|---:|---:|---:|
+| #174 baseline | 44 | 10 | 32 | 0 | 0 | 1 |
+| Candidate | 44 | 0 | 0 | 0 | 0 | 0 |
+
+Coverage included `login`, `login-ready`, `onboarding`, `reset`, `change`, `mfa`, `project_manager/لوحة القيادة`, `project_manager/البنية التحتية`, `project_manager/المشتركين والعدادات`, `project_manager/قراءة العدادات`, `project_manager/الفوترة والتحصيل`, `project_manager/التشغيل والصيانة`, `project_manager/التقارير والتحليلات`, `project_manager/تحليل الفاقد وميزان المياه`, `project_manager/التكلفة والاستدامة`, `project_manager/مستخدمو المشروع`, `project_manager/مساعد ميزان`, `project_manager/الإعدادات`, `project_manager/security`, `central_governance/المشاريع`, `central_governance/التقارير والتحليلات`, `operations_maintenance/لوحة القيادة`.
+
+The changes address button names, password labels, list semantics, target size, contrast and keyboard access to the scrolling comparison table. Each row below represents one affected node per listed viewport. The selectors are from the baseline.
+
+| Route | ruleId | impact | Selector | Width (px) |
+|---|---|---|---|---|
+| `project_manager/لوحة القيادة` | `color-contrast` | `serious` | `.card-hover.p-5:nth-child(2) > .items-start.justify-between.flex > .flex-1 > .text-xs.text-neutral-400.mt-1` | 1440, 390 |
+| `project_manager/لوحة القيادة` | `color-contrast` | `serious` | `.lg\:grid-cols-2.grid-cols-1.grid > .card.p-5:nth-child(2) > .py-4.text-neutral-400` | 390 |
+| `project_manager/البنية التحتية` | `color-contrast` | `serious` | `.hover\:text-neutral-700.py-2\.5.rounded-lg:nth-child(2)` | 1440, 390 |
+| `project_manager/البنية التحتية` | `color-contrast` | `serious` | `.hover\:text-neutral-700.py-2\.5.rounded-lg:nth-child(3)` | 1440, 390 |
+| `project_manager/البنية التحتية` | `color-contrast` | `serious` | `.hover\:text-neutral-700.py-2\.5.rounded-lg:nth-child(4)` | 1440, 390 |
+| `project_manager/البنية التحتية` | `color-contrast` | `serious` | `.hover\:text-neutral-700.py-2\.5.rounded-lg:nth-child(5)` | 1440, 390 |
+| `project_manager/التشغيل والصيانة` | `color-contrast` | `serious` | `.py-2\.5.rounded-lg.whitespace-nowrap:nth-child(2)` | 1440, 390 |
+| `project_manager/مساعد ميزان` | `button-name` | `critical` | `.btn-primary` | 1440, 390 |
+| `project_manager/الإعدادات` | `color-contrast` | `serious` | `.text-neutral-500` | 1440, 390 |
+| `project_manager/security` | `button-name` | `critical` | `.absolute` | 1440, 390 |
+| `project_manager/security` | `color-contrast` | `serious` | `.py-2\.5.rounded-lg.transition-all:nth-child(1)` | 1440, 390 |
+| `project_manager/security` | `color-contrast` | `serious` | `li:nth-child(2)` | 1440, 390 |
+| `project_manager/security` | `color-contrast` | `serious` | `li:nth-child(3)` | 1440, 390 |
+| `project_manager/security` | `color-contrast` | `serious` | `.btn-primary` | 1440, 390 |
+| `project_manager/security` | `label` | `critical` | `.pl-10` | 1440, 390 |
+| `project_manager/security` | `label` | `critical` | `form > div:nth-child(2) > input` | 1440, 390 |
+| `project_manager/security` | `label` | `critical` | `div:nth-child(3) > input` | 1440, 390 |
+| `project_manager/security` | `listitem` | `serious` | `li:nth-child(2)` | 1440, 390 |
+| `project_manager/security` | `listitem` | `serious` | `li:nth-child(3)` | 1440, 390 |
+| `project_manager/security` | `target-size` | `serious` | `.absolute` | 1440, 390 |
+| `central_governance/التقارير والتحليلات` | `color-contrast` | `serious` | `.btn-primary` | 1440, 390 |
+| `central_governance/التقارير والتحليلات` | `scrollable-region-focusable` | `serious` | `.overflow-x-auto` | 390 |
+
+An exploratory scan before adding MFA, enabled login, security settings and the SPA settling wait returned 2 critical and 24 serious in 38 scans (exit 1). The following observations were unique to that earlier scan and are separate from the comparison above.
+
+| Route | ruleId | impact | Selector | Width (px) |
+|---|---|---|---|---|
+| `project_manager/قراءة العدادات` | `color-contrast` | `serious` | `.card-hover.p-5:nth-child(1) > .items-start.justify-between.flex > .flex-1 > .text-neutral-500` | 1440 |
+| `project_manager/قراءة العدادات` | `color-contrast` | `serious` | `.card-hover.p-5:nth-child(2) > .items-start.justify-between.flex > .flex-1 > .text-neutral-500` | 1440 |
+| `project_manager/قراءة العدادات` | `color-contrast` | `serious` | `.space-y-3 > .flex-wrap.justify-between.gap-3 > div > .mt-1.text-neutral-500` | 1440 |
+| `project_manager/التشغيل والصيانة` | `color-contrast` | `serious` | `.card-hover.p-5:nth-child(1) > .items-start.justify-between.flex > .flex-1 > .text-neutral-500` | 1440 |
+| `project_manager/التشغيل والصيانة` | `color-contrast` | `serious` | `.card-hover.p-5:nth-child(4) > .items-start.justify-between.flex > .flex-1 > .text-neutral-500` | 1440 |
+| `project_manager/التشغيل والصيانة` | `color-contrast` | `serious` | `.mt-1\.5` | 1440 |
+
+Manual review is still required. Candidate scans with incomplete checks: `color-contrast` (36), `label-content-name-mismatch` (32), `aria-valid-attr-value` (2). All data-dependent states, dialogs, end-to-end keyboard and assistive technology use and complete WCAG 2.2 AA conformance remain NOT VERIFIED.
+
+### Mobile performance
+
+P1-09 · One Lighthouse 13.9.1 login navigation to the candidate on loopback. Headless Chromium 156.0.0.0, simulated mobile 412×823, 1.75 DPR, 150 ms RTT, 1638.4 Kbps and 4× CPU slowdown. HTTPS requests were blocked.
+
+| LCP (ms) | CLS | TBT (ms) | FCP (ms) | Performance | jsBytes | Exit |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2109.1526 | 0 | 56 | 756.1525999999999 | 99/100 | 421276 | 0 |
+
+`jsBytes` sums Script resourceSize in the Lighthouse network audit. The sole script was `/assets/index-CU2v4Idp.js` with 123035 transfer bytes. Real authenticated performance and the physical Redmi 9A field check on `https://mizanafterv1.vercel.app` remain **NOT VERIFIED** pending owner measurement. No production database access.
+
+### Reproduction
+
+Use project dependencies and Playwright Chromium. Install tooling outside the checkout. Scan both builds using the same audit script. Run Lighthouse in a second shell with the same tools path while preview runs.
+
+```bash
+tools=$(mktemp -d)
+npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund axe-core@4.14.1 lighthouse@13.9.1
+VITE_SUPABASE_URL=https://test.supabase.co VITE_SUPABASE_ANON_KEY=local-browser-test-key npm run build
+node tests/audit/wcag-built.mjs dist "$tools/node_modules/axe-core/axe.min.js"
+npm run preview -- --host 127.0.0.1 --port 4198 --strictPort
+CHROME_PATH=/usr/bin/chromium "$tools/node_modules/.bin/lighthouse" http://127.0.0.1:4198/ --form-factor=mobile --only-categories=performance --throttling-method=simulate --chrome-flags="--headless --disable-dev-shm-usage --disable-background-networking" --blocked-url-patterns='https://*' --quiet --output=json --output-path="$tools/lighthouse.json"
+```

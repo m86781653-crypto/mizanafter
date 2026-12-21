@@ -337,7 +337,7 @@ export function DashboardPage() {
             <h3 className="font-bold text-neutral-800">حالة الآبار</h3>
           </div>
           {stats.wells.length === 0 ? (
-            <p className="text-sm text-neutral-400 py-4">لا توجد آبار مسجلة</p>
+            <p className="text-sm text-neutral-600 py-4">لا توجد آبار مسجلة</p>
           ) : (
             <div className="space-y-3">
               {stats.wells.map((w) => (
@@ -362,7 +362,7 @@ export function DashboardPage() {
             <h3 className="font-bold text-neutral-800">حالة المضخات</h3>
           </div>
           {stats.pumps.length === 0 ? (
-            <p className="text-sm text-neutral-400 py-4">لا توجد مضخات مسجلة</p>
+            <p className="text-sm text-neutral-600 py-4">لا توجد مضخات مسجلة</p>
           ) : (
             <div className="space-y-3">
               {stats.pumps.map((p) => (
@@ -389,7 +389,7 @@ export function DashboardPage() {
           {orders.status !== 'success' ? (
             <PanelNotice label="أوامر الصيانة" status={orders.status} retry={loadOrders} />
           ) : orders.value.length === 0 ? (
-            <p className="text-sm text-neutral-400 py-4">لا توجد أوامر صيانة</p>
+            <p className="text-sm text-neutral-600 py-4">لا توجد أوامر صيانة</p>
           ) : (
             <div className="space-y-3">
               {orders.value.slice(0, 5).map((w) => (
@@ -417,7 +417,7 @@ export function DashboardPage() {
             </div>
           </div>
           {stats.invoices.length === 0 ? (
-            <p className="text-sm text-neutral-400 py-4">لا توجد فواتير</p>
+            <p className="text-sm text-neutral-600 py-4">لا توجد فواتير</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -457,7 +457,7 @@ export function DashboardPage() {
           {faults.status !== 'success' ? (
             <PanelNotice label="الأعطال" status={faults.status} retry={loadFaults} />
           ) : faults.value.length === 0 ? (
-            <p className="text-sm text-neutral-400 py-4">لا توجد أعطال مسجلة</p>
+            <p className="text-sm text-neutral-600 py-4">لا توجد أعطال مسجلة</p>
           ) : (
             <div className="space-y-3">
               {faults.value.slice(0, 6).map((f) => (

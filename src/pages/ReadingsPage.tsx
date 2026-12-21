@@ -458,7 +458,7 @@ export function ReadingsPage() {
 
       <section className="card p-4 space-y-3" aria-label="حالة مزامنة القراءات المحلية">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-500 mt-1">غير مكتملة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)} · تتطلب مراجعة: {formatNumber(conflictQueueCount)}</p></div>
+          <div><h2 className="font-bold text-neutral-900">مزامنة القراءات المحفوظة محلياً</h2><p className="text-sm text-neutral-600 mt-1">غير مكتملة: {formatNumber(unresolvedQueue.length)} · فشلت محاولتها: {formatNumber(failedQueueCount)} · تتطلب مراجعة: {formatNumber(conflictQueueCount)}</p></div>
           <button className="btn-secondary text-sm" disabled={!online || queueRefreshing || retryableQueueCount === 0 || !!queueReadError} onClick={() => void retryQueue()}>{queueRefreshing ? 'جارٍ التحقق والمزامنة...' : 'إعادة محاولة المزامنة'}</button>
         </div>
         {queueReadError && <div role="alert" className="p-3 rounded-lg bg-error-50 text-error-700 text-sm"><AlertTriangle size={16} className="inline ml-1"/>{queueReadError}</div>}

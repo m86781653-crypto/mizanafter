@@ -130,7 +130,7 @@ export function SettingsPage() {
         {(isCentral ? tabs : tabs.slice(0, 2)).map((t) => {
           const Icon = t.icon;
           return (
-            <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${tab === t.id ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-500'}`}>
+            <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap ${tab === t.id ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-600'}`}>
               <Icon size={16} /> {t.label}
             </button>
           );
@@ -166,25 +166,28 @@ export function SettingsPage() {
               <div className="flex items-center gap-2 mb-4"><KeyRound size={20} className="text-primary-600" /><h3 className="font-bold text-neutral-800">تغيير كلمة المرور</h3></div>
               <form onSubmit={handleChangePassword} className="space-y-4">
                 <div>
-                  <label className="label-field">كلمة المرور الحالية</label>
+                  <label htmlFor="settings-current-password" className="label-field">كلمة المرور الحالية</label>
                   <div className="relative">
-                    <input type={showPasswords ? 'text' : 'password'} value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required className="input-field pl-10" dir="ltr" style={{ textAlign: 'right' }} />
-                    <button type="button" onClick={() => setShowPasswords(!showPasswords)} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400">{showPasswords ? <EyeOff size={18} /> : <Eye size={18} />}</button>
+                    <input id="settings-current-password" autoComplete="current-password" type={showPasswords ? 'text' : 'password'} value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} required className="input-field pl-10" dir="ltr" style={{ textAlign: 'right' }} />
+                    <button type="button" aria-label={showPasswords ? 'إخفاء كلمات المرور' : 'إظهار كلمات المرور'}
+                      onClick={() => setShowPasswords(!showPasswords)} className="absolute left-1 top-1/2 -translate-y-1/2 rounded p-2 text-neutral-600">{showPasswords ? <EyeOff size={18} /> : <Eye size={18} />}</button>
                   </div>
                 </div>
                 <div>
-                  <label className="label-field">كلمة المرور الجديدة</label>
-                  <input type={showPasswords ? 'text' : 'password'} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required className="input-field" dir="ltr" style={{ textAlign: 'right' }} />
+                  <label htmlFor="settings-new-password" className="label-field">كلمة المرور الجديدة</label>
+                  <input id="settings-new-password" autoComplete="new-password" type={showPasswords ? 'text' : 'password'} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required className="input-field" dir="ltr" style={{ textAlign: 'right' }} />
                 </div>
                 <div>
-                  <label className="label-field">تأكيد كلمة المرور</label>
-                  <input type={showPasswords ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="input-field" dir="ltr" style={{ textAlign: 'right' }} />
+                  <label htmlFor="settings-confirm-password" className="label-field">تأكيد كلمة المرور</label>
+                  <input id="settings-confirm-password" autoComplete="new-password" type={showPasswords ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required className="input-field" dir="ltr" style={{ textAlign: 'right' }} />
                 </div>
-                {pwdError && <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-error-50 text-error-700 text-sm"><AlertCircle size={16} /><span>{pwdError}</span></div>}
-                <div className="text-xs text-neutral-400 space-y-0.5">
+                {pwdError && <div role="alert" className="flex items-center gap-2 px-3 py-2 rounded-lg bg-error-50 text-error-700 text-sm"><AlertCircle size={16} /><span>{pwdError}</span></div>}
+                <div className="text-xs text-neutral-600 space-y-0.5">
                   <p className="text-neutral-500">المتطلبات:</p>
-                  <li>- 8 أحرف على الأقل</li>
-                  <li>- حروف كبيرة وصغيرة وأرقام</li>
+                  <ul className="list-disc ps-4">
+                    <li>8 أحرف على الأقل</li>
+                    <li>حروف كبيرة وصغيرة وأرقام</li>
+                  </ul>
                 </div>
                 <button type="submit" disabled={pwdLoading} className="btn-primary w-full">
                   <Lock size={18} /> {pwdLoading ? 'جاري التغيير...' : 'تغيير كلمة المرور'}

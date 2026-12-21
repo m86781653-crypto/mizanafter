@@ -168,7 +168,7 @@ export function SupervisoryReportsPage() {
         تعني الشرطة (—) غياب قيمة مؤكدة.
       </p>}
       {rows.length === 0 ? <p className="mt-4">لا توجد مشاريع تابعة نشطة تطابق المرشحات.</p> :
-        <div className="mt-4 overflow-x-auto print:overflow-visible"><table className="w-full text-right text-sm">
+        <div role="region" aria-label="جدول مقارنة المشاريع" tabIndex={0} className="mt-4 overflow-x-auto print:overflow-visible"><table className="w-full text-right text-sm">
           <thead><tr><th>المشروع</th><th>المديرية</th><th>مصدر التقرير</th>{selected.columns.map(column=><th key={column} className="p-2">{column}</th>)}</tr></thead>
           <tbody>{rows.map(row=><tr key={row.project_id} className="border-t"><th className="py-2">{row.project_name}</th><td>{row.district ?? 'غير محددة'}</td><td>{row.report_source==='closed' ? 'دورة مغلقة (v2)' : row.report_source==='closed_legacy' ? 'لقطة v1 — حقول محفوظة فقط' : row.report_source==='live' ? 'بيانات جارية' : 'مصدر غير محدد'}{row.closure_id && <div><bdi>{row.closure_id}</bdi></div>}
             {row.observed_at && <div>وقت الملاحظة بتوقيت عدن <bdi>{formatDateTime(row.observed_at)}</bdi></div>}

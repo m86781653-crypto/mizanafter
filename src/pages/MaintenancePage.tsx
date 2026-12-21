@@ -582,7 +582,7 @@ export function MaintenancePage() {
     </div>
 
     <div className="flex gap-1 bg-neutral-100 p-1 rounded-xl w-full overflow-x-auto">
-      {([['overview','نظرة تشغيلية'],['faults','الأعطال'],['outages','التوقفات'],['workorders','أوامر الصيانة']] as [Tab,string][]).map(([id,label])=><button key={id} onClick={()=>{setFocusedOrder(null);setTab(id);}} className={'px-4 py-2.5 rounded-lg text-sm whitespace-nowrap '+(tab===id?'bg-white shadow-sm font-semibold text-primary-700':'text-neutral-500')}>{label}</button>)}
+      {([['overview','نظرة تشغيلية'],['faults','الأعطال'],['outages','التوقفات'],['workorders','أوامر الصيانة']] as [Tab,string][]).map(([id,label])=><button key={id} onClick={()=>{setFocusedOrder(null);setTab(id);}} className={'px-4 py-2.5 rounded-lg text-sm whitespace-nowrap '+(tab===id?'bg-white shadow-sm font-semibold text-primary-700':'text-neutral-600')}>{label}</button>)}
     </div>
 
     {tab==='overview'&&<div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
