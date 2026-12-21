@@ -67,7 +67,7 @@ export function CopilotPage() {
       };
     }
 
-    console.error('MIZAN Copilot request failed:', aiError);
+    console.error('MIZAN Copilot request failed');
     return {
       role: 'assistant',
       content: 'تعذر الوصول إلى مساعد ميزان. أعد المحاولة عند عودة الاتصال.',
@@ -86,8 +86,8 @@ export function CopilotPage() {
       const response = await processQuery(query, requestProjectId);
       if (requestScopeVersion !== projectScopeVersion.current || requestProjectId !== activeProjectId.current) return;
       setMessages((prev) => [...prev, response]);
-    } catch (error) {
-      console.error('MIZAN Copilot request threw unexpectedly:', error);
+    } catch {
+      console.error('MIZAN Copilot request threw unexpectedly');
       if (requestScopeVersion !== projectScopeVersion.current) return;
       setMessages((prev) => [...prev, {
         role: 'assistant',

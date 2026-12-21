@@ -52,7 +52,7 @@ export default {
       await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
         p_intent_id: intentId,
         p_claim_token: claim.claim_token,
-        p_error: infoError?.message ?? 'STORAGE_OBJECT_INFO_UNAVAILABLE',
+        p_error: 'STORAGE_OBJECT_INFO_UNAVAILABLE',
       });
       return json({ error: 'تعذر التحقق من إصدار الملف الحالي؛ لم يُنفذ الحذف' }, 502);
     }
@@ -90,7 +90,7 @@ export default {
       await ctx.supabase.rpc('mizan_fail_interruption_evidence_upload_cleanup', {
         p_intent_id: intentId,
         p_claim_token: claim.claim_token,
-        p_error: removeError.message,
+        p_error: 'STORAGE_DELETE_FAILED',
       });
       return json({ error: 'تعذر حذف الإصدار المحدد عبر Storage API؛ سُجلت محاولة التنظيف للفحص أو الإعادة' }, 502);
     }
