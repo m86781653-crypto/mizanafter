@@ -107,6 +107,8 @@ Evidence boundary: Test execution results are owner-confirmed and reported in PR
 
 - After P1-15: 58/95 (61.05%) -> 59/95 (62.11%), remaining 36 clauses
 - Current conformance after PR #174 and local verification: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
+
+  **Additional context (2026-12-21, post-PR #175):** Current conformance after PR #175 and migration 20261221001004: **59/95 (62.11%)**, **36 clauses remaining**. No additional clause qualified for verification.
 - TICKET-20: P1-15 adds one verified clause. RG-04 records repository synchronization of D-012 within that clause.
 - TICKET-19: 3/6 P0s VERIFIED (P0-07, P0-17, P0-18); remaining P0-11 (DEFERRED_NEEDS_ENV), P0-12 F2 (TICKET-23), P0-21 (TICKET-29)
 - Reference compatibility: PR #158 and the existing contract establish 95 clauses (76 + 19); the 97-clause description in the request is NOT VERIFIED. No denominator change or full delivery approval.
@@ -211,6 +213,8 @@ The combined Onboarding run includes G8. The final G8 run repeats that coverage.
 
 Two merged changes supersede intermediate PR measurements. For §10.3, [SQL_FUNCTION_HISTORY.md](SQL_FUNCTION_HISTORY.md) lists 202 migrations, 351 declarations, 164 distinct signatures and 24 ALTER/DROP actions. After `20261221001004_harden_period_closure_mutation_search_path.sql:4` the textual replay has zero remaining path exceptions. Dynamic references, production catalog and privileges remain NOT VERIFIED. The #174 merge includes route splitting. The base build here produced `index-Dv11MEjB.js` at 412.10 kB.
 
+**Additional context (2026-12-21, post-PR #175):** Production migration 20261221001004 was applied. The production checks cover one trigger function (private.mizan_reject_period_closure_mutation) and its binding. Dynamic references, production catalog integrity, and privileges for other functions remain NOT VERIFIED. Full physical schema parity across historical migrations remains UNVERIFIED. See the [subsequent production checks](#production-migration-20261221001004).
+
 ### Database contract · §3.6 and §10.7
 
 [Main run 50815248330](https://github.com/m86781653-crypto/mizanafter/actions/runs/50815248330) at the #174 merge SHA returned `completed` / `failure`. Both `postgres-contract` (156823430700) and `g8-production-baseline` (156823431230) had `"steps":[]`. GitHub reported the same annotation for each job.
@@ -218,6 +222,10 @@ Two merged changes supersede intermediate PR measurements. For §10.3, [SQL_FUNC
 > The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings
 
 Log download returned `Forbidden` (CLI exit 1). No SQL test ran or produced an exit code. `.github/workflows/database-contract.yml:137–141` already generates an ephemeral ES256 key. Lines 575–576 invoke `036_production_operational_governance_contract.test.sql` (plan 30). Lines 743–745 invoke `091_platform_admin_role_alignment.test.sql` (plan 18) after local startup succeeds. The latter differs from the metrics test numbered 091. Both database results remain **NOT VERIFIED**. No CI or migration change was made.
+
+**Additional context (2026-12-21, post-PR #175):** pgTAP 036 and 091 CI execution: BLOCKED / NOT VERIFIED. GitHub stopped the jobs before workflow or application code ran. The recorded failure was a billing constraint (see TICKET-18). No workflow change was needed because the failure was environmental, not code-related. (Reference: G8-P2-TICKET-18, G8_P1_BACKLOG.md:200 — GitHub Actions billing blocks CC03-WP06)
+
+**Owner statement and plan (2026-12-21).** The owner attributes the block to payment and billing restrictions affecting accounts in Yemen. GitHub’s annotation above does not specify a country. Once payment access becomes available or free GitHub Actions quota or credits are restored, the owner will subscribe or enable billing as needed and re-run `database-contract.yml` to execute both tests in clean CI. Record the resulting run and individual test outcomes before changing either status.
 
 ### Candidate checks
 
@@ -296,3 +304,46 @@ node tests/audit/wcag-built.mjs dist "$tools/node_modules/axe-core/axe.min.js"
 npm run preview -- --host 127.0.0.1 --port 4198 --strictPort
 CHROME_PATH=/usr/bin/chromium "$tools/node_modules/.bin/lighthouse" http://127.0.0.1:4198/ --form-factor=mobile --only-categories=performance --throttling-method=simulate --chrome-flags="--headless --disable-dev-shm-usage --disable-background-networking" --blocked-url-patterns='https://*' --quiet --output=json --output-path="$tools/lighthouse.json"
 ```
+
+## PR #175 release record — 2026-12-21
+
+[PR #175](https://github.com/m86781653-crypto/mizanafter/pull/175) was squash-merged into `main` at `7bc01b4004263d84d6f7071394227712b6bfb786`. The owner verified Vercel production deployment `dpl_5kdzvxXKYxjViNJxMd3R8LYzaaxU` for project `mizanafterv1`. The production alias [mizanafterv1.vercel.app](https://mizanafterv1.vercel.app) was `READY` with `aliasError: null`.
+
+### Pre-merge browser verification
+
+The local built app used PR head `000124bf54d1aac21c423c67fcdd67316a9f3f00` with synthetic API responses. The full Onboarding suite includes all 16 G8 tests, giving 47 distinct tests across the three runs.
+
+| Playwright suite | Result | Duration | Exit |
+|---|---|---|---|
+| G8 | 16/16 passed | 13.4s | `EXIT_CODE=0` |
+| P1 | 13/13 passed | 11.1s | `EXIT_CODE=0` |
+| Onboarding | 34/34 passed | 27.1s | `EXIT_CODE=0` |
+
+### Production migration 20261221001004
+
+The owner supplied the production evidence for Supabase project `dofteozulbjwnzofcfmo`. This documentation round checked the repository file and blob without connecting to production.
+
+- File: `supabase/migrations/20261221001004_harden_period_closure_mutation_search_path.sql`
+- Blob SHA: `cc4878dcc7db98b99347a1981a2b7e88ca496ed2`
+- Execution result: `{"success":true}` — **7/7 POST-APPLICATION CHECKS PASS**
+
+| Object or field | Production evidence |
+|---|---|
+| `private.mizan_reject_period_closure_mutation()` | OID `24141` |
+| `proconfig` | `["search_path=pg_catalog, public"]` → `["search_path=\"\""]` |
+| `prosecdef` | `false` preserved (SECURITY INVOKER) |
+| `proacl` | `{postgres=X/postgres}` preserved |
+| `mizan_period_closure_immutable` | Bound to OID `24141`, enabled (`O`) |
+
+**Migration history drift (§11.1).** The production registry `supabase_migrations.schema_migrations` increased from 210 to 211 records. The repository contains 202 SQL migration files at the merge commit. The owner reports primarily version-number mismatches. The following mappings are documented.
+
+| Repository migration name | Production registry version |
+|---|---|
+| `20261221001004_harden_period_closure_mutation_search_path` | `20261221151438` |
+| `20261221001003_cc03_realtime_dashboard_signals` | `20261220184241` (previously recorded) |
+
+Physical schema parity across historical migrations remains **UNVERIFIED**. The function checks do not establish full reconciliation or supply the [blocked CI results](#database-contract--36-and-107). Conformance remains **59/95 (62.11%)**, with **36 clauses remaining**. Historical **50/76 (65.79%)** is preserved.
+
+### Deferred UI/UX and responsiveness
+
+**OPEN — deferred to a dedicated round.** The first item is to remove the `نسخة التقرير للنقل (JSON)` button from `التقارير والتحليلات` (`src/pages/ReportsPage.tsx:315` at the #175 merge). This round leaves the UI and P1-14 evidence unchanged.
