@@ -605,11 +605,11 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   // D — Dashboard load and private Realtime delivery are mandatory.
   await page.getByRole('button', { name: 'لوحة القيادة' }).click();
   await expect(page.getByRole('heading', { name: /لوحة قيادة/ })).toBeVisible({ timeout: 30_000 });
-  const dashboardProduction = page.getByText('الإنتاج المقاس (P)', { exact: true }).locator('..');
+  const dashboardProduction = page.getByRole('heading', { name: 'الإنتاج المقاس (P)', level: 2, exact: true }).locator('..');
   await expect(dashboardProduction.getByText(productionLabel, { exact: true })).toBeVisible();
 
   await expect.poll(() => productionSignal, {timeout:15_000}).toBe(true);
-  const observedCard = realtimePage.getByText('الإنتاج المقاس (P)', {exact:true}).locator('..');
+  const observedCard = realtimePage.getByRole('heading', { name: 'الإنتاج المقاس (P)', level: 2, exact: true }).locator('..');
   await expect(observedCard.getByText(productionLabel,{exact:true})).toBeVisible({timeout:15_000});
 
   // Trusted historical fixtures on either side of 21:00 UTC (midnight in Aden).

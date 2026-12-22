@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mockProject, project } from '../../playwright.p0-21-reproduce.config';
 
-const labels = ['قراءات OCR', 'شذوذ مكتشف', 'OCR منخفض الثقة'];
+const labels = ['قراءات مستخرجة من الصور', 'قراءات غير اعتيادية', 'قراءات آلية تحتاج تحققاً'];
 
 test('F02: isolate unavailable meter counts from confirmed empty results', async ({ page }) => {
   await mockProject(page, 'tenant_manager');
@@ -25,7 +25,7 @@ test('F02: isolate unavailable meter counts from confirmed empty results', async
   const load = async () => {
     seen.clear();
     await page.goto('/');
-    await expect(main.getByText('Intelligence Engine')).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'متابعة جودة القراءات ودعم القرار' })).toBeVisible();
     await expect(main.getByRole('status').filter({ hasText: 'جارٍ تحميل' })).toHaveCount(0);
     expect(labels.map((_, i) => seen.get(i))).toEqual(labels.map((_, i) => i === failed ? 500 : 200));
     await expect(main).not.toContainText('Isolated failure');

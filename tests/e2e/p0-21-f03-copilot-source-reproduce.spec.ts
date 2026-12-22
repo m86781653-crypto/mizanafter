@@ -11,6 +11,7 @@ test('F03: source attribution for missing, invalid and valid Copilot responses',
   const cases = [
     { mode: 'missing', answer: 'قراءات العداد 701', data_context: undefined },
     { mode: 'invalid', answer: 'قراءات العداد 702', data_context: { ...valid, sources: ['unknown'] } },
+    { mode: 'wrong timezone', answer: 'قراءات العداد 704', data_context: { ...valid, timezone: 'UTC' } },
     { mode: 'valid', answer: 'قراءات العداد 703', data_context: valid },
   ];
   const requests: unknown[] = [];
@@ -39,6 +40,8 @@ test('F03: source attribution for missing, invalid and valid Copilot responses',
     if (item.mode === 'valid') {
       await expect(answer).toBeVisible();
       await expect(sources).toContainText('سجلات قراءات العدادات');
+      await expect(main).toContainText('من 2026-01-01 إلى 2026-12-22 بتوقيت عدن');
+      await expect(main).not.toContainText('Asia/Aden');
     } else {
       await expect(sources).toHaveCount(0);
       await expect(answer).toHaveCount(0);

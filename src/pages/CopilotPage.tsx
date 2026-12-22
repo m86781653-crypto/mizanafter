@@ -13,12 +13,15 @@ interface ChatMessage {
   warning?: boolean;
 }
 
+const greeting = 'مرحباً! اسألني عن إنتاج المياه أو الاستهلاك أو الفواتير أو الأعطال في مشروعك.';
+const unavailable = 'تعذر الوصول إلى مساعد ميزان. حاول مرة أخرى.';
+
 export function CopilotPage() {
   const { currentProject } = useProject();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
-      content: 'مرحباً! أنا مساعد ميزان. يمكنني الإجابة على أسئلتك حول بيانات المشروع الحالي - الإنتاج، الاستهلاك، الفواتير، الأعطال، والمزيد. كيف أساعدك اليوم؟',
+      content: greeting,
     },
   ]);
   const [input, setInput] = useState('');
@@ -33,7 +36,7 @@ export function CopilotPage() {
     projectScopeVersion.current += 1;
     setMessages([{
       role: 'assistant',
-      content: 'مرحباً! أنا مساعد ميزان. يمكنني الإجابة على أسئلتك حول بيانات المشروع الحالي - الإنتاج، الاستهلاك، الفواتير، الأعطال، والمزيد. كيف أساعدك اليوم؟',
+      content: greeting,
     }]);
     setInput('');
     setLoading(false);
@@ -66,7 +69,7 @@ export function CopilotPage() {
         return {
           role: 'assistant',
           warning: true,
-          content: 'تعذر التحقق من مصدر الإجابة، لذلك لم تُعرض. أعد المحاولة أو راجع التقرير المعتمد.',
+          content: 'تعذر التحقق من مصدر الإجابة فلم نعرضها. حاول مجدداً أو راجع التقرير المعتمد.',
         };
       }
       return { role: 'assistant', content: aiResult.answer, source };
@@ -75,7 +78,7 @@ export function CopilotPage() {
     console.error('MIZAN Copilot request failed');
     return {
       role: 'assistant',
-      content: 'تعذر الوصول إلى مساعد ميزان. أعد المحاولة عند عودة الاتصال.',
+      content: unavailable,
     };
   };
 
@@ -96,7 +99,7 @@ export function CopilotPage() {
       if (requestScopeVersion !== projectScopeVersion.current) return;
       setMessages((prev) => [...prev, {
         role: 'assistant',
-        content: 'تعذر الوصول إلى مساعد ميزان. أعد المحاولة عند عودة الاتصال.',
+        content: unavailable,
       }]);
     } finally {
       if (requestScopeVersion === projectScopeVersion.current && requestProjectId === activeProjectId.current) {
@@ -111,7 +114,7 @@ export function CopilotPage() {
         <h1 className="text-2xl font-bold text-neutral-900 flex items-center gap-2">
           <Bot size={26} className="text-accent-600" /> مساعد ميزان
         </h1>
-        <p className="text-sm text-neutral-500 mt-1">مساعد ذكي يجيب من بيانات النظام فقط - بدون تخمين</p>
+        <p className="text-sm text-neutral-600 mt-1">إجابات من بيانات المشروع الحالي ضمن صلاحياتك.</p>
       </div>
 
       <div className="card flex-1 flex flex-col overflow-hidden min-h-[400px]">
@@ -126,9 +129,12 @@ export function CopilotPage() {
                 {msg.source && (
                   <div className="mt-3 border-t border-neutral-200/70 pt-2 text-[11px] leading-relaxed text-neutral-500">
                     <p>مصادر البيانات: {getCopilotSourceLabels(msg.source).join('، ')}</p>
-                    <p>الفترة: {msg.source.period_start} إلى {msg.source.period_end} ({msg.source.timezone})</p>
+                    <p>من <bdi>{msg.source.period_start}</bdi> إلى <bdi>{msg.source.period_end}</bdi> بتوقيت عدن</p>
                     <p>نوع المصدر: {msg.source.report_source==='live'?'بيانات جارية — غير مقفلة':msg.source.report_source==='closed'?'دورة مغلقة (v2)':msg.source.report_source==='closed_legacy'?'لقطة تاريخية (v1)':'غير محدد'}</p>
-                    {msg.source.closure_id && <p>مرجع الإقفال: <bdi>{msg.source.closure_id}</bdi></p>}
+                    {msg.source.closure_id && <details className="break-words">
+                      <summary className="cursor-pointer">مرجع الإقفال</summary>
+                      <bdi>{msg.source.closure_id}</bdi>
+                    </details>}
                     <p>وقت جمع البيانات: {formatDateTime(msg.source.generated_at)}</p>
                     {!msg.source.water_balance_comparable && <p>تنبيه: بيانات الإنتاج والاستهلاك غير قابلة للمقارنة لهذه الفترة.</p>}
                   </div>
@@ -185,9 +191,8 @@ export function CopilotPage() {
         <div className="flex items-start gap-3">
           <AlertTriangle size={18} className="text-neutral-400 shrink-0 mt-0.5" />
           <div>
-            <p className="text-xs text-neutral-500">
-              مساعد ميزان يجيب من بيانات النظام الفعلية فقط. لا يستطيع المساعد تعديل البيانات أو إصدار فواتير أو تجاوز الصلاحيات.
-              الاستجابات التحليلية تمر عبر خدمة خادمية مقيدة بالمشروع، وأي قرار أو تغيير يبقى تحت صلاحيات المستخدم ولا ينفذه المساعد تلقائياً.
+            <p className="text-sm text-neutral-600">
+              راجع مصادر الإجابة قبل اتخاذ أي قرار. المساعد للقراءة فقط، ولا يعدّل البيانات أو يصدر فواتير.
             </p>
           </div>
         </div>

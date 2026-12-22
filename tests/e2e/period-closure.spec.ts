@@ -165,6 +165,12 @@ test('report UI closes a period and opens the next from the frozen operational a
   await expect(page.getByRole('heading', { name: 'اللقطة التاريخية المثبتة' })).toBeVisible();
 
   const frozen = (await historical(first)).closure;
+  await expect(page.locator('p').filter({ hasText: `من ${first} إلى ${first} شاملًا` })).toBeVisible();
+  const details = page.locator('details').filter({ hasText: 'تفاصيل الإقفال' });
+  await expect(details.locator('p').filter({ hasText: 'نهاية حصرية' })).toBeHidden();
+  await details.locator('summary').click();
+  await expect(details.locator('p').filter({ hasText: `نهاية حصرية ${next}` })).toBeVisible();
+  await expect(details).toContainText(frozen.id);
   await expect(page.getByText('الرصيد الجاري الآن', { exact: true })).toBeVisible();
   expect(frozen.period_end).toBe(next);
   expect(frozen.snapshot_version).toBe(2);
@@ -194,6 +200,9 @@ test('report UI closes a period and opens the next from the frozen operational a
   await end.fill(next);
   await start.fill(next);
   await expect(page.getByTestId('opening-closure-id')).toHaveText(frozen.id);
+  await expect(page.getByTestId('opening-closure-id')).toBeHidden();
+  await page.getByText('مرجع الإقفال السابق', { exact: true }).click();
+  await expect(page.getByTestId('opening-closure-id')).toBeVisible();
   expect((await historical(next)).opening).toEqual({
     previous_closure_id: frozen.id, period_start: next, state: frozen.carry_forward,
   });

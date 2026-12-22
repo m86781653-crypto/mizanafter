@@ -449,7 +449,7 @@ test('Wave 4 operations receives exactly three sidebar destinations and no finan
   const nav = page.getByRole('navigation');
   await expect(nav.getByRole('button')).toHaveText(['لوحة القيادة','البنية التحتية','التشغيل والصيانة']);
   await nav.getByRole('button',{ name:'لوحة القيادة' }).click();
-  await expect(page.getByText('الإنتاج المقاس (P)')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'الإنتاج المقاس (P)', level: 2, exact: true })).toBeVisible();
   await expect(page.getByText('حالة الخزانات')).toBeVisible();
   await expect(page.getByText('أحدث الفواتير')).toHaveCount(0);
   expect(requests).not.toContain('/rest/v1/invoices');
