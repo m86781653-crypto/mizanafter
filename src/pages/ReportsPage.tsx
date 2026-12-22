@@ -1,7 +1,7 @@
 import { toArabicError } from '@/lib/arabic-error';
 import { metric, showMetric } from '@/lib/supervisory-reports';
 import { printText, renderReportPrint, type ReportPrintModel } from '@/lib/report-print';
-import { canRequestProjectReport, downloadReport, portableReport } from '@/lib/report-export';
+import { canRequestProjectReport, downloadReport } from '@/lib/report-export';
 import { parseGovernedReport, reportSourceLabel, type GovernedReport, type ReportDetails } from '@/lib/governed-report';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
 import { useEffect, useState, useCallback, useRef } from 'react';
@@ -132,7 +132,7 @@ export function ReportsPage() {
   const openInterruptions = metric(report.open_service_interruption_count);
   const sourceLabel = governed ? reportSourceLabel(governed) : '';
   const projectName = governed?.report_snapshot.identity?.project_name ?? currentProject.name_ar;
-  const outstandingLabel = governed?.report_source==='closed' ? 'الرصيد الملحوظ عند الإقفال' : 'الرصيد المستحق الحالي';
+  const outstandingLabel = governed?.report_source==='closed' ? 'الرصيد عند إقفال الفترة' : 'الرصيد المستحق الحالي';
 
   const printReport = (title: string, content: Pick<ReportPrintModel, 'cards' | 'sections'>) => {
     if (!governed || loading || error) return;
@@ -292,15 +292,6 @@ export function ReportsPage() {
     downloadReport(governed, filename, 'csv', csv);
   };
 
-  const exportJSON = () => {
-    if (!governed || !completeReport || loading || error) return;
-    try {
-      downloadReport(governed, 'project_report', 'json', portableReport(governed));
-    } catch {
-      setError('تعذر إعداد نسخة التقرير للنقل.');
-    }
-  };
-
   const reports = [
     { id: 'production', title: 'تقرير الإنتاج والاستهلاك', desc: 'إنتاج المياه مقابل الاستهلاك المسجل', icon: Droplets, color: 'primary' },
     { id: 'nrw', title: 'تقرير الفجوة المائية', desc: 'يظهر فقط عند توفر قياسات متزامنة لنفس الفترة', icon: TrendingDown, color: 'warning' },
@@ -320,28 +311,42 @@ export function ReportsPage() {
         <p className="text-sm text-neutral-500 mt-1">{projectName}</p>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 print:hidden">
-        <button disabled={!validPeriod} onClick={() => void fetchData(true)} className="btn-primary flex items-center gap-2 disabled:opacity-50"><Activity size={16} /> تطبيق الفترة</button>
-        <input aria-label="بداية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" dir="ltr" lang="en-US" type="date" className="input-field w-auto" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
-        <input aria-label="نهاية الفترة" aria-invalid={!validPeriod} aria-describedby="report-period-error" dir="ltr" lang="en-US" type="date" className="input-field w-auto" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
-        {!validPeriod && <p id="report-period-error" role="alert" className="basis-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
-        <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('full')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF للفترة</button>
-        <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center gap-2"><FileText size={16} /> PDF الصيانة</button>
-        <button disabled={!completeReport || loading || Boolean(error)} onClick={exportJSON} className="btn-secondary flex items-center gap-2"><Download size={16} /> نسخة التقرير للنقل (JSON)</button>
+      <div className="card space-y-4 p-4 print:hidden">
+        <fieldset className="grid min-w-0 items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+          <legend className="mb-2 font-semibold">فترة التقرير</legend>
+          <label className="min-w-0 text-sm text-neutral-700">بداية الفترة
+            <input aria-invalid={!validPeriod} aria-describedby={!validPeriod ? 'report-period-error' : undefined} dir="ltr" lang="en-US" type="date" className="input-field mt-1 min-w-0 w-full" value={periodStart} onChange={e=>setPeriodStart(e.target.value)} />
+          </label>
+          <label className="min-w-0 text-sm text-neutral-700">نهاية الفترة
+            <input aria-invalid={!validPeriod} aria-describedby={!validPeriod ? 'report-period-error' : undefined} dir="ltr" lang="en-US" type="date" className="input-field mt-1 min-w-0 w-full" value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)} />
+          </label>
+          <button disabled={!validPeriod} onClick={() => void fetchData(true)} className="btn-primary flex items-center justify-center gap-2 disabled:opacity-50"><Activity size={16} /> تطبيق الفترة</button>
+          {!validPeriod && <p id="report-period-error" role="alert" className="col-span-full text-sm text-error-700">يجب إدخال تاريخين صحيحين، وأن تكون نهاية الفترة مساوية للبداية أو بعدها.</p>}
+        </fieldset>
+        <div role="group" aria-label="الطباعة والحفظ" className="flex flex-col gap-2 border-t border-neutral-200 pt-4 sm:flex-row">
+          <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('full')} className="btn-secondary flex items-center justify-center gap-2"><FileText size={16} /> PDF للفترة</button>
+          <button disabled={!completeReport || loading || Boolean(error)} onClick={() => exportPDF('maintenance')} className="btn-secondary flex items-center justify-center gap-2"><FileText size={16} /> PDF الصيانة</button>
+        </div>
       </div>
 
       {validPeriod && profile && (
         <PeriodClosure key={`${profile.id}:${currentProject.id}:${periodStart}:${periodEndExclusive}`}
-          projectId={currentProject.id} periodStart={periodStart} periodEnd={periodEndExclusive}
+          projectId={currentProject.id} periodStart={periodStart} periodEnd={periodEndExclusive} displayEnd={periodEnd}
           onClosed={() => {setLoaded(null); void fetchData(true);}}
           canClose={profile.role === 'project_manager' && profile.project_id === currentProject.id && currentProject.status === 'active'} />
       )}
 
       {error && <ErrorState message={error} onRetry={fetchData} />}
       {validPeriod && !error && (loading || !governed) && <LoadingSpinner label="جاري تحليل البيانات..." />}
-      {governed && !loading && !error && <div role="status" className="card p-3">
-        <strong>{sourceLabel}</strong>{governed.closure_id && <p>مرجع الإقفال <bdi>{governed.closure_id}</bdi></p>}
-        <p>وقت الملاحظة: {formatDateTime(governed.observed_at)} · بتوقيت عدن</p>
+      {governed && !loading && !error && <div className="card p-3">
+        <div role="status">
+          <strong>{sourceLabel}</strong>
+          <p>وقت إعداد البيانات <bdi>{formatDateTime(governed.observed_at)}</bdi> · بتوقيت عدن</p>
+        </div>
+        {governed.closure_id && <details className="mt-2 break-words text-sm">
+          <summary className="cursor-pointer text-primary-700">مرجع إقفال التقرير</summary>
+          <bdi>{governed.closure_id}</bdi>
+        </details>}
         {governed.report_source==='closed_legacy' && <p>التفاصيل غير محفوظة في هذا الإصدار. تُعرض القيم المثبتة أعلاه دون إعادة حسابها.</p>}
       </div>}
       {completeReport && !loading && !error && <>

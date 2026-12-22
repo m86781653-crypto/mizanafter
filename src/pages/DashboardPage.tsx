@@ -322,16 +322,16 @@ export function DashboardPage() {
         <ActiveCount label="العدادات النشطة" state={meters} retry={loadMeters} />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="الإنتاج المقاس (P)" value={showMetric(stats.waterProduction,' م³')} icon={Droplets} color="primary" />
-        <StatCard title="الاستهلاك المفوتر (C)" value={showMetric(stats.billedConsumption,' م³')} icon={Gauge}
-          subtitle={`تغيّر الخزانات (ΔS) · ${showMetric(stats.tankStorageDelta,' م³')}`} />
-        <StatCard title="فجوة الميزان المصححة (P - C - ΔS)" value={showMetric(correctedGap,' م³')} icon={TrendingDown}
+      <section aria-label="مؤشرات المشروع" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard title="الإنتاج المقاس" value={showMetric(stats.waterProduction,' م³')} icon={Droplets} color="primary" />
+        <StatCard title="الاستهلاك المفوتر" value={showMetric(stats.billedConsumption,' م³')} icon={Gauge}
+          subtitle={`تغيّر مخزون الخزانات · ${showMetric(stats.tankStorageDelta,' م³')}`} />
+        <StatCard title="فجوة الميزان المصححة" value={showMetric(correctedGap,' م³')} icon={TrendingDown}
           color={waterGapPercent === null ? 'neutral' : waterGapPercent > 30 ? 'error' : waterGapPercent > 15 ? 'warning' : 'success'}
           subtitle={waterGapPercent === null ? 'تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك أو غياب قياس لازم.' : `${showMetric(waterGapPercent,'%')} من مدخل النظام المصحح · حدود تنبيه تشغيلية 15% و30%`} />
         <StatCard title="الرصيد المستحق الحالي" value={stats.outstandingAmount == null ? 'غير متاح' : formatCurrency(stats.outstandingAmount)}
           icon={Wallet} subtitle={`كفاءة التحصيل · ${showMetric(collectionRate,'%')}`} />
-      </div>
+      </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <DashboardMetricChart title="ميزان المياه التشغيلي" unit=" م³" metrics={[
           {label:'الإنتاج المقاس',value:stats.waterProduction},{label:'الاستهلاك المسجل',value:waterBalanceComparable ? stats.waterConsumption : null},
@@ -498,15 +498,12 @@ export function DashboardPage() {
         <div className="card p-5 border-primary-200 bg-primary-50/40">
           <div className="flex items-center gap-2 mb-4">
             <BrainCircuit size={20} className="text-primary-700" />
-            <div>
-              <h3 className="font-bold text-neutral-900">Intelligence Engine</h3>
-              <p className="text-xs text-neutral-500">OCR → Anomaly Detection → Analytics → AI Assistant → Decision Support</p>
-            </div>
+            <h3 className="font-bold text-neutral-900">متابعة جودة القراءات ودعم القرار</h3>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <ActiveCount label="قراءات OCR" state={ocrReadings} retry={loadOcrReadings} cardTone="text-neutral-900" />
-            <ActiveCount label="شذوذ مكتشف" state={anomalies} retry={loadAnomalies} cardTone="text-error-700" />
-            <ActiveCount label="OCR منخفض الثقة" state={lowConfidence} retry={loadLowConfidence} cardTone="text-warning-800" />
+            <ActiveCount label="قراءات مستخرجة من الصور" state={ocrReadings} retry={loadOcrReadings} cardTone="text-neutral-900" />
+            <ActiveCount label="قراءات غير اعتيادية" state={anomalies} retry={loadAnomalies} cardTone="text-error-700" />
+            <ActiveCount label="قراءات آلية تحتاج تحققاً" state={lowConfidence} retry={loadLowConfidence} cardTone="text-warning-800" />
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">الفجوة المائية</p><p className="text-xl font-bold">{waterGapPercent === null ? '—' : formatNumber(waterGapPercent) + '%'}</p></div>
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">أعطال مفتوحة</p><p className="text-xl font-bold">{formatNumber(openFaults?.length)}</p></div>
           </div>

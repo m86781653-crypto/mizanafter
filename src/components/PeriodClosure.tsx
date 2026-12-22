@@ -46,7 +46,7 @@ const messages: Record<string, string> = {
 
 const balanceLabels = [
   ['period_end_receivables', 'الرصيد في نهاية الفترة'],
-  ['closure_observed_receivables', 'الرصيد عند الإقفال'],
+  ['closure_observed_receivables', 'الرصيد عند إقفال الفترة'],
   ['current_outstanding_receivables', 'الرصيد الجاري الآن'],
 ] as const;
 
@@ -61,8 +61,8 @@ const metrics = [
   ['maintenance_closed_count', 'أوامر العمل المغلقة', false],
 ] as const;
 
-export function PeriodClosure({ projectId, periodStart, periodEnd, canClose, onClosed }: {
-  projectId: string; periodStart: string; periodEnd: string; canClose: boolean; onClosed?: () => void;
+export function PeriodClosure({ projectId, periodStart, periodEnd, displayEnd, canClose, onClosed }: {
+  projectId: string; periodStart: string; periodEnd: string; displayEnd: string; canClose: boolean; onClosed?: () => void;
 }) {
   const [state, setState] = useState<PeriodState | null>(null);
   const [rangeConflict,setRangeConflict] = useState(false);
@@ -190,7 +190,12 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose, onC
       {closure && (
         <>
           <h3 className="font-semibold">اللقطة التاريخية المثبتة</h3>
-          <p>الفترة من <bdi>{periodStart}</bdi> إلى <bdi>{closure.period_end}</bdi> (نهاية حصرية). مرجع الإقفال <bdi>{closure.id}</bdi> · إصدار {closure.snapshot_version}</p>
+          <p>من <bdi>{periodStart}</bdi> إلى <bdi>{displayEnd}</bdi> شاملًا</p>
+          <details className="break-words text-sm">
+            <summary className="cursor-pointer text-primary-700">تفاصيل الإقفال</summary>
+            <p>نهاية حصرية <bdi>{closure.period_end}</bdi></p>
+            <p>مرجع الإقفال <bdi>{closure.id}</bdi> · إصدار {closure.snapshot_version}</p>
+          </details>
           <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
             {metrics.map(([key, label, currency]) => {
               const raw = closure.closing_result[key];
@@ -203,11 +208,19 @@ export function PeriodClosure({ projectId, periodStart, periodEnd, canClose, onC
       {opening && (
         <div className="space-y-2">
           <h3 className="font-semibold">افتتاح الفترة من الإقفال السابق</h3>
-          <p>مرجع الإقفال السابق <bdi data-testid="opening-closure-id">{opening.previous_closure_id}</bdi></p>
+          <details className="break-words text-sm">
+            <summary className="cursor-pointer text-primary-700">مرجع الإقفال السابق</summary>
+            <bdi data-testid="opening-closure-id">{opening.previous_closure_id}</bdi>
+          </details>
           <p>أوامر العمل {opening.state.work_orders.length}، الانقطاعات {opening.state.interruptions.length}، دورات الضخ {opening.state.pump_cycles.length}</p>
           <ul className="space-y-1">
             {opening.state.receivables.map((entry) => (
-              <li key={entry.customer_id}>رصيد {formatCurrency(entry.balance)}، مرجع الفاتورة <bdi>{entry.source_invoice_id}</bdi></li>
+              <li key={entry.customer_id}>
+                <details className="break-words">
+                  <summary className="cursor-pointer">رصيد {formatCurrency(entry.balance)} · مرجع الفاتورة</summary>
+                  <bdi>{entry.source_invoice_id}</bdi>
+                </details>
+              </li>
             ))}
           </ul>
         </div>
