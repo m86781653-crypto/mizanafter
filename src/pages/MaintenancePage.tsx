@@ -1,3 +1,4 @@
+import { parseAdenLocalTime } from '@/lib/report-utils';
 import { renderMaintenanceMemoDocument } from '@/lib/maintenance-print';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Activity, Wrench, Clock3, Plus, Printer, UserRound, CheckCircle2, Camera } from 'lucide-react';
@@ -216,7 +217,7 @@ export function MaintenancePage() {
       p_pump_id: formSnapshot.pump_id || null,
       p_causes_service_interruption: causesInterruption,
       p_interruption_type: formSnapshot.interruption_type || 'production_stop',
-      p_started_at: causesInterruption && formSnapshot.started_at ? new Date(formSnapshot.started_at).toISOString() : null,
+      p_started_at: causesInterruption && formSnapshot.started_at ? parseAdenLocalTime(formSnapshot.started_at).toISOString() : null,
       p_start_time_reason: causesInterruption ? (formSnapshot.start_time_reason || null) : null,
       p_cause_category: causesInterruption ? (formSnapshot.cause_category || null) : null,
       p_cause_description: causesInterruption ? (formSnapshot.cause_description || null) : null,
@@ -719,7 +720,7 @@ export function MaintenancePage() {
         <div className="md:col-span-2 rounded-xl bg-neutral-50 p-4"><label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.causes_service_interruption==='true'} onChange={e=>setForm({...form,causes_service_interruption:String(e.target.checked)})}/> هل تسبب العطل في توقف فعلي للإنتاج/الخدمة؟</label></div>
         {form.causes_service_interruption==='true'&&<><div><label className="label-field">نوع التوقف</label><select className="input-field" value={form.interruption_type||'production_stop'} onChange={e=>setForm({...form,interruption_type:e.target.value})}><option value="production_stop">توقف إنتاج</option><option value="service_stop">توقف خدمة</option><option value="emergency_shutdown">توقف طارئ</option></select></div>
         <div><label className="label-field">عداد الإنتاج المرتبط</label><select className="input-field" value={form.production_meter_id||''} onChange={e=>setForm({...form,production_meter_id:e.target.value})}><option value="">—</option>{productionMeters.filter((m:any)=>!form.pump_id||m.pump_id===form.pump_id).map((m:any)=><option key={m.id} value={m.id}>{m.meter_number}{m.serial_number?' · '+m.serial_number:''}</option>)}</select></div>
-        <div><label className="label-field">وقت البداية الفعلي (إن سبق البلاغ)</label><input className="input-field" dir="ltr" lang="en-US" type="datetime-local" value={form.started_at||''} onChange={e=>setForm({...form,started_at:e.target.value})}/></div>
+        <div><label className="label-field">وقت البداية الفعلي (إن سبق البلاغ) بتوقيت عدن<input className="input-field" dir="ltr" lang="en-US" type="datetime-local" value={form.started_at||''} onChange={e=>setForm({...form,started_at:e.target.value})}/></label></div>
         <div><label className="label-field">سبب اختلاف الوقت</label><input className="input-field" value={form.start_time_reason||''} onChange={e=>setForm({...form,start_time_reason:e.target.value})}/></div>
         <div><label className="label-field">تصنيف السبب</label><input className="input-field" value={form.cause_category||''} onChange={e=>setForm({...form,cause_category:e.target.value})}/></div>
         <div><label className="label-field">معدل معيار التغطية (لتر/فرد/يوم) — اختياري</label><input className="input-field" type="number" min="0" value={form.coverage_benchmark_lpd||''} onChange={e=>setForm({...form,coverage_benchmark_lpd:e.target.value})}/></div></>}

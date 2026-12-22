@@ -1,9 +1,9 @@
-import { EVIDENCE_IMAGE_TYPES, validateEvidenceImage } from "@/lib/evidenceValidation";
+import { EVIDENCE_IMAGE_TYPES, meterPhoto, meterPhotoInstant, validateEvidenceImage } from "@/lib/evidenceValidation";
 import React, { useRef, useState, useCallback, useEffect } from "react";
 import { Camera, RefreshCw, Check, AlertCircle, Loader2, Maximize2 } from "lucide-react";
 
 interface MeterCameraProps {
-  onCapture: (imageFile: File, previewUrl: string, metrics?: { captureMs: number | null; capturedAt: string | null }) => void;
+  onCapture: (imageFile: File, previewUrl: string, metrics: { captureMs: number | null; capturedAt: string }) => void;
   onClear?: () => void;
   initialPreview?: string;
   disabled?: boolean;
@@ -15,16 +15,14 @@ async function captureOriginalFrame(video: HTMLVideoElement, stream: MediaStream
     try {
       const ImageCaptureCtor = (window as unknown as { ImageCapture: new (track: MediaStreamTrack) => { takePhoto: () => Promise<Blob> } }).ImageCapture;
       const imageCapture = new ImageCaptureCtor(track);
+      const capturedAt = Date.now();
       const blob = await Promise.race([
         imageCapture.takePhoto(),
         new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 1200)),
       ]);
       if (blob && blob.size > 0) {
         const extension = blob.type.includes("png") ? "png" : blob.type.includes("webp") ? "webp" : "jpg";
-        const file = new File([blob], `meter_${Date.now()}.${extension}`, {
-          type: blob.type || "image/jpeg",
-          lastModified: Date.now(),
-        });
+        const file = meterPhoto(blob, 'meter_' + capturedAt + '.' + extension, capturedAt);
         return { file, previewUrl: URL.createObjectURL(file) };
       }
     } catch (error) {
@@ -39,6 +37,7 @@ async function captureOriginalFrame(video: HTMLVideoElement, stream: MediaStream
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("canvas unavailable");
   ctx.imageSmoothingEnabled = false;
+  const capturedAt = Date.now();
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -46,7 +45,7 @@ async function captureOriginalFrame(video: HTMLVideoElement, stream: MediaStream
       "image/png",
     );
   });
-  const file = new File([blob], `meter_${Date.now()}.png`, { type: "image/png", lastModified: Date.now() });
+  const file = meterPhoto(blob, 'meter_' + capturedAt + '.png', capturedAt);
   return { file, previewUrl: URL.createObjectURL(file) };
 }
 
@@ -312,7 +311,7 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
       cleanupPreview();
       applyPreview(newPreview);
       stopCamera();
-      onCapture(file, newPreview, { captureMs, capturedAt: new Date().toISOString() });
+      onCapture(file, newPreview, { captureMs, capturedAt: meterPhotoInstant(file) });
     } catch (err) {
       console.error("Error capturing meter photo:", err);
       setError("حدث خطأ أثناء التقاط الصورة الأصلية. أعد المحاولة.");
@@ -330,15 +329,14 @@ export const MeterCamera: React.FC<MeterCameraProps> = ({
       setError(validation.error ?? "صورة غير صالحة");
       return;
     }
-    const originalFile = new File([selectedFile], selectedFile.name || `meter_${Date.now()}`, {
-      type: selectedFile.type,
-      lastModified: selectedFile.lastModified || Date.now(),
-    });
+    // System camera input exposes no verified shutter time. Use first receipt, never save time.
+    const receivedAt = Date.now();
+    const originalFile = meterPhoto(selectedFile, selectedFile.name || 'meter_' + receivedAt, receivedAt);
     const newPreview = URL.createObjectURL(originalFile);
     cleanupPreview();
     applyPreview(newPreview);
     stopCamera();
-    onCapture(originalFile, newPreview, { captureMs: null, capturedAt: null });
+    onCapture(originalFile, newPreview, { captureMs: null, capturedAt: meterPhotoInstant(originalFile) });
   }, [applyPreview, cleanupPreview, disabled, onCapture, previewUrl, stopCamera]);
 
   const handleReset = useCallback(() => {

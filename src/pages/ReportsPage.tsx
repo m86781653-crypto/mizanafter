@@ -25,8 +25,8 @@ export function ReportsPage() {
   const realtimeToken = authLoading ? undefined : session?.access_token;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [periodStart, setPeriodStart] = useState(() => `${getYemenBusinessDate().slice(0, 4)}-01-01`);
   const [periodEnd, setPeriodEnd] = useState(() => getYemenBusinessDate());
+  const [periodStart, setPeriodStart] = useState(() => `${periodEnd.slice(0, 4)}-01-01`);
   const fetchGeneration = useRef(0);
   const [loaded, setLoaded] = useState<{key:string; report:GovernedReport} | null>(null);
   const validPeriod = isValidDateRange(periodStart, periodEnd);
@@ -410,7 +410,7 @@ export function ReportsPage() {
                 <span>صافي الاستحقاقات الجديدة للفترة</span> · {newInvoiced} · مصادر الفوترة
               </summary>
               <p className="my-2">{currentProject.name_ar} · <bdi>{currentProject.id}</bdi> · <bdi>{periodStart}</bdi> إلى <bdi>{periodEnd}</bdi></p>
-              <p>{sourceLabel} · <bdi>{governed?.closure_id ?? governed?.observed_at}</bdi></p>
+              <p>{sourceLabel} · <bdi>{governed?.closure_id ?? formatDateTime(governed?.observed_at)}</bdi></p>
               <ul className="divide-y">
                 {data.invoices.filter(invoice => invoice.status && invoice.status !== 'void').map(invoice =>
                   <li key={invoice.invoice_number} className="py-2">

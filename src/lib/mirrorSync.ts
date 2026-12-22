@@ -1,3 +1,4 @@
+import { getYemenBusinessDate, reportInstant } from "./report-utils";
 import { captureFailure, canReplayCapture, type CaptureMetadata } from "./reading-governance";
 import { createClient } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
@@ -156,10 +157,10 @@ export async function addPendingReading(
   if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) throw new RejectedReading("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
   await requestPersistentStorage();
   await assertCurrentSessionOwner(ownerUserId);
-  const businessDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Aden" }).format(new Date(input.readingDate));
+  const businessDate = getYemenBusinessDate(new Date(reportInstant(input.readingDate)));
   const duplicate = (await getPendingReadings()).find((queued) =>
     queued.meterId === input.meterId &&
-    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Aden" }).format(new Date(queued.readingDate)) === businessDate &&
+    getYemenBusinessDate(new Date(reportInstant(queued.readingDate))) === businessDate &&
     queued.status !== "synced" && queued.status !== "rejected"
   );
   if (duplicate) throw new Error("READING_ALREADY_QUEUED_FOR_DATE");

@@ -1,3 +1,5 @@
+import { ADEN_TIME_ZONE, getYemenBusinessDate, isValidIsoDate, reportInstant } from './report-utils';
+
 export function formatNumber(n: number | null | undefined): string {
   if (n === null || n === undefined || isNaN(n)) return '—';
   return new Intl.NumberFormat('en-US', { numberingSystem: 'latn', maximumFractionDigits: 2 }).format(n);
@@ -8,20 +10,15 @@ export function formatCurrency(n: number | null | undefined): string {
   return new Intl.NumberFormat('en-US', { numberingSystem: 'latn', maximumFractionDigits: 0 }).format(n) + ' ر.ي';
 }
 
-const displayDate = new Intl.DateTimeFormat('en-US', {
-  numberingSystem: 'latn', timeZone: 'Asia/Aden', year: 'numeric', month: '2-digit', day: '2-digit',
-});
 const displayTime = new Intl.DateTimeFormat('en-US', {
-  numberingSystem: 'latn', timeZone: 'Asia/Aden', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  numberingSystem: 'latn', timeZone: ADEN_TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 });
 
 export function formatDate(value: string | null | undefined): string {
   if (!value) return '—';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime())) return '—';
-  const parts = displayDate.formatToParts(date);
-  return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
+  if (isValidIsoDate(value)) return value;
+  const instant = reportInstant(value);
+  return Number.isFinite(instant) ? getYemenBusinessDate(new Date(instant)) : '—';
 }
 
 export const formatDateShort = formatDate;
@@ -29,12 +26,13 @@ export const formatDateShort = formatDate;
 export function formatDateTime(value: string | null | undefined): string {
   const day = formatDate(value);
   if (!value || day === '—' || /^\d{4}-\d{2}-\d{2}$/.test(value)) return day;
-  return `${day} ${displayTime.format(new Date(value))}`;
+  return `${day} ${displayTime.format(reportInstant(value))}`;
 }
 
 export function formatRelativeTime(d: string | null | undefined): string {
   if (!d) return '—';
-  const date = new Date(d);
+  const date = new Date(reportInstant(d));
+  if (!Number.isFinite(date.getTime())) return '—';
   const now = new Date();
   const diffMs = now.getTime() - date.getTime();
   const diffMins = Math.floor(diffMs / 60000);

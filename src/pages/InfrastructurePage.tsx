@@ -1,3 +1,4 @@
+import { parseAdenLocalTime } from '@/lib/report-utils';
 import { toArabicError } from '@/lib/arabic-error';
 import { WaterProductionPage } from './WaterProductionPage';
 import { AncillaryAssets } from './AncillaryAssets';
@@ -138,7 +139,7 @@ export function InfrastructurePage() {
     if (!selectedTank || saving || !canRecordLevel) return;
     const tank = selectedTank;
     const value = Number(measurement.value);
-    const observed = new Date(measurement.observed);
+    const observed = parseAdenLocalTime(measurement.observed);
     if (!measurement.value.trim() || !Number.isFinite(value) || value < 0 || !Number.isFinite(observed.getTime())) {
       setFormError('أدخل كمية موجبة أو صفراً ووقت قياس صالحاً.');
       return;
@@ -391,7 +392,7 @@ export function InfrastructurePage() {
               </select>
             </label>
             <label className="block">قيمة القياس<input className="input-field" required min="0" step="any" type="number" value={measurement.value} onChange={event => setMeasurement({ ...measurement, value: event.target.value })} /></label>
-            <label className="block">وقت القياس المحلي<input className="input-field" required dir="ltr" lang="en-US" type="datetime-local" value={measurement.observed} onChange={event => setMeasurement({ ...measurement, observed: event.target.value })} /></label>
+            <label className="block">وقت القياس المحلي (بتوقيت عدن)<input className="input-field" required dir="ltr" lang="en-US" type="datetime-local" value={measurement.observed} onChange={event => setMeasurement({ ...measurement, observed: event.target.value })} /></label>
             <label className="block">ملاحظات<input className="input-field" maxLength={1000} value={measurement.notes} onChange={event => setMeasurement({ ...measurement, notes: event.target.value })} /></label>
             <button className="btn-primary" disabled={saving}>حفظ قياس الخزان</button>
           </form>}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { getExclusiveDateEnd, toYemenBoundaryUtc } from '@/lib/report-utils';
+import { getExclusiveDateEnd, reportInstant, toYemenBoundaryUtc } from '@/lib/report-utils';
 import { formatDateTime, formatNumber } from '@/lib/utils';
 import { metric, showMetric, type SupervisoryRow } from '@/lib/supervisory-reports';
 
@@ -41,7 +41,7 @@ async function readPage(key: LiveIndicator, project: string, start: string, end:
   const entries: Entry[] = data.map(record => {
     const time = 'reported_at' in record ? record.reported_at :
       'created_at' in record ? record.created_at : record.stopped_at;
-    const instant = Date.parse(time);
+    const instant = reportInstant(time);
     if (!record.id || record.project_id !== project || !Number.isFinite(instant) ||
       instant >= Date.parse(until) || (key !== 'open_maintenance_count' && instant < Date.parse(from))) {
       throw new Error('SOURCE_SCOPE');

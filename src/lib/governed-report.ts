@@ -1,4 +1,4 @@
-import { getExclusiveDateEnd, isValidIsoDate, toYemenBoundaryUtc } from './report-utils';
+import { getExclusiveDateEnd, isValidIsoDate, reportInstant, toYemenBoundaryUtc } from './report-utils';
 
 type Row = Record<string, any>;
 export type ReportDetails = {
@@ -52,13 +52,8 @@ function validDetails(value: unknown, projectId: string, start: string, endExclu
   const from = Date.parse(toYemenBoundaryUtc(start));
   const until = Date.parse(toYemenBoundaryUtc(endExclusive));
   // Compare timestamped events as instants. Calendar-only fields belong to Aden.
-  function instant(date: unknown) {
-    if (typeof date !== 'string') return NaN;
-    if (isValidIsoDate(date)) return Date.parse(toYemenBoundaryUtc(date));
-    return /T.*(?:Z|[+-]\d\d:\d\d)$/.test(date) ? Date.parse(date) : NaN;
-  }
   function inPeriod(date: unknown) {
-    const time = instant(date);
+    const time = reportInstant(date);
     return time >= from && time < until;
   }
   const checks: Record<string, (row: Row) => boolean> = {
@@ -67,8 +62,8 @@ function validDetails(value: unknown, projectId: string, start: string, endExclu
     workOrders: row => [row.created_at, row.completed_date, row.closed_at].some(inPeriod),
     assets: () => true, // inventory at observation time
     // Overlap is not the started-in-period KPI. The current projection omits restored_at.
-    interruptions: row => instant(row.started_at) < until
-      && (row.restored_at == null || instant(row.restored_at) >= from),
+    interruptions: row => reportInstant(row.started_at) < until
+      && (row.restored_at == null || reportInstant(row.restored_at) >= from),
   };
   return ['customers','meters','readingCount','faultCount','wellCount','pumpCount','assetCount']
     .every(key => Number.isSafeInteger(value[key]) && value[key]>=0)
@@ -79,7 +74,7 @@ function validDetails(value: unknown, projectId: string, start: string, endExclu
 export function parseGovernedReport(value: unknown, projectId: string, start: string, endExclusive: string): GovernedReport | null {
   if (!record(value) || !isValidIsoDate(start) || !isValidIsoDate(endExclusive) || start>=endExclusive ||
     value.project_id!==projectId || value.period_start!==start || value.period_end_exclusive!==endExclusive || value.timezone!=='Asia/Aden' ||
-    typeof value.observed_at!=='string' || !Number.isFinite(Date.parse(value.observed_at))) return null;
+    typeof value.observed_at!=='string' || !Number.isFinite(reportInstant(value.observed_at))) return null;
   const { report_source: source, closure_id: id, snapshot_version: version, report_snapshot: snap }=value;
   if (!record(snap) || !matchesReportScope(snap.operation, projectId, start, endExclusive)) return null;
   if (source==='closed_legacy') {

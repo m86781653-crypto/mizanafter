@@ -1,7 +1,29 @@
+import { formatDateTime } from './utils';
 import { describe, expect, test } from 'bun:test';
-import { assertReportRowsComplete, getCurrentOutstandingAmount, getExclusiveDateEnd, getYemenBusinessDate, isValidDateRange, isValidIsoDate, serializeCsv, toYemenBoundaryUtc } from './report-utils';
+import { assertReportRowsComplete, getCurrentOutstandingAmount, getExclusiveDateEnd, getYemenBusinessDate, parseAdenLocalTime, reportInstant, isValidDateRange, isValidIsoDate, serializeCsv, toYemenBoundaryUtc } from './report-utils';
 
 describe('report date and export utilities', () => {
+  test('Aden midnight splits consecutive instants independently of device timezone', () => {
+    const before = '2026-12-21T20:59:59Z';
+    const midnight = '2026-12-21T21:00:00Z';
+    expect(getYemenBusinessDate(new Date(before))).toBe('2026-12-21');
+    expect(getYemenBusinessDate(new Date(midnight))).toBe('2026-12-22');
+    expect(formatDateTime(before)).toBe('2026-12-21 23:59');
+    expect(formatDateTime(midnight)).toBe('2026-12-22 00:00');
+    expect(parseAdenLocalTime('2026-12-21T23:59:59').getTime()).toBe(Date.parse(before));
+    expect(parseAdenLocalTime('2026-12-22T00:00').getTime()).toBe(Date.parse(midnight));
+    expect(reportInstant('2026-12-22')).toBe(Date.parse(midnight));
+    expect(reportInstant('2026-12-22T00:00:00+03:00')).toBe(Date.parse(midnight));
+  });
+
+  test('wall-clock inputs and timestamps from reports have distinct contracts', () => {
+    for (const invalid of ['2026-02-29T08:00', '2026-12-21T24:00', '2026-12-21T21:00Z']) {
+      expect(Number.isNaN(parseAdenLocalTime(invalid).getTime())).toBe(true);
+    }
+    expect(formatDateTime('2026-12-21T21:00:00')).toBe('—');
+    expect(formatDateTime('2026-02-29T21:00:00Z')).toBe('—');
+  });
+
   test('validates real calendar dates and ordered report periods', () => {
     expect(isValidIsoDate('2024-02-29')).toBe(true);
     expect(isValidIsoDate('2026-02-30')).toBe(false);
