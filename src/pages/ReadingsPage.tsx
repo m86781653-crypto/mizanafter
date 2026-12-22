@@ -1,3 +1,5 @@
+import { getYemenBusinessDate } from '@/lib/report-utils';
+import { meterPhotoInstant } from '@/lib/evidenceValidation';
 import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { differsFromOcr } from '../lib/reading-governance';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
@@ -231,9 +233,9 @@ export function ReadingsPage() {
     ).slice(0, 30);
   }, [meters, search]);
 
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Aden' }).format(new Date());
+  const readingDay = getYemenBusinessDate(capturedPhoto ? new Date(capturedPhoto.file.lastModified) : new Date());
   const alreadyReadToday = selectedMeter
-    ? readings.some((r) => r.meter_id === selectedMeter.id && r.business_date === today && !['void','exception'].includes(r.status))
+    ? readings.some((r) => r.meter_id === selectedMeter.id && r.business_date === readingDay && !['void','exception'].includes(r.status))
     : false;
 
   const openCustomer = (meter: MeterWithCustomer) => {
@@ -244,6 +246,7 @@ export function ReadingsPage() {
     setOcrFailed(false);
     setManualEntry(false);
     setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
+    const today = getYemenBusinessDate();
     const hasTodayReading = readings.some((r) => r.meter_id === meter.id && r.business_date === today && !['void','exception'].includes(r.status));
     setFormError(hasTodayReading ? 'تم تسجيل قراءة لهذا العداد اليوم. يمنع النظام تكرار القراءة في نفس التاريخ.' : null);
   };
@@ -315,7 +318,7 @@ export function ReadingsPage() {
     if (value < selectedMeter.last_reading) { setFormError('القراءة الحالية أقل من القراءة السابقة. يلزم إجراء استثناء معتمد؛ لم تُرسل القراءة.'); return; }
 
     setSaving(true);
-    const readingDate = new Date().toISOString();
+    const readingDate = meterPhotoInstant(capturedPhoto.file);
     try {
       const queued = await addPendingReading({
         customerId: selectedMeter.customer_id!,
@@ -530,12 +533,12 @@ export function ReadingsPage() {
             <div><p className="text-xs text-neutral-400">القراءة السابقة</p><p className="font-bold text-primary-700">{formatNumber(selectedMeter.last_reading)}</p></div>
           </div>
 
-          {alreadyReadToday && <div className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm flex gap-2"><AlertTriangle size={18}/> توجد قراءة مسجلة لهذا العداد اليوم. يمنع النظام أي قراءة ثانية في نفس التاريخ.</div>}
+          {alreadyReadToday && <div className="p-3 rounded-lg bg-warning-50 text-warning-800 text-sm flex gap-2"><AlertTriangle size={18}/> توجد قراءة مسجلة لهذا العداد بتاريخ {readingDay} بتوقيت عدن. يمنع النظام أي قراءة ثانية في نفس التاريخ.</div>}
 
           <div className="border rounded-xl p-4 bg-neutral-50/70">
             <div className="flex items-center gap-2 mb-3"><Camera size={18} className="text-primary-700"/><h3 className="font-bold">تصوير العداد والتحقق</h3></div>
             <p className="text-xs text-neutral-500 mb-3">يجب أن يظهر الرقم التسلسلي للعداد والقراءة في الصورة. يتم التحقق آلياً من التطابق قبل تسجيل القراءة؛ لا يوجد اعتماد مالي للقراءة.</p>
-            <MeterCamera initialPreview={capturedPhoto?.previewUrl} disabled={saving || alreadyReadToday} onCapture={handleCapture}/>
+            <MeterCamera initialPreview={capturedPhoto?.previewUrl} disabled={saving || alreadyReadToday} onCapture={handleCapture} onClear={() => setCapturedPhoto(null)}/>
             {ocrProcessing && <div className="mt-3 flex items-center gap-2 text-sm text-primary-700"><Loader2 size={16} className="animate-spin"/> جارٍ التحقق من هوية العداد واستخراج القراءة...</div>}
           </div>
 

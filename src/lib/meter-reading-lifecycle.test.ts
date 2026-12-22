@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { formatDate } from "./utils";
+import { afterEach, describe, expect, mock, setSystemTime, test } from "bun:test";
 import { classifyVerificationError, verificationFailureMessage } from "./meter-reading-lifecycle";
 import "./water-production-reconcile.test";
-import { EVIDENCE_IMAGE_MAX_BYTES, validateEvidenceImage } from "./evidenceValidation";
+import { EVIDENCE_IMAGE_MAX_BYTES, meterPhoto, meterPhotoInstant, validateEvidenceImage } from "./evidenceValidation";
 
 async function readPageSource() {
   return Bun.file(new URL("../pages/ReadingsPage.tsx", import.meta.url)).text();
@@ -40,6 +41,7 @@ const fakeSyncState: {
   duplicateStatus: number | undefined;
   uploadAttempts: string[];
   serverRows: Map<string, { id: string; client_capture_id: string }>;
+  readingDates: unknown[];
   rpcCalls: string[];
   uploadResponseLost: boolean;
   rpcResponseLost: boolean;
@@ -57,6 +59,7 @@ const fakeSyncState: {
   duplicateStatus: undefined,
   uploadAttempts: [],
   serverRows: new Map(),
+  readingDates: [],
   rpcCalls: [],
   uploadResponseLost: false,
   rpcResponseLost: false,
@@ -138,6 +141,7 @@ mock.module("@supabase/supabase-js", () => ({
     rpc: async (_name: string, args: Record<string, unknown>) => {
       const captureId = String(args.p_client_capture_id);
       fakeSyncState.rpcCalls.push(captureId);
+      fakeSyncState.readingDates.push(args.p_reading_date);
       if (fakeSyncState.rpcStatus && !(fakeSyncState.refreshes && fakeSyncState.recoverAfterRefresh)) {
         return { data: null, error: { message: "test RPC rejection" }, status: fakeSyncState.rpcStatus };
       }
@@ -187,6 +191,7 @@ function resetFakeSync(mode: "rpc-timeout" | "upload-timeout" | "definitive-reje
   fakeSyncState.uploadAttempts = [];
   fakeSyncState.serverRows = new Map();
   fakeSyncState.rpcCalls = [];
+  fakeSyncState.readingDates = [];
   fakeSyncState.uploadResponseLost = false;
   fakeSyncState.rpcResponseLost = false;
   fakeSyncState.loseUploadResponse = mode === "upload-timeout";
@@ -205,6 +210,38 @@ function section(source: string, startMarker: string, endMarker: string) {
 }
 
 describe("meter reading lifecycle contracts", () => {
+  test("a December photo saved and synced in January keeps its original reading date", async () => {
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.rpcStatus = null;
+    fakeSyncState.queue = [];
+    fakeSyncState.blobs.clear();
+    const { addPendingReading, syncPendingReadings } = await syncModulePromise;
+    const instant = "2026-12-31T20:59:59.000Z";
+    const capturedAt = Date.parse(instant);
+    try {
+      setSystemTime(new Date("2026-12-31T21:00:02.000Z"));
+      const photo = meterPhoto(new Blob(["frame"], { type: "image/jpeg" }), "meter.jpg", capturedAt);
+      const input = {
+        customerId: "customer-1", meterId: "meter-1", meterNumber: "M-1", meterSerialNumber: "SERIAL-1",
+        projectId: "project-1", current: 123, readingSource: "OCR" as const, readingDate: meterPhotoInstant(photo),
+        detectedMeterSerialNumber: "SERIAL-1", aiExtractedValue: 123, aiConfidence: 95, aiModel: "local-ocr",
+      };
+      const queued = await addPendingReading(input, photo, "owner-1");
+      expect(queued.readingDate).toBe(instant);
+      expect(formatDate(queued.readingDate)).toBe("2026-12-31");
+      expect(formatDate(queued.createdAt)).toBe("2027-01-01");
+      await expect(addPendingReading({ ...input, readingDate: "2026-12-30T21:00:00Z" }, photo, "owner-1"))
+        .rejects.toThrow("READING_ALREADY_QUEUED_FOR_DATE");
+      setSystemTime(new Date("2027-01-01T09:00:00Z"));
+      expect(await syncPendingReadings(true)).toEqual({ synced: 1, failed: 0 });
+      expect(fakeSyncState.readingDates).toEqual([instant]);
+      expect(formatDate(String(fakeSyncState.queue[0].syncedAt))).toBe("2027-01-01");
+      expect(fakeSyncState.queue[0].readingDate).toBe(instant);
+    } finally {
+      setSystemTime();
+    }
+  });
+
   test("concurrent callers share one in-memory sync when Web Locks are unavailable", async () => {
     resetFakeSync("definitive-rejection");
     fakeSyncState.rpcStatus = null;
