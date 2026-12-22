@@ -33,6 +33,17 @@ type ProductionCycle = {
   status: string;
 };
 
+function cycleStatusLabel(status: ProductionCycle['status']) {
+  switch (status) {
+    case 'completed':
+      return <span className="text-success-700 flex items-center gap-1"><CheckCircle2 size={15}/> مكتملة</span>;
+    case 'running': return 'قيد التشغيل';
+    case 'cancelled': return 'ملغاة';
+    case 'review_required': return 'تحتاج مراجعة';
+    default: return 'حالة غير محددة';
+  }
+}
+
 type Photo = { file: File; previewUrl: string; capturedAt: string };
 type ProductionQueryStatus = 'pending' | 'success' | 'error' | 'unavailable';
 type ProductionReadiness = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
@@ -626,7 +637,7 @@ export function WaterProductionPage() {
           <section className="card overflow-hidden">
             <div className="p-5 border-b"><h2 className="font-bold">آخر دورات التشغيل</h2></div>
             <div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-neutral-50 text-xs text-neutral-400"><tr><th className="px-4 py-3 text-right">البداية</th><th className="px-4 py-3 text-right">النهاية</th><th className="px-4 py-3 text-right">الإنتاج</th><th className="px-4 py-3 text-right">الحالة</th><th className="px-4 py-3"></th></tr></thead><tbody className="divide-y">
-              {cycles.map((c) => <tr key={c.id}><td className="px-4 py-3">{formatDateTime(c.started_at)}</td><td className="px-4 py-3">{c.stopped_at ? formatDateTime(c.stopped_at) : '—'}</td><td className="px-4 py-3 font-semibold">{c.production_m3 != null ? `${formatNumber(c.production_m3)} م³` : '—'}</td><td className="px-4 py-3">{c.status === 'completed' ? <span className="text-success-700 flex items-center gap-1"><CheckCircle2 size={15}/> مكتملة</span> : 'قيد التشغيل'}</td><td className="px-4 py-3">{c.status === 'running' && <button className="btn-secondary text-xs" onClick={() => openStop(c)}>إيقاف</button>}</td></tr>)}
+              {cycles.map((c) => <tr key={c.id}><td className="px-4 py-3">{formatDateTime(c.started_at)}</td><td className="px-4 py-3">{c.stopped_at ? formatDateTime(c.stopped_at) : '—'}</td><td className="px-4 py-3 font-semibold">{c.production_m3 != null ? `${formatNumber(c.production_m3)} م³` : '—'}</td><td className="px-4 py-3">{cycleStatusLabel(c.status)}</td><td className="px-4 py-3">{c.status === 'running' && <button className="btn-secondary text-xs" onClick={() => openStop(c)}>إيقاف</button>}</td></tr>)}
             </tbody></table></div>
           </section>
         </>
