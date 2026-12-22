@@ -18,6 +18,22 @@ import {
   Wrench, TrendingDown, Activity, Download, FileText,
 } from 'lucide-react';
 
+function WaterBalanceBar({ label, value, color }: { label: string; value: number | null; color: string }) {
+  if (value === null) {
+    return <p className="text-sm text-neutral-700">{label} غير متاح</p>;
+  }
+  const width = Math.min(Math.max(value, 0), 100);
+  return (
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={width}
+      className="relative h-6 bg-neutral-100 rounded-lg overflow-hidden">
+      <div className={`h-full ${color}`} style={{ width: `${width}%` }} />
+      <span className="absolute start-2 top-1 rounded bg-white px-1 text-xs font-medium text-neutral-800">
+        {showMetric(value, '%')}
+      </span>
+    </div>
+  );
+}
+
 export function ReportsPage() {
   const { currentProject } = useProject();
   const { profile, session, loading: authLoading, user } = useAuth();
@@ -117,7 +133,6 @@ export function ReportsPage() {
   const sourceLabel = governed ? reportSourceLabel(governed) : '';
   const projectName = governed?.report_snapshot.identity?.project_name ?? currentProject.name_ar;
   const outstandingLabel = governed?.report_source==='closed' ? 'الرصيد الملحوظ عند الإقفال' : 'الرصيد المستحق الحالي';
-  const barWidth = (value: number | null) => value===null ? 0 : Math.min(Math.max(value,0),100);
 
   const printReport = (title: string, content: Pick<ReportPrintModel, 'cards' | 'sections'>) => {
     if (!governed || loading || error) return;
@@ -366,22 +381,15 @@ export function ReportsPage() {
               <span className="text-neutral-600">الإنتاج خلال الفترة</span>
               <span className="font-bold text-neutral-800">{showMetric(production,' م³')}</span>
             </div>
-            <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
-              <div role="progressbar" aria-label="الإنتاج المسجل خلال الفترة" aria-valuemin={0} aria-valuemax={100} aria-valuenow={production !== null && production>0 ? 100 : 0} className="h-full bg-primary-500 flex items-center justify-start px-2" style={{ width: production !== null && production>0 ? '100%' : '0%' }}>
-                <span className="text-xs text-white font-medium">{production !== null && production>0 ? "100%" : "—"}</span>
-              </div>
-            </div>
+            <WaterBalanceBar label="الإنتاج المسجل خلال الفترة" color="bg-primary-500"
+              value={production === null ? null : production > 0 ? 100 : 0} />
           </div>
           <div>
             <div className="flex justify-between text-sm mb-1.5">
               <span className="text-neutral-600">الاستهلاك المسجل من القراءات خلال الفترة</span>
               <span className="font-bold text-neutral-800">{showMetric(consumption,' م³')}</span>
             </div>
-            <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
-              <div role="progressbar" aria-label="نسبة الاستهلاك إلى الإنتاج" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barWidth(consumptionPercent)} className="h-full bg-success-500 flex items-center justify-start px-2" style={{ width: `${barWidth(consumptionPercent)}%` }}>
-                <span className="text-xs text-white font-medium">{showMetric(consumptionPercent,'%')}</span>
-              </div>
-            </div>
+            <WaterBalanceBar label="نسبة الاستهلاك إلى الإنتاج" color="bg-success-500" value={consumptionPercent} />
           </div>
           <div>
             <div className="flex justify-between text-sm mb-1.5">
@@ -390,11 +398,7 @@ export function ReportsPage() {
                 {waterBalanceComparable ? `${formatNumber(waterBalanceGap)} م³` : 'تعذرت المقارنة لعدم تزامن أيام قياس الإنتاج والاستهلاك أو غياب أحد القياسين.'}
               </span>
             </div>
-            <div className="h-6 bg-neutral-100 rounded-lg overflow-hidden">
-              <div role="progressbar" aria-label="نسبة فجوة ميزان المياه من الإنتاج" aria-valuemin={0} aria-valuemax={100} aria-valuenow={barWidth(waterGapPercent)} className="h-full bg-neutral-300 flex items-center justify-start px-2" style={{ width: `${barWidth(waterGapPercent)}%` }}>
-                <span className="text-xs text-white font-medium">{showMetric(waterGapPercent,'%')}</span>
-              </div>
-            </div>
+            <WaterBalanceBar label="نسبة فجوة ميزان المياه من الإنتاج" color="bg-neutral-300" value={waterGapPercent} />
           </div>
         </div>
         <p className="text-xs text-neutral-500 mt-4">الفارق أعلاه هو فجوة ميزان المياه (الإنتاج − الاستهلاك المسجل) للفترة، وليس تقديراً نهائياً لـ NRW. لا يُعرض NRW كنسبة إلا بعد اكتمال أساس القياس المطلوب.</p>
@@ -420,7 +424,7 @@ export function ReportsPage() {
             </details>
             <div className="flex justify-between"><span className="text-neutral-400">المحصّل</span><span className="font-semibold text-success-600">{formatCurrency(collected)}</span></div>
             <div className="flex justify-between"><span className="text-neutral-400">{outstandingLabel}</span><span className="font-semibold text-error-600">{formatCurrency(outstanding)}</span></div>
-            <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">عدد الفواتير</span><span className="font-semibold text-neutral-700">{metric(report.invoice_count)}</span></div>
+            <div className="flex justify-between border-t border-neutral-100 pt-2"><span className="text-neutral-400">عدد الفواتير</span><span className="font-semibold text-neutral-700">{metric(report.invoice_count) ?? 'غير متاح'}</span></div>
           </div>
         </div>
         <div className="card p-5">
