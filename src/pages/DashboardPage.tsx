@@ -23,18 +23,29 @@ import type { Invoice, Fault, WorkOrder, MeterReading, Well, Pump } from '@/type
 
 type PanelState<T> = { status: 'loading' } | { status: 'error' } | { status: 'success'; value: T };
 
-const panelQueries = {
+const countQueries = {
   customers: (id: string, signal: AbortSignal) => supabase.from('customers')
     .select('id', { count: 'exact', head: true }).eq('project_id', id).eq('status', 'active').abortSignal(signal),
   meters: (id: string, signal: AbortSignal) => supabase.from('meters')
     .select('id', { count: 'exact', head: true }).eq('project_id', id).eq('status', 'active').abortSignal(signal),
+  ocrReadings: (id: string, signal: AbortSignal) => supabase.from('meter_readings')
+    .select('id', { count: 'exact', head: true }).eq('project_id', id).not('ai_extracted_value', 'is', null).abortSignal(signal),
+  anomalies: (id: string, signal: AbortSignal) => supabase.from('meter_readings')
+    .select('id', { count: 'exact', head: true }).eq('project_id', id).eq('anomaly_flag', true).abortSignal(signal),
+  lowConfidence: (id: string, signal: AbortSignal) => supabase.from('meter_readings')
+    .select('id', { count: 'exact', head: true }).eq('project_id', id)
+    .not('ai_extracted_value', 'is', null).lt('ai_confidence', 80).abortSignal(signal),
+};
+
+const panelQueries = {
+  ...countQueries,
   faults: (id: string, signal: AbortSignal) => supabase.from('faults')
     .select('*').eq('project_id', id).order('reported_at', { ascending: false }).limit(10).abortSignal(signal),
   maintenance_work_orders: (id: string, signal: AbortSignal) => supabase.from('maintenance_work_orders')
     .select('*').eq('project_id', id).order('created_at', { ascending: false }).limit(10).abortSignal(signal),
 };
 
-type PanelData = { customers: number; meters: number; faults: Fault[]; maintenance_work_orders: WorkOrder[] };
+type PanelData = Record<keyof typeof countQueries, number> & { faults: Fault[]; maintenance_work_orders: WorkOrder[] };
 
 function useDashboardPanel<K extends keyof PanelData>(resource: K, projectId?: string) {
   const [state, setState] = useState<PanelState<PanelData[K]>>({ status: 'loading' });
@@ -56,7 +67,7 @@ function useDashboardPanel<K extends keyof PanelData>(resource: K, projectId?: s
       const result = await panelQueries[resource](projectId, controller.signal);
       if (active.current !== controller) return;
       httpStatus = result.status;
-      const countOnly = resource === 'customers' || resource === 'meters';
+      const countOnly = resource in countQueries;
       const value = countOnly ? result.count : result.data;
       const valid = countOnly ? typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 : Array.isArray(value);
       if (controller.signal.aborted || result.error || !valid) throw new Error('Dashboard query failed');
@@ -86,13 +97,13 @@ function PanelNotice({ label, status, retry }: {
   );
 }
 
-function ActiveCount({ label, state, retry }: {
-  label: string; state: PanelState<number>; retry: () => void;
+function ActiveCount({ label, state, retry, cardTone }: {
+  label: string; state: PanelState<number>; retry: () => void; cardTone?: string;
 }) {
   return (
-    <section aria-label={label} className="flex flex-wrap items-center gap-3 text-sm">
-      <span>{label}</span>
-      <strong>{state.status === 'success' ? formatNumber(state.value) : '—'}</strong>
+    <section aria-label={label} className={cardTone ? 'rounded-xl bg-white p-3 border border-neutral-100' : 'flex flex-wrap items-center gap-3 text-sm'}>
+      <span className={cardTone && 'block text-xs text-neutral-600'}>{label}</span>
+      <strong className={cardTone && `block text-xl ${cardTone}`}>{state.status === 'success' ? formatNumber(state.value) : '—'}</strong>
       {state.status !== 'success' && <PanelNotice label={label} status={state.status} retry={retry} />}
     </section>
   );
@@ -109,6 +120,10 @@ export function DashboardPage() {
   const [meters, loadMeters] = useDashboardPanel('meters', currentProject?.id);
   const [faults, loadFaults] = useDashboardPanel('faults', currentProject?.id);
   const [orders, loadOrders] = useDashboardPanel('maintenance_work_orders', currentProject?.id);
+  const indicatorProjectId = profile?.role === 'tenant_manager' ? currentProject?.id : undefined;
+  const [ocrReadings, loadOcrReadings] = useDashboardPanel('ocrReadings', indicatorProjectId);
+  const [anomalies, loadAnomalies] = useDashboardPanel('anomalies', indicatorProjectId);
+  const [lowConfidence, loadLowConfidence] = useDashboardPanel('lowConfidence', indicatorProjectId);
   const [stats, setStats] = useState({
     invoices: [] as Invoice[],
     outstandingAmount: null as number | null,
@@ -124,9 +139,6 @@ export function DashboardPage() {
     waterProduction: null as number | null,
     billedConsumption: null as number | null,
     waterConsumption: 0,
-    ocrReadings: 0,
-    anomalies: 0,
-    lowConfidence: 0,
     openFaultCount: 0,
     openMaintenanceCount: 0,
     waterBalanceComparable: false,
@@ -144,17 +156,17 @@ export function DashboardPage() {
     void loadMeters();
     void loadFaults();
     void loadOrders();
+    void loadOcrReadings();
+    void loadAnomalies();
+    void loadLowConfidence();
     try {
       const today = getYemenBusinessDate();
       const tomorrow = getExclusiveDateEnd(today);
-      const [invoices, readings, wells, pumps, ocrReadings, anomalies, lowConfidence, operational, billedConsumption] = await Promise.all([
+      const [invoices, readings, wells, pumps, operational, billedConsumption] = await Promise.all([
         supabase.from('invoices').select('*').eq('project_id', pid).order('issue_date', { ascending: false }).limit(50),
         supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(10),
         supabase.from('wells').select('*').eq('project_id', pid),
         supabase.from('pumps').select('*').eq('project_id', pid),
-        supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).not('ai_extracted_value','is',null),
-        supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).eq('anomaly_flag',true),
-        supabase.from('meter_readings').select('id', { count: 'exact', head: true }).eq('project_id', pid).not('ai_extracted_value','is',null).lt('ai_confidence',80),
         profile?.role === 'central_governance'
           ? supabase.rpc('mizan_central_supervisory_report', { p_project_id: pid,p_period_start:today,p_period_end:tomorrow })
           : supabase.rpc('mizan_operational_report', { p_project_id: pid, p_period_start: today, p_period_end: tomorrow }),
@@ -195,9 +207,6 @@ export function DashboardPage() {
         waterProduction: production,
         billedConsumption: metric(central ? child.billed_consumption_m3 : billedConsumption.data),
         waterConsumption: consumption,
-        ocrReadings: ocrReadings.count || 0,
-        anomalies: anomalies.count || 0,
-        lowConfidence: lowConfidence.count || 0,
         openFaultCount: Number(operationalReport.open_fault_count || 0),
         openMaintenanceCount: Number(operationalReport.open_maintenance_count || 0),
         measuredBalance: 'nrw_m3' in operationalReport ? {
@@ -212,7 +221,8 @@ export function DashboardPage() {
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, [currentProject, profile?.role, loadCustomers, loadMeters, loadFaults, loadOrders]);
+  }, [currentProject, profile?.role, loadCustomers, loadMeters, loadFaults, loadOrders,
+    loadOcrReadings, loadAnomalies, loadLowConfidence]);
 
   useEffect(() => {
     if (!currentProject || !realtimeUserId || !realtimeToken) return;
@@ -283,6 +293,10 @@ export function DashboardPage() {
   const openFaults = faults.status === 'success'
     ? faults.value.filter(f => f.status !== 'closed' && f.status !== 'resolved')
     : null;
+  const indicatorsFailed = [ocrReadings, anomalies, lowConfidence].some(panel => panel.status === 'error');
+  const noReadingAlerts = ocrReadings.status === 'success'
+    && anomalies.status === 'success' && anomalies.value === 0
+    && lowConfidence.status === 'success' && lowConfidence.value === 0;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -490,20 +504,21 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">قراءات OCR</p><p className="text-xl font-bold">{formatNumber(stats.ocrReadings)}</p></div>
-            <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">شذوذ مكتشف</p><p className="text-xl font-bold text-error-600">{formatNumber(stats.anomalies)}</p></div>
-            <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">OCR منخفض الثقة</p><p className="text-xl font-bold text-warning-600">{formatNumber(stats.lowConfidence)}</p></div>
+            <ActiveCount label="قراءات OCR" state={ocrReadings} retry={loadOcrReadings} cardTone="text-neutral-900" />
+            <ActiveCount label="شذوذ مكتشف" state={anomalies} retry={loadAnomalies} cardTone="text-error-700" />
+            <ActiveCount label="OCR منخفض الثقة" state={lowConfidence} retry={loadLowConfidence} cardTone="text-warning-800" />
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">الفجوة المائية</p><p className="text-xl font-bold">{waterGapPercent === null ? '—' : formatNumber(waterGapPercent) + '%'}</p></div>
             <div className="rounded-xl bg-white p-3 border border-neutral-100"><p className="text-xs text-neutral-400">أعطال مفتوحة</p><p className="text-xl font-bold">{formatNumber(openFaults?.length)}</p></div>
           </div>
           <div className="mt-4 rounded-xl bg-white border border-neutral-100 p-4">
             <p className="text-sm font-semibold text-neutral-800 mb-2">دعم القرار</p>
             <ul className="text-sm text-neutral-600 space-y-1">
-              {stats.anomalies > 0 && <li>• مراجعة القراءات الشاذة قبل اعتمادها في الفوترة.</li>}
-              {stats.lowConfidence > 0 && <li>• التحقق من صور العدادات ذات الثقة المنخفضة.</li>}
+              {indicatorsFailed && <li>• تعذر تقييم جميع مؤشرات القراءات. أعد تحميل المؤشرات المتعذرة قبل اتخاذ القرار.</li>}
+              {anomalies.status === 'success' && anomalies.value > 0 && <li>• مراجعة القراءات الشاذة قبل اعتمادها في الفوترة.</li>}
+              {lowConfidence.status === 'success' && lowConfidence.value > 0 && <li>• التحقق من صور العدادات ذات الثقة المنخفضة.</li>}
               {waterGapPercent !== null && waterGapPercent > 30 && <li>• فتح تحليل فاقد تشغيلي/شبكي لأن الفجوة المائية تجاوزت 30%.</li>}
               {openFaults?.some(f => f.severity === 'critical') && <li>• إعطاء أولوية للأعطال الحرجة المفتوحة.</li>}
-              {stats.anomalies === 0 && stats.lowConfidence === 0 && (waterGapPercent === null || waterGapPercent <= 30) && openFaults && !openFaults.some(f => f.severity === 'critical') && <li>• لا توجد إشارة حرجة تلقائياً من البيانات الحالية؛ استمر في دورة القياس والتحقق.</li>}
+              {noReadingAlerts && (waterGapPercent === null || waterGapPercent <= 30) && openFaults && !openFaults.some(f => f.severity === 'critical') && <li>• لا توجد إشارة حرجة تلقائياً من البيانات الحالية؛ استمر في دورة القياس والتحقق.</li>}
             </ul>
             <p className="text-xs text-neutral-400 mt-3">التوصيات تفسيرية ولا تنفذ أي تغيير تلقائياً. مساعد ميزان يعمل ضمن صلاحيات المشروع ويعتمد على البيانات المصرح بها.</p>
           </div>
