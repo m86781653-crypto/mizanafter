@@ -10,6 +10,7 @@ interface ChatMessage {
   content: string;
   data?: Record<string, unknown>[];
   source?: CopilotSourceAttribution;
+  warning?: boolean;
 }
 
 export function CopilotPage() {
@@ -59,12 +60,16 @@ export function CopilotPage() {
       body: { project_id: projectId, question: query },
     });
 
-    if (!aiError && aiResult?.answer) {
-      return {
-        role: 'assistant',
-        content: aiResult.answer,
-        source: parseCopilotSourceAttribution(aiResult.data_context) ?? undefined,
-      };
+    if (!aiError && typeof aiResult?.answer === 'string' && aiResult.answer.trim()) {
+      const source = parseCopilotSourceAttribution(aiResult.data_context);
+      if (!source) {
+        return {
+          role: 'assistant',
+          warning: true,
+          content: 'تعذر التحقق من مصدر الإجابة، لذلك لم تُعرض. أعد المحاولة أو راجع التقرير المعتمد.',
+        };
+      }
+      return { role: 'assistant', content: aiResult.answer, source };
     }
 
     console.error('MIZAN Copilot request failed');
@@ -117,7 +122,7 @@ export function CopilotPage() {
                 {msg.role === 'user' ? <User size={18} /> : <Bot size={18} />}
               </div>
               <div className={`max-w-[75%] rounded-2xl px-4 py-3 ${msg.role === 'user' ? 'bg-primary-600 text-white' : 'bg-neutral-100 text-neutral-800'}`}>
-                <p className="text-sm whitespace-pre-line leading-relaxed">{msg.content}</p>
+                <p role={msg.warning ? 'alert' : undefined} className="text-sm whitespace-pre-line leading-relaxed">{msg.content}</p>
                 {msg.source && (
                   <div className="mt-3 border-t border-neutral-200/70 pt-2 text-[11px] leading-relaxed text-neutral-500">
                     <p>مصادر البيانات: {getCopilotSourceLabels(msg.source).join('، ')}</p>
