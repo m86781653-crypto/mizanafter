@@ -155,7 +155,10 @@ export async function addPendingReading(
   }
   const ownerUserId = await currentSessionUserId();
   if (expectedOwnerUserId && ownerUserId !== expectedOwnerUserId) throw new RejectedReading("MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH");
-  await requestPersistentStorage();
+  const persisted = await requestPersistentStorage();
+  if (!persisted) {
+    console.warn("Persistent storage was not granted; locally queued readings remain subject to browser eviction.");
+  }
   await assertCurrentSessionOwner(ownerUserId);
   const businessDate = getYemenBusinessDate(new Date(reportInstant(input.readingDate)));
   const duplicate = (await getPendingReadings()).find((queued) =>
@@ -361,8 +364,6 @@ async function syncOwnedQueue(ownerUserId: string, force: boolean) {
       await syncOne(item, ownerUserId);
       const completed: PendingReading = { ...item, ...meta, ownerUserId, lifecycle: "synced", error_class: null, status: "synced", syncedAt: new Date().toISOString(), lastError: undefined };
       await idbPutQueueIfOwned(completed, ownerUserId);
-      if (item.hasPhoto) await idbDeleteQueuePhotoIfOwned(item.clientId, ownerUserId);
-      synced++;
     } catch (error) {
       if (error instanceof EvidenceNotVerified) {
         const conflict = error.result === "conflict_requires_review";
@@ -398,6 +399,17 @@ async function syncOwnedQueue(ownerUserId: string, force: boolean) {
         lastError,
       }, ownerUserId);
       failed++;
+      continue;
+    }
+
+    synced++;
+    // The synced row has committed. Photo cleanup is independent of that result.
+    if (item.hasPhoto) {
+      try {
+        await idbDeleteQueuePhotoIfOwned(item.clientId, ownerUserId);
+      } catch {
+        console.warn("Synced reading photo cleanup failed", { clientId: item.clientId });
+      }
     }
   }
   return { synced, failed };
