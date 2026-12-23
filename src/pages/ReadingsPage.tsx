@@ -3,7 +3,7 @@ import { meterPhotoInstant } from '@/lib/evidenceValidation';
 import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { differsFromOcr } from '../lib/reading-governance';
 import { startAuthenticatedRealtime, subscribeWithRefresh } from '@/lib/realtime-subscription';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle, Cloud, CloudOff, Gauge, Loader2, Search, AlertTriangle, Save, Clock3 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -24,6 +24,18 @@ type MeterWithCustomer = Meter & { customers: Customer };
 type RosterCache = {
   meters: MeterWithCustomer[];
   readings: MeterReading[];
+};
+type CaptureContext = {
+  meterId: string | undefined;
+  projectId: string | undefined;
+  userId: string | undefined;
+  key: string;
+};
+type CaptureBinding = { context: CaptureContext; generation: number };
+
+const emptyReadingForm = {
+  reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '',
+  gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '',
 };
 
 // Catalog grants plus the legacy super_admin alias. The governance migration
@@ -53,15 +65,15 @@ export function ReadingsPage() {
   const [selectedMeter, setSelectedMeter] = useState<MeterWithCustomer | null>(null);
   const [search, setSearch] = useState('');
   const [showResults, setShowResults] = useState(false);
-  const [capturedPhoto, setCapturedPhoto] = useState<{ file: File; previewUrl: string } | null>(null);
-  const [form, setForm] = useState({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
+  const [capturedPhoto, setCapturedPhoto] = useState<(CaptureBinding & { file: File }) | null>(null);
+  const [form, setForm] = useState(emptyReadingForm);
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ocrProcessing, setOcrProcessing] = useState(false);
   const [ocrFailed, setOcrFailed] = useState(false);
   const [manualEntry, setManualEntry] = useState(false);
-  const ocrMismatch = !manualEntry && !!form.reading_value && !!form.ai_extracted_value &&
+  const ocrMismatch = !manualEntry && !!form.reading_value.trim() && !!form.ai_extracted_value &&
     differsFromOcr(Number(form.reading_value), Number(form.ai_extracted_value));
   const [pageError, setPageError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -73,6 +85,41 @@ export function ReadingsPage() {
   const [queueRefreshing, setQueueRefreshing] = useState(false);
   const queueRefreshGeneration = useRef(0);
   const rosterLoadGeneration = useRef(0);
+  const captureGeneration = useRef(0);
+  const activeCaptureContext = useRef<CaptureContext | null>(null);
+  const [cameraRevision, setCameraRevision] = useState(0);
+  const projectId = currentProject?.id;
+  const meterId = selectedMeter?.id;
+  const userId = user?.id;
+  const captureContext = useMemo<CaptureContext>(() => ({
+    projectId, meterId, userId,
+    key: JSON.stringify([projectId, meterId, userId, canCapture, cameraRevision]),
+  }), [projectId, meterId, userId, canCapture, cameraRevision]);
+
+  const clearCapture = useCallback((keepNotes = false) => {
+    captureGeneration.current += 1;
+    setCapturedPhoto(null);
+    setForm(current => ({ ...emptyReadingForm, notes: keepNotes ? current.notes : '' }));
+    setOcrProcessing(false);
+    setOcrFailed(false);
+    setManualEntry(false);
+    return captureGeneration.current;
+  }, []);
+
+  useLayoutEffect(() => {
+    activeCaptureContext.current = captureContext;
+    clearCapture();
+    return () => { activeCaptureContext.current = null; };
+  }, [captureContext, clearCapture]);
+
+  const isCurrentCapture = ({ context, generation }: CaptureBinding) =>
+    activeCaptureContext.current === context && captureGeneration.current === generation;
+
+  const onCameraClear = () => {
+    if (activeCaptureContext.current !== captureContext) return;
+    clearCapture(true);
+    setFormError(null);
+  };
 
   const refreshQueue = useCallback(async () => {
     const generation = ++queueRefreshGeneration.current;
@@ -194,13 +241,8 @@ export function ReadingsPage() {
     setSelectedMeter(null);
     setSearch('');
     setShowResults(false);
-    setCapturedPhoto(null);
-    setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
     setFormError(null);
     setPageError(null);
-    setOcrProcessing(false);
-    setOcrFailed(false);
-    setManualEntry(false);
     setReviewNotes({});
     setReviewSaving(null);
     setQueueSyncError(null);
@@ -239,41 +281,49 @@ export function ReadingsPage() {
     : false;
 
   const openCustomer = (meter: MeterWithCustomer) => {
+    activeCaptureContext.current = null;
+    setCameraRevision(revision => revision + 1);
     setSelectedMeter(meter);
     setSearch(meter.customers.name_ar);
     setShowResults(false);
-    setCapturedPhoto(null);
-    setOcrFailed(false);
-    setManualEntry(false);
-    setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
     const today = getYemenBusinessDate();
     const hasTodayReading = readings.some((r) => r.meter_id === meter.id && r.business_date === today && !['void','exception'].includes(r.status));
     setFormError(hasTodayReading ? 'تم تسجيل قراءة لهذا العداد اليوم. يمنع النظام تكرار القراءة في نفس التاريخ.' : null);
   };
 
-  const captureLocation = () => {
+  const captureLocation = (binding: CaptureBinding) => {
     if (!navigator.geolocation) return;
     navigator.geolocation.getCurrentPosition(
-      (pos) => setForm((f) => ({ ...f, gps_lat: pos.coords.latitude.toFixed(6), gps_lng: pos.coords.longitude.toFixed(6), gps_accuracy: String(Math.round(pos.coords.accuracy)) })),
+      (pos) => {
+        if (!isCurrentCapture(binding)) return;
+        setForm((f) => ({
+          ...f,
+          gps_lat: pos.coords.latitude.toFixed(6),
+          gps_lng: pos.coords.longitude.toFixed(6),
+          gps_accuracy: String(Math.round(pos.coords.accuracy)),
+        }));
+      },
       () => undefined,
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
     );
   };
 
   const handleCapture = async (file: File, previewUrl: string) => {
-    if (!canCapture || !selectedMeter) return;
-    setCapturedPhoto({ file, previewUrl });
-    setForm((f) => ({ ...f, reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '' }));
+    if (!canCapture || !selectedMeter || !projectId || !userId || activeCaptureContext.current !== captureContext) {
+      URL.revokeObjectURL(previewUrl);
+      return;
+    }
+    const binding = { context: captureContext, generation: clearCapture(true) };
+    setCapturedPhoto({ ...binding, file });
     setFormError(null);
-    setOcrFailed(false);
-    setManualEntry(false);
     setOcrProcessing(true);
-    captureLocation();
+    captureLocation(binding);
     try {
       const result = await recognizeMeterImage(file, {
         knownMeterNumber: selectedMeter.serial_number || undefined,
         previousReading: selectedMeter.last_reading,
       });
+      if (!isCurrentCapture(binding)) return;
       if (result.readingAmbiguous || result.readingValue == null) {
         throw new FieldError('تعذر استخراج قراءة واحدة موثوقة. أعد التصوير مع ظهور رقم العداد والقراءة بوضوح.');
       }
@@ -290,10 +340,11 @@ export function ReadingsPage() {
       setOcrFailed(false);
       toast.success('تم التحقق من هوية العداد واستخراج القراءة آلياً.');
     } catch (err) {
+      if (!isCurrentCapture(binding)) return;
       setOcrFailed(true);
       setFormError(toArabicError(err));
     } finally {
-      setOcrProcessing(false);
+      if (isCurrentCapture(binding)) setOcrProcessing(false);
     }
   };
 
@@ -301,7 +352,8 @@ export function ReadingsPage() {
     if (!canCapture || (manualEntry && !canException) || !selectedMeter || !currentProject || !profile || !user?.id) return;
     setFormError(null);
     if (alreadyReadToday) { setFormError('لا يمكن تسجيل أكثر من قراءة لنفس العداد في نفس التاريخ.'); return; }
-    if (!capturedPhoto) { setFormError('تصوير العداد مطلوب قبل الحفظ.'); return; }
+    if (!capturedPhoto || !isCurrentCapture(capturedPhoto)) { setFormError('تصوير العداد مطلوب قبل الحفظ.'); return; }
+    if (!form.reading_value.trim()) { setFormError('القراءة الحالية غير صحيحة.'); return; }
     if (!manualEntry && (ocrMismatch || !form.ai_extracted_value)) {
       setFormError('القيمة المدخلة لا تطابق الصورة. راجع القراءة أو أعد التصوير.');
       return;
@@ -341,11 +393,10 @@ export function ReadingsPage() {
 
       // Persist the capture and its evidence before any network request. The queue's
       // clientId is the idempotency key used by both Storage and the governed RPC.
-      setSelectedMeter(null);
-      setCapturedPhoto(null);
-      setOcrFailed(false);
-      setManualEntry(false);
-      setForm({ reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: '', gps_lat: '', gps_lng: '', gps_accuracy: '', notes: '' });
+      if (isCurrentCapture(capturedPhoto)) {
+        clearCapture();
+        setSelectedMeter(null);
+      }
 
       if (!navigator.onLine) {
         toast.success('تم حفظ القراءة والصورة محلياً. ستتم المزامنة تلقائياً عند عودة الاتصال.');
@@ -524,17 +575,17 @@ export function ReadingsPage() {
           <div className="border rounded-xl p-4 bg-neutral-50/70">
             <div className="flex items-center gap-2 mb-3"><Camera size={18} className="text-primary-700"/><h3 className="font-bold">تصوير العداد والتحقق</h3></div>
             <p className="text-xs text-neutral-500 mb-3">يجب أن يظهر الرقم التسلسلي للعداد والقراءة في الصورة. يتم التحقق آلياً من التطابق قبل تسجيل القراءة؛ لا يوجد اعتماد مالي للقراءة.</p>
-            <MeterCamera initialPreview={capturedPhoto?.previewUrl} disabled={saving || alreadyReadToday} onCapture={handleCapture} onClear={() => setCapturedPhoto(null)}/>
+            <MeterCamera key={captureContext.key} disabled={saving || alreadyReadToday} onCapture={handleCapture} onClear={onCameraClear}/>
             {ocrProcessing && <div className="mt-3 flex items-center gap-2 text-sm text-primary-700"><Loader2 size={16} className="animate-spin"/> جارٍ التحقق من هوية العداد واستخراج القراءة...</div>}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div><label className="label-field" htmlFor="reading-current">القراءة الحالية</label><input id="reading-current" className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry && !form.ai_extracted_value} aria-invalid={ocrMismatch} inputMode="decimal" onChange={(e) => setForm({ ...form, reading_value: e.target.value })} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
+            <div><label className="label-field" htmlFor="reading-current">القراءة الحالية</label><input id="reading-current" className="input-field text-lg font-bold" value={form.reading_value} readOnly={!manualEntry && !form.ai_extracted_value} aria-invalid={ocrMismatch} inputMode="decimal" onChange={(e) => { const value = e.target.value; setForm(current => ({ ...current, reading_value: value })); }} placeholder={manualEntry ? 'أدخل القراءة التي تحققت منها' : 'تُملأ تلقائياً من الصورة'}/></div>
             <div><label className="label-field">الاستهلاك المحسوب</label><div className="input-field bg-neutral-50 font-bold">{formatNumber(consumption)} م³</div></div>
             <div><label className="label-field">ثقة الاستخراج</label><div className="input-field bg-neutral-50">{manualEntry ? 'إدخال يدوي' : form.ai_confidence ? `${form.ai_confidence}%` : '—'}</div></div>
           </div>
 
-          <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={manualEntry ? 'وثّق سبب تعذر قراءة الصورة وكيف تحققت من العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
+          <div><label className="label-field">{manualEntry ? 'سبب الإدخال اليدوي ونتيجة التحقق من هوية العداد (إلزامي)' : 'ملاحظة ميدانية (اختيارية)'}</label><textarea className="input-field min-h-20" required={manualEntry} value={form.notes} onChange={(e) => { const value = e.target.value; setForm(current => ({ ...current, notes: value })); }} placeholder={manualEntry ? 'وثّق سبب تعذر قراءة الصورة وكيف تحققت من العداد والقراءة.' : 'تُستخدم فقط عند الحاجة لتوثيق ملاحظة ميدانية.'}/></div>
 
           {formError && <div className="p-3 rounded-lg bg-error-50 text-error-700 text-sm flex gap-2"><AlertTriangle size={18}/>{formError}</div>}
           {ocrMismatch && <p role="alert" className="text-error-700">
