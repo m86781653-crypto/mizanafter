@@ -45,7 +45,7 @@ const meterExceptionRoles: readonly string[] = [
   'operations_maintenance', 'data_exception_officer',
 ];
 
-const cacheKey = (projectId: string) => `field-roster:${projectId}`;
+const cacheKey = (userId: string, projectId: string) => `field-roster:${userId}:${projectId}`;
 
 function normalizeSearch(value: string) {
   return value.trim().toLocaleLowerCase('ar');
@@ -85,12 +85,14 @@ export function ReadingsPage() {
   const [queueRefreshing, setQueueRefreshing] = useState(false);
   const queueRefreshGeneration = useRef(0);
   const rosterLoadGeneration = useRef(0);
+  const activeRosterKey = useRef<string | null>(null);
   const captureGeneration = useRef(0);
   const activeCaptureContext = useRef<CaptureContext | null>(null);
   const [cameraRevision, setCameraRevision] = useState(0);
   const projectId = currentProject?.id;
   const meterId = selectedMeter?.id;
   const userId = user?.id;
+  const rosterKey = !authLoading && userId?.trim() && projectId?.trim() ? cacheKey(userId, projectId) : null;
   const captureContext = useMemo<CaptureContext>(() => ({
     projectId, meterId, userId,
     key: JSON.stringify([projectId, meterId, userId, canCapture, cameraRevision]),
@@ -183,34 +185,30 @@ export function ReadingsPage() {
 
 
   const load = useCallback(async () => {
+    if (!projectId || !rosterKey || activeRosterKey.current !== rosterKey) return;
     const generation = ++rosterLoadGeneration.current;
-    if (!currentProject || !user?.id) { setLoading(false); return; }
+    const isCurrent = () => activeRosterKey.current === rosterKey && rosterLoadGeneration.current === generation;
     setLoading(true);
     setPageError(null);
-    const pid = currentProject.id;
-
-    if (!navigator.onLine) {
-      const cached = await readFieldCache<RosterCache>(cacheKey(pid));
-      if (generation !== rosterLoadGeneration.current) return;
-      if (cached?.data) {
-        setMeters(cached.data.meters);
-        setReadings(cached.data.readings);
-        setLoading(false);
-        return;
-      }
-      if (generation === rosterLoadGeneration.current) {
-        setLoading(false);
-        setPageError('لا توجد بيانات ميدانية محفوظة على الجهاز لهذا المشروع. اتصل بالإنترنت مرة واحدة لمزامنة قائمة المشتركين والعدادات.');
-      }
-      return;
-    }
 
     try {
+      if (!navigator.onLine) {
+        const cached = await readFieldCache<RosterCache>(rosterKey);
+        if (!isCurrent()) return;
+        if (cached?.data) {
+          setMeters(cached.data.meters);
+          setReadings(cached.data.readings);
+        } else {
+          setPageError('لا توجد بيانات ميدانية محفوظة على الجهاز لهذا المشروع. اتصل بالإنترنت مرة واحدة لمزامنة قائمة المشتركين والعدادات.');
+        }
+        return;
+      }
+
       const [meterResult, readingResult] = await Promise.all([
-        supabase.from('meters').select('*, customers!fk_meters_project_customer!inner(*)').eq('project_id', pid).eq('status', 'active').order('meter_number'),
-        supabase.from('meter_readings').select('*').eq('project_id', pid).order('reading_date', { ascending: false }).limit(100),
+        supabase.from('meters').select('*, customers!fk_meters_project_customer!inner(*)').eq('project_id', projectId).eq('status', 'active').order('meter_number'),
+        supabase.from('meter_readings').select('*').eq('project_id', projectId).order('reading_date', { ascending: false }).limit(100),
       ]);
-      if (generation !== rosterLoadGeneration.current) return;
+      if (!isCurrent()) return;
       if (meterResult.error) throw meterResult.error;
       if (readingResult.error) throw readingResult.error;
       const roster = {
@@ -219,10 +217,11 @@ export function ReadingsPage() {
       };
       setMeters(roster.meters);
       setReadings(roster.readings);
-      await saveFieldCache(cacheKey(pid), roster);
+      await saveFieldCache(rosterKey, roster);
     } catch (err) {
-      const cached = await readFieldCache<RosterCache>(cacheKey(pid));
-      if (generation !== rosterLoadGeneration.current) return;
+      if (!isCurrent()) return;
+      const cached = await readFieldCache<RosterCache>(rosterKey);
+      if (!isCurrent()) return;
       if (cached?.data) {
         setMeters(cached.data.meters);
         setReadings(cached.data.readings);
@@ -231,11 +230,12 @@ export function ReadingsPage() {
         setPageError(toArabicError(err));
       }
     } finally {
-      if (generation === rosterLoadGeneration.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [currentProject, user?.id]);
+  }, [projectId, rosterKey]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    activeRosterKey.current = rosterKey;
     setMeters([]);
     setReadings([]);
     setSelectedMeter(null);
@@ -247,10 +247,16 @@ export function ReadingsPage() {
     setReviewSaving(null);
     setQueueSyncError(null);
     setQueueRefreshing(false);
-    setLoading(!!currentProject && !!user?.id);
+    setLoading(Boolean(rosterKey));
+    return () => {
+      activeRosterKey.current = null;
+      rosterLoadGeneration.current += 1;
+    };
+  }, [rosterKey]);
+
+  useEffect(() => {
     void load();
-    return () => { rosterLoadGeneration.current += 1; };
-  }, [load, currentProject?.id, user?.id]);
+  }, [load]);
 
   useEffect(() => {
     if (!currentProject || !realtimeUserId || !realtimeToken) return;
