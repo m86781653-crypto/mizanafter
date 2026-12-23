@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { createServer, type ViteDevServer } from 'vite';
 
 const owner = 'cm-prod-owner';
+const secondOwnerToken = 'cm-prod-user-b-token';
 const project = 'cm-prod-project';
 const meter = 'cm-prod-meter';
 const pump = 'cm-prod-pump';
@@ -31,8 +32,21 @@ test.beforeAll(async () => {
           return "export { WaterProductionPage as default } from './pages/WaterProductionPage';";
         }
         if (id.endsWith('/src/context/AuthContext.tsx')) {
-          return `const user = { id: ${JSON.stringify(owner)} };
-            export const useAuth = () => ({ user, profile: { role: 'operations_maintenance' } });`;
+          return `import { useSyncExternalStore } from 'react';
+            let user = { id: ${JSON.stringify(owner)} };
+            const listeners = new Set();
+            const subscribe = listener => {
+              listeners.add(listener);
+              return () => listeners.delete(listener);
+            };
+            window.cmProdSwitchUser = id => {
+              user = { id };
+              for (const listener of listeners) listener();
+            };
+            export const useAuth = () => ({
+              user: useSyncExternalStore(subscribe, () => user),
+              profile: { role: 'operations_maintenance' },
+            });`;
         }
         if (id.endsWith('/src/context/ProjectContext.tsx')) {
           return `const currentProject = { id: ${JSON.stringify(project)}, name_ar: 'مشروع الاختبار' };
@@ -54,10 +68,16 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.close(); });
 
-type BrowserFixture = Window & { cmProdOcr: { confidence: number | null; serial: string | null } };
+type BrowserFixture = Window & {
+  cmProdOcr: { confidence: number | null; serial: string | null };
+  cmProdSwitchUser: (id: string) => void;
+};
 type UploadCase = 'new' | 'match' | 'mismatch' | 'unreadable';
 
-async function mount(page: Page, uploadCase: UploadCase = 'new') {
+async function mount(
+  page: Page, uploadCase: UploadCase = 'new',
+  handleMeterQuery?: (route: Route, headers: Record<string, string>) => Promise<void>,
+) {
   const origin = new URL(server.resolvedUrls!.local[0]).origin;
   const uploads: Array<{ path: string; upsert: string | undefined; parentStatus: string; hasPhoto: boolean }> = [];
   const submissions: Record<string, unknown>[] = [];
@@ -89,13 +109,15 @@ async function mount(page: Page, uploadCase: UploadCase = 'new') {
     };
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     if (url.pathname === '/rest/v1/water_production_meters') {
+      if (handleMeterQuery) return handleMeterQuery(route, headers);
       return route.fulfill({ headers, json: [{
         id: meter, project_id: project, pump_id: pump, well_id: 'well',
         meter_number: 'CM-PROD-M', serial_number: 'CM-PROD-SERIAL', initial_reading: 0, status: 'active',
       }] });
     }
     if (url.pathname === '/rest/v1/pump_operation_cycles') {
-      return route.fulfill({ headers, json: submissions.length ? [{
+      const hasRunningCycle = submissions.length > 0 && request.headers().authorization !== `Bearer ${secondOwnerToken}`;
+      return route.fulfill({ headers, json: hasRunningCycle ? [{
         id: 'cycle', production_meter_id: meter, pump_id: pump, started_at: '2026-12-22T00:00:00Z', status: 'running',
       }] : [] });
     }
@@ -270,4 +292,94 @@ test('post-sync photo deletion failure preserves the result and prevents replay'
   }, { path: syncModule, scope })).toBe(0);
   expect(backend.submissions).toHaveLength(1);
   expect(backend.uploads).toHaveLength(1);
+});
+
+test('F01 quarantines altered local evidence before contacting Storage or RPC', async ({ page, context }) => {
+  const backend = await mount(page);
+  await capture(page, 95);
+  await expect(start(page)).toBeEnabled();
+  await context.setOffline(true);
+  await start(page).click();
+  await expect.poll(async () => (await snapshot(page))[0]?.status).toBe('pending');
+  const [pending] = await snapshot(page);
+  expect(pending.hasPhoto).toBe(true);
+  expect(pending.evidence_sha256).toBe(createHash('sha256').update(photoBytes).digest('hex'));
+  const changedBytes = 'altered local photo bytes';
+  expect(createHash('sha256').update(changedBytes).digest('hex')).not.toBe(pending.evidence_sha256);
+  await page.evaluate(({ id, bytes }) => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('mizan-production-offline', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction('photos', 'readwrite');
+      tx.objectStore('photos').put(new Blob([bytes], { type: 'image/png' }), id);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), { id: pending.client_capture_id, bytes: changedBytes });
+
+  await context.setOffline(false);
+  await expect.poll(async () => (await snapshot(page))[0]?.status).toBe('conflict_review');
+  expect((await snapshot(page))[0].evidence_sha256).toBe(pending.evidence_sha256);
+  expect(backend.uploads).toEqual([]);
+  expect(backend.downloads).toEqual([]);
+  expect(backend.submissions).toEqual([]);
+  expect(await photoCount(page)).toBe(1);
+});
+
+test('F02 clears the old owner view and ignores their delayed meter response on the same project', async ({ page }) => {
+  let holdFirstOwnerReload = false;
+  let releaseFirstOwner!: () => void;
+  let releaseSecondOwner!: () => void;
+  const firstOwnerGate = new Promise<void>(resolve => { releaseFirstOwner = resolve; });
+  const secondOwnerGate = new Promise<void>(resolve => { releaseSecondOwner = resolve; });
+  const isMeterQuery = (url: string) => new URL(url).pathname === '/rest/v1/water_production_meters';
+  try {
+    await mount(page, 'new', async (route, headers) => {
+      const second = route.request().headers().authorization === `Bearer ${secondOwnerToken}`;
+      const stale = !second && holdFirstOwnerReload;
+      if (second) await secondOwnerGate;
+      if (stale) await firstOwnerGate;
+      await route.fulfill({ headers, json: [{
+        id: second ? 'cm-prod-meter-b' : meter, project_id: project, pump_id: pump, well_id: 'well',
+        meter_number: second ? 'OWNER-B' : stale ? 'OWNER-A-STALE' : 'OWNER-A',
+        serial_number: 'CM-PROD-SERIAL', initial_reading: 0, status: 'active',
+      }] });
+    });
+    await expect(page.getByRole('option', { name: /^OWNER-A ·/ })).toBeAttached();
+    await capture(page, 95);
+    await expect(start(page)).toBeEnabled();
+    holdFirstOwnerReload = true;
+    const firstOwnerRequest = page.waitForRequest(request =>
+      isMeterQuery(request.url()) && request.headers().authorization === 'Bearer cm-prod-local-token');
+    await start(page).click();
+    const delayed = await firstOwnerRequest;
+    await expect(page.getByRole('option', { name: /^OWNER-A ·/ })).toBeAttached();
+
+    const secondOwnerRequest = page.waitForRequest(request =>
+      isMeterQuery(request.url()) && request.headers().authorization === `Bearer ${secondOwnerToken}`);
+    await page.evaluate(token => {
+      const stored = JSON.parse(localStorage.getItem('sb-test-auth-token')!);
+      stored.user.id = 'cm-prod-owner-b';
+      stored.access_token = token;
+      localStorage.setItem('sb-test-auth-token', JSON.stringify(stored));
+      (window as BrowserFixture).cmProdSwitchUser(stored.user.id);
+    }, secondOwnerToken);
+    await secondOwnerRequest;
+    await expect(page.getByRole('option', { name: /^OWNER-A/ })).toHaveCount(0);
+    await expect(page.getByTestId('meter-camera-mounted')).toHaveCount(0);
+    releaseSecondOwner();
+    await expect(page.getByRole('option', { name: /^OWNER-B ·/ })).toBeAttached();
+
+    releaseFirstOwner();
+    const delayedResponse = await delayed.response();
+    expect(delayedResponse?.ok()).toBe(true);
+    expect(await delayedResponse?.finished()).toBeNull();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.getByRole('option', { name: /^OWNER-B ·/ })).toBeAttached();
+    await expect(page.getByRole('option', { name: /^OWNER-A/ })).toHaveCount(0);
+  } finally {
+    releaseFirstOwner();
+    releaseSecondOwner();
+  }
 });

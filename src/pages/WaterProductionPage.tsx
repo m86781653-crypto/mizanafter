@@ -116,13 +116,9 @@ export function WaterProductionPage() {
   const ownerUserId = user?.id;
   const productionScope = useMemo(() => ownerUserId && projectId
     ? { owner_user_id: ownerUserId, project_id: projectId } : null, [ownerUserId, projectId]);
+  const loadScope = useMemo(() => ({ ownerUserId, projectId }), [ownerUserId, projectId]);
+  const activeLoadScope = useRef<typeof loadScope | null>(null);
   const activeProductionScope = useRef<typeof productionScope>(null);
-  useLayoutEffect(() => {
-    activeProductionScope.current = productionScope;
-    setOutbox([]);
-    setSaving(false);
-    return () => { activeProductionScope.current = null; };
-  }, [productionScope]);
   const cycleId = activeCycle?.id;
   // MeterCamera owns its preview. Remount it when the capture context is replaced.
   const cameraContext = useMemo(() => ({
@@ -173,20 +169,18 @@ export function WaterProductionPage() {
 
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
-  const activeProjectId = useRef(currentProject?.id);
   const writeSequence = useRef<Record<string, number>>({});
-  const beginWrite = (key: string, projectId: string | undefined) => {
+  const beginWrite = (key: string) => {
     const token = (writeSequence.current[key] || 0) + 1;
     writeSequence.current[key] = token;
-    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+    return () => mountedRef.current && activeLoadScope.current === loadScope && writeSequence.current[key] === token;
   };
   useLayoutEffect(() => {
-    const projectId = currentProject?.id;
-    if (activeProjectId.current === projectId) return;
-    activeProjectId.current = projectId;
-    lastLoadedProjectId.current = projectId;
-    Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
+    activeLoadScope.current = loadScope;
+    activeProductionScope.current = productionScope;
     loadGeneration.current += 1;
+    setOutbox([]);
+    setSaving(false);
     setMeters([]);
     setPumps([]);
     setWells([]);
@@ -205,23 +199,17 @@ export function WaterProductionPage() {
       wells: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
       cycles: { httpStatus: null, errorCode: null, sqlState: null, rowCount: null },
     });
-  }, [currentProject?.id]);
-  const lastLoadedProjectId = useRef(currentProject?.id);
+    return () => {
+      activeLoadScope.current = null;
+      activeProductionScope.current = null;
+    };
+  }, [loadScope, productionScope]);
   const load = async () => {
-    const pid=currentProject?.id;
-    if(!mountedRef.current||activeProjectId.current!==pid)return;
-    const requestId=++loadGeneration.current;
-    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
-    if(!pid){
-      lastLoadedProjectId.current=undefined;
-      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      clearCapture();setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
-    }
-    if(lastLoadedProjectId.current!==pid){
-      lastLoadedProjectId.current=pid;
-      setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      clearCapture();setPhase('start');setError(null);
-    }
+    const pid = loadScope.projectId;
+    if (!pid || !loadScope.ownerUserId || !mountedRef.current || activeLoadScope.current !== loadScope) return;
+    const requestId = ++loadGeneration.current;
+    const isCurrent = () => mountedRef.current && activeLoadScope.current === loadScope &&
+      requestId === loadGeneration.current;
     setError(null);
     setReadiness('loading');
     setQueryStatuses({ meters: 'pending', pumps: 'pending', wells: 'pending', cycles: 'pending' });
@@ -278,7 +266,7 @@ export function WaterProductionPage() {
     mountedRef.current=true;
     void load();
     return ()=>{mountedRef.current=false;loadGeneration.current+=1;};
-  },[currentProject?.id]);
+  },[projectId, ownerUserId]);
 
   useEffect(() => {
     if (activeCycle) {
@@ -449,7 +437,7 @@ export function WaterProductionPage() {
     if (!currentProject) return;
     const projectId = currentProject.id;
     const meterInput = { ...meterForm };
-    const isCurrent = beginWrite('registerProductionMeter', projectId);
+    const isCurrent = beginWrite('registerProductionMeter');
     if (!meterInput.well_id || !meterInput.pump_id || !meterInput.installed_at || !meterInput.serial_number.trim()) {
       setError('البئر والمضخة وتاريخ التركيب والرقم التسلسلي الفعلي مطلوبة.');
       return;
@@ -477,7 +465,7 @@ export function WaterProductionPage() {
         setShowMeterForm(false);
         setMeterForm({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
         await load();
-        setSelectedMeterId(data);
+        if (isCurrent()) setSelectedMeterId(data);
       }
     } catch (e) {
       if (isCurrent()) setError(toArabicError(e));

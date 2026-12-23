@@ -69,12 +69,15 @@ function isResult(value: unknown): value is ProductionResult {
 }
 
 async function submitCapture(
-  capture: ProductionCapture, photo: Blob, session: Session, isCurrent: () => boolean,
+  capture: ProductionCapture, photo: Blob, isCurrent: () => boolean,
 ): Promise<Outcome> {
+  const localHash = await sha256(photo);
+  if (localHash !== capture.evidence_sha256) return { status: 'conflict_review' };
+  const session = await ownerSession(capture);
+  if (!isCurrent()) return { status: 'unresolved' };
   const client = createOwnerClient(session);
   const bucket = client.storage.from('meter-readings');
   const path = `${capture.project_id}/production/${capture.meter_id}/${capture.client_capture_id}.${capture.extension}`;
-  if (!isCurrent()) return { status: 'unresolved' };
   const upload = await bucket.upload(path, photo, { upsert: false, contentType: photo.type });
   if (upload.error) {
     const failure = upload.error as { status?: number | string; statusCode?: number | string };
@@ -83,7 +86,7 @@ async function submitCapture(
     if (!isCurrent()) return { status: 'unresolved' };
     const remote = await bucket.download(path);
     if (remote.error || !remote.data) return { status: 'unresolved' };
-    if (await sha256(remote.data) !== capture.evidence_sha256) return { status: 'conflict_review' };
+    if (await sha256(remote.data) !== localHash) return { status: 'conflict_review' };
   }
   await ownerSession(capture);
   if (!isCurrent()) return { status: 'unresolved' };
@@ -119,11 +122,11 @@ export async function syncProductionCaptures(scope: ProductionScope, isCurrent: 
     for (const capture of await listProductionCaptures(scope)) {
       if (!isCurrent() || !navigator.onLine) break;
       if (capture.status !== 'pending' && !(retryUnresolved && capture.status === 'unresolved')) continue;
-      const session = await ownerSession(scope);
+      await ownerSession(scope);
       const photo = await readProductionEvidence(scope, capture.client_capture_id);
       if (!isCurrent()) break;
       const outcome = photo
-        ? await submitCapture(capture, photo, session, isCurrent).catch((): Outcome => ({ status: 'unresolved' }))
+        ? await submitCapture(capture, photo, isCurrent).catch((): Outcome => ({ status: 'unresolved' }))
         : { status: 'unresolved' as const };
       if (!isCurrent()) break;
       await recordProductionOutcome(scope, capture.client_capture_id, outcome);
