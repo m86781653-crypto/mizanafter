@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 type Backend = {
@@ -721,11 +720,7 @@ test('project_manager can read and recover a rejected capture without capture co
 
   const rejected = page.getByRole('region', { name: 'القراءات المرفوضة' });
   await expect(rejected.getByText('العداد غير نشط. راجع مدير المشروع.')).toBeVisible();
-  const downloadEvent = page.waitForEvent('download');
-  await rejected.getByRole('button', { name: 'حفظ نسخة من بيانات القراءة' }).click();
-  const download = await downloadEvent;
-  const exported = JSON.parse(await readFile((await download.path())!, 'utf8'));
-  expect(exported).toEqual({ meterNumber: 'M-TEST-1', current: 123, readingDate: expect.any(String), readingSource: 'OCR' });
+  await expect(rejected.getByRole('button', { name: 'حفظ نسخة من بيانات القراءة' })).toHaveCount(0);
   page.once('dialog', dialog => dialog.dismiss());
   await rejected.getByRole('button', { name: 'حذف السجل' }).click();
   expect(await getDatabaseCounts(page)).toEqual({ queue: 1, blobs: 1 });

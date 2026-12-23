@@ -412,19 +412,6 @@ export function ReadingsPage() {
   const conflictQueueCount = unresolvedQueue.filter((item) => item.status === 'conflict').length;
   const retryableQueueCount = unresolvedQueue.filter((item) => item.status === 'pending' || item.status === 'failed').length;
 
-  const exportRejected = (item: PendingReading) => {
-    if (item.status !== 'rejected' || !user?.id || item.ownerUserId !== user.id) return;
-    const { meterNumber, current, readingDate, readingSource } = item;
-    const url = URL.createObjectURL(new Blob([
-      JSON.stringify({ meterNumber, current, readingDate, readingSource }, null, 2),
-    ], { type: 'application/json' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'mizan-rejected-reading.json';
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-
   const deleteRejected = async (item: PendingReading) => {
     if (item.status !== 'rejected' || !user?.id || item.ownerUserId !== user.id ||
         !window.confirm('هل تريد حذف هذه القراءة وصورتها من هذا الجهاز؟')) return;
@@ -478,7 +465,6 @@ export function ReadingsPage() {
           <p className="text-sm text-error-700">{item.lastError ? toArabicError(item.lastError) : 'رُفضت مزامنة القراءة.'}</p>
           <time className="text-sm" dateTime={item.readingDate}>{formatDateTime(item.readingDate)}</time>
           <div className="flex flex-wrap gap-2 mt-2">
-            <button className="btn-secondary" onClick={() => exportRejected(item)}>حفظ نسخة من بيانات القراءة</button><span className="text-xs text-neutral-500">النسخة لا تشمل الصورة.</span>
             <button className="btn-secondary text-error-700" onClick={() => void deleteRejected(item)}>حذف السجل</button>
           </div>
         </li>)}</ul>
