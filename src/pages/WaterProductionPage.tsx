@@ -1,6 +1,6 @@
 import { FieldError, toArabicError } from '@/lib/arabic-error';
 import { differsFromOcr } from '@/lib/reading-governance';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Clock3, Gauge, Play, Square, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { useProject } from '@/context/ProjectContext';
@@ -44,7 +44,13 @@ function cycleStatusLabel(status: ProductionCycle['status']) {
   }
 }
 
-type Photo = { file: File; previewUrl: string; capturedAt: string };
+type Photo = {
+  file: File;
+  capturedAt: string;
+  projectId: string;
+  meterId: string;
+  captureGeneration: number;
+};
 type ProductionQueryStatus = 'pending' | 'success' | 'error' | 'unavailable';
 type ProductionReadiness = 'idle' | 'loading' | 'ready' | 'empty' | 'error';
 type ProductionQueryStatuses = { meters: ProductionQueryStatus; pumps: ProductionQueryStatus; wells: ProductionQueryStatus; cycles: ProductionQueryStatus };
@@ -101,6 +107,51 @@ export function WaterProductionPage() {
   });
   const [showMeterForm, setShowMeterForm] = useState(false);
   const [meterForm, setMeterForm] = useState({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
+  const [cameraRevision, setCameraRevision] = useState(0);
+
+  const projectId = currentProject?.id;
+  const cycleId = activeCycle?.id;
+  // MeterCamera owns its preview. Remount it when the capture context is replaced.
+  const cameraContext = useMemo(() => ({
+    projectId,
+    meterId: selectedMeterId,
+    key: JSON.stringify([projectId, selectedMeterId, cycleId, cameraRevision]),
+  }), [projectId, selectedMeterId, cycleId, cameraRevision]);
+  const activeCameraContext = useRef<typeof cameraContext | null>(null);
+  const captureGeneration = useRef(0);
+  const clearCapture = useCallback(() => {
+    captureGeneration.current += 1;
+    setPhoto(null);
+    setReading('');
+    setDetectedSerial(null);
+    setOcrValue(null);
+    setOcrConfidence(null);
+    setOcrProcessing(false);
+    return captureGeneration.current;
+  }, []);
+
+  useLayoutEffect(() => {
+    activeCameraContext.current = cameraContext;
+    clearCapture();
+    return () => { activeCameraContext.current = null; };
+  }, [cameraContext, clearCapture]);
+
+  const currentPhoto = photo &&
+    photo.projectId === projectId &&
+    photo.meterId === selectedMeterId &&
+    photo.captureGeneration === captureGeneration.current ? photo : null;
+
+  const onCameraClear = () => {
+    if (activeCameraContext.current !== cameraContext) return;
+    clearCapture();
+    setError(null);
+  };
+
+  const resetCamera = () => {
+    activeCameraContext.current = null;
+    clearCapture();
+    setCameraRevision(revision => revision + 1);
+  };
 
   const isProjectManager = profile?.role === 'project_manager';
   const selectedMeter = meters.find((m) => m.id === selectedMeterId) ?? null;
@@ -129,10 +180,6 @@ export function WaterProductionPage() {
     setCycles([]);
     setActiveCycle(null);
     setSelectedMeterId('');
-    setPhoto(null);
-    setReading('');
-    setDetectedSerial(null);
-    setOcrConfidence(null); setOcrValue(null);
     setPhase('start');
     setShowMeterForm(false);
     setMeterForm({ well_id: '', pump_id: '', installed_at: '', serial_number: '', initial_reading: '0' });
@@ -155,12 +202,12 @@ export function WaterProductionPage() {
     if(!pid){
       lastLoadedProjectId.current=undefined;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null); setOcrValue(null);setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
+      clearCapture();setPhase('start');setError(null);setReadiness('idle');setQueryStatuses({ meters: 'unavailable', pumps: 'unavailable', wells: 'unavailable', cycles: 'unavailable' });return;
     }
     if(lastLoadedProjectId.current!==pid){
       lastLoadedProjectId.current=pid;
       setMeters([]);setPumps([]);setWells([]);setCycles([]);setActiveCycle(null);setSelectedMeterId('');
-      setPhoto(null);setReading('');setDetectedSerial(null);setOcrConfidence(null); setOcrValue(null);setPhase('start');setError(null);
+      clearCapture();setPhase('start');setError(null);
     }
     setError(null);
     setReadiness('loading');
@@ -232,8 +279,7 @@ export function WaterProductionPage() {
   const openStart = () => {
     if (!selectedMeter) return;
     setPhase('start');
-    setReading('');
-    setPhoto(null);
+    resetCamera();
     setError(null);
   };
 
@@ -241,38 +287,40 @@ export function WaterProductionPage() {
     setActiveCycle(cycle);
     setSelectedMeterId(cycle.production_meter_id);
     setPhase('stop');
-    setReading('');
-    setPhoto(null);
+    resetCamera();
     setError(null);
   };
 
   const capture = async (file: File, previewUrl: string, metrics: { captureMs: number | null; capturedAt: string }) => {
-    const projectId = currentProject?.id;
-    const meterSnapshot = selectedMeter ? { ...selectedMeter } : null;
+    const { projectId, meterId } = cameraContext;
+    if (activeCameraContext.current !== cameraContext || !projectId || !selectedMeter) {
+      URL.revokeObjectURL(previewUrl);
+      return;
+    }
+    const meterSnapshot = { ...selectedMeter };
     const phaseSnapshot = phase;
     const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
-    const isCurrent = beginWrite('captureProductionPhoto', projectId);
-    setPhoto({ file, previewUrl, capturedAt: metrics.capturedAt });
-    setReading('');
-    setDetectedSerial(null);
-    setOcrConfidence(null); setOcrValue(null);
+    const generation = clearCapture();
+    const isCurrent = () => mountedRef.current &&
+      activeCameraContext.current === cameraContext && captureGeneration.current === generation;
+    setPhoto({ file, capturedAt: metrics.capturedAt, projectId, meterId, captureGeneration: generation });
     setError(null);
     setOcrProcessing(true);
     try {
       const { recognizeMeterImage } = await import('@/lib/meter-ocr');
+      if (!isCurrent()) return;
       const result = await recognizeMeterImage(file, {
-        knownMeterNumber: meterSnapshot?.serial_number || meterSnapshot?.meter_number,
-        previousReading: phaseSnapshot === 'stop' && cycleSnapshot ? undefined : meterSnapshot?.initial_reading,
+        knownMeterNumber: meterSnapshot.serial_number || meterSnapshot.meter_number,
+        previousReading: phaseSnapshot === 'stop' && cycleSnapshot ? undefined : meterSnapshot.initial_reading,
       });
+      if (!isCurrent()) return;
       if (result.readingValue == null || result.readingAmbiguous) {
         throw new FieldError('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
       }
-      if (isCurrent()) {
-        setOcrValue(result.readingValue);
-        setReading(String(result.readingValue));
-        setDetectedSerial(result.detectedMeterSerialNumber || meterSnapshot?.serial_number || null);
-        setOcrConfidence(result.readingConfidence);
-      }
+      setOcrValue(result.readingValue);
+      setReading(String(result.readingValue));
+      setDetectedSerial(result.detectedMeterSerialNumber || meterSnapshot.serial_number || null);
+      setOcrConfidence(result.readingConfidence);
     } catch (e) {
       if (isCurrent()) setError(toArabicError(e));
     } finally {
@@ -305,7 +353,7 @@ export function WaterProductionPage() {
     if (!currentProject || !selectedMeter) return;
     const projectId = currentProject.id;
     const meterSnapshot = { ...selectedMeter };
-    const photoSnapshot = photo;
+    const photoSnapshot = currentPhoto;
     const phaseSnapshot = phase;
     const cycleSnapshot = activeCycle ? { ...activeCycle } : null;
     const readingSnapshot = reading;
@@ -321,7 +369,8 @@ export function WaterProductionPage() {
       setError('القراءة لا تطابق الصورة. أعد التصوير أو استعد القيمة المستخرجة.');
       return;
     }
-    if (!photoSnapshot) {
+    if (!photoSnapshot || activeCameraContext.current !== cameraContext ||
+        photoSnapshot.captureGeneration !== captureGeneration.current) {
       setError('تصوير عداد الإنتاج مطلوب عند بداية التشغيل ونهايته.');
       return;
     }
@@ -461,10 +510,7 @@ export function WaterProductionPage() {
       }
 
       if (isCurrent()) {
-        setPhoto(null);
-        setReading('');
-        setDetectedSerial(null);
-        setOcrConfidence(null); setOcrValue(null);
+        resetCamera();
         await load();
       }
     } catch (e) {
@@ -606,13 +652,13 @@ export function WaterProductionPage() {
                 <span className="text-sm font-semibold text-warning-700">{cycleDuration}</span>
               </div>
               <div className="rounded-xl bg-warning-50 p-4 mb-5 text-sm text-warning-900">صوّر عداد الإنتاج الآن عند إيقاف المضخة. سيحسب النظام إنتاج هذه الدورة من فرق القراءتين.</div>
-              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
+              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera key={cameraContext.key} disabled={saving} onCapture={capture} onClear={onCameraClear} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div><label className="label-field">قراءة الإيقاف</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
               </div>
               {mismatch && <p role="alert" className="text-error-700 mt-2">القراءة لا تطابق الصورة. القيمة المستخرجة {ocrValue}.</p>}
-              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading.trim() || ocrValue === null || mismatch} onClick={() => void submit()}>
+              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !currentPhoto || !reading.trim() || ocrValue === null || mismatch} onClick={() => void submit()}>
                 {saving ? <><Loader2 size={17} className="animate-spin" /> جارٍ حفظ الإيقاف...</> : <><Square size={17} /> تسجيل إيقاف المضخة وحساب الإنتاج</>}
               </button>
             </section>
@@ -622,13 +668,13 @@ export function WaterProductionPage() {
                 <div><h2 className="font-bold">بدء دورة تشغيل</h2><p className="text-sm text-neutral-500 mt-1">صورة + قراءة عداد الإنتاج عند تشغيل المضخة.</p></div>
                 <Play size={22} className="text-primary-700" />
               </div>
-              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera initialPreview={photo?.previewUrl} disabled={saving} onCapture={capture} /></div>
+              <div data-testid="meter-camera-mounted" className="contents"><MeterCamera key={cameraContext.key} disabled={saving} onCapture={capture} onClear={onCameraClear} /></div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
                 <div><label className="label-field">قراءة البداية</label><input className="input-field text-lg font-bold" value={reading} onChange={(e) => setReading(e.target.value)} inputMode="decimal" /></div>
                 <div><label className="label-field">الحالة</label><div className="input-field bg-neutral-50">{ocrProcessing ? 'جارٍ استخراج القراءة...' : reading ? 'القراءة جاهزة للحفظ' : 'التقط صورة أولاً'}</div></div>
               </div>
               {mismatch && <p role="alert" className="text-error-700 mt-2">القراءة لا تطابق الصورة. القيمة المستخرجة {ocrValue}.</p>}
-              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !photo || !reading.trim() || ocrValue === null || mismatch} onClick={() => void submit()}>
+              <button className="btn-primary w-full mt-4" disabled={saving || ocrProcessing || !currentPhoto || !reading.trim() || ocrValue === null || mismatch} onClick={() => void submit()}>
                 {saving ? <><Loader2 size={17} className="animate-spin" /> جارٍ حفظ البداية...</> : <><Play size={17} /> بدء دورة التشغيل</>}
               </button>
             </section>
