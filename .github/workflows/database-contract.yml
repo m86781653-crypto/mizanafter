@@ -245,6 +245,7 @@ jobs:
           export VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql > "$RUNNER_TEMP/mizan-fixtures.log" 2>&1
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/a3_rls_authorization_fixture.sql >> "$RUNNER_TEMP/mizan-fixtures.log" 2>&1
+          python3 scripts/ci/isolated-acceptance/edge-runtime-diagnose.py
           status=0
           rc=0
           rc=0

@@ -1,62 +1,43 @@
-// Test-only entry point for the disposable Edge Runtime container.
-// No Supabase client, remote host, automatic startup or production fallback.
-const token = Deno.env.get("MIZAN_IDENTITY_WORKER_TOKEN") ?? "";
-const ca = Deno.env.get("MIZAN_TEST_OCR_CA_PEM") ?? "";
-if (!/^[a-f0-9]{64}$/.test(token) || !ca.startsWith("-----BEGIN CERTIFICATE-----")) {
-  throw new Error("The disposable OCR TLS probe requires an ephemeral bearer and a test CA");
+// CI-only, return bounded enumerated diagnostics, never secrets or raw exceptions.
+const worker = 'https://mizan-ocr:57892/v1/meter-serial';
+const wrong = 'https://mizan-ocr-wrong:57892/v1/meter-serial';
+function category(e: unknown) {
+  const s = String(e).toLowerCase();
+  if (/certificate|unknownissuer|notvalidforname|invalid peer|cert/.test(s)) return 'CERTIFICATE';
+  if (/dns|name resolution|lookup/.test(s)) return 'DNS';
+  if (/refused|connect|network|unreachable/.test(s)) return 'CONNECT';
+  if (/timeout|timed out|abort/.test(s)) return 'TIMEOUT';
+  if (/not a function|not supported|permission|unstable/.test(s)) return 'RUNTIME_API';
+  return 'OTHER';
 }
-
-const client = Deno.createHttpClient({ caCerts: [ca] });
-const worker = "https://mizan-ocr:57892/v1/meter-serial";
-const wrongHostname = "https://mizan-ocr-wrong:57892/v1/meter-serial";
-const maxBytes = 1024 * 1024;
-
 Deno.serve(async (request) => {
-  if (request.method !== "POST" || Number(request.headers.get("content-length")) > maxBytes) {
-    return new Response(null, { status: 400 });
+  const answer = (data: unknown, status=200) => Response.json(data,{status});
+  const token = Deno.env.get('MIZAN_IDENTITY_WORKER_TOKEN') ?? '';
+  const ca = atob(Deno.env.get('MIZAN_TEST_OCR_CA_B64') ?? '');
+  if (!/^[a-f0-9]{64}$/.test(token) || !ca.startsWith('-----BEGIN CERTIFICATE-----')) return answer({stage:'ENV_MISSING'},503);
+  if (request.method !== 'POST' || !request.body) return answer({stage:'BAD_REQUEST'},400);
+  let client: ReturnType<typeof Deno.createHttpClient>;
+  try { client = Deno.createHttpClient({caCerts:[ca]}); }
+  catch(e) { return answer({stage:'CLIENT_CREATE',category:category(e)},502); }
+  const length=Number(request.headers.get('content-length'));
+  if (!Number.isInteger(length)||length<=0||length>1048576) return answer({stage:'INVALID_LENGTH'},400);
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  if(bytes.length!==length) return answer({stage:'INVALID_LENGTH'},400);
+  const options = {method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/octet-stream'},body:bytes,redirect:'error' as const,signal:AbortSignal.timeout(20000)};
+  const result: Record<string, unknown> = {};
+  for(const [name,fn] of [
+    ['untrusted',()=>fetch(worker,options)],
+    ['wrong_hostname',()=>fetch(wrong,{...options,client})],
+  ] as const) {
+    try { const r=await fn(); result[name]='REACHED'; await r.body?.cancel(); }
+    catch(e) { result[name]=category(e); }
   }
-  // Only send the supplied synthetic fixture to the private test aliases.
-  if (!request.body) return new Response(null, { status: 400 });
-  const reader = request.body.getReader();
-  const image = new Uint8Array(maxBytes);
-  let length = 0;
   try {
-    while (true) {
-      const next = await reader.read();
-      if (next.done) break;
-      if (length + next.value.length > maxBytes) {
-        await reader.cancel();
-        return new Response(null, { status: 413 });
-      }
-      image.set(next.value, length);
-      length += next.value.length;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (!length) return new Response(null, { status: 400 });
-  const options = {
-    method: "POST",
-    headers: { authorization: "Bearer " + token, "content-type": "application/octet-stream" },
-    body: image.subarray(0, length),
-    redirect: "error" as const,
-    signal: AbortSignal.timeout(20_000),
-  };
-  for (const probe of [
-    () => fetch(worker, options),
-    () => fetch(wrongHostname, { ...options, client }),
-  ]) {
-    try {
-      const response = await probe();
-      await response.body?.cancel();
-      return Response.json({ passed: false, reason: "NEGATIVE_TLS_PROBE_REACHED_WORKER" }, { status: 502 });
-    } catch {
-      // Failure by itself does not distinguish cert validation from DNS. Use
-      // the same worker aliases and verify their resolution in the test network.
-    }
-  }
-  const verified = await fetch(worker, { ...options, client });
-  const data = await verified.json().catch(() => null);
-  const passed = verified.ok && data?.serial === "METER90816";
-  return Response.json({ passed }, { status: passed ? 200 : 502 });
+    const r=await fetch(worker,{...options,client});
+    result.positive_status=r.status;
+    const data=await r.json().catch(()=>null);
+    result.observation_match=r.ok&&data?.serial==='METER90816'&&data?.reading==='123';
+  } catch(e) { result.positive_error=category(e); }
+  const passed=result.untrusted==='CERTIFICATE'&&result.wrong_hostname==='CERTIFICATE'&&result.observation_match===true;
+  return answer({stage:'TLS',passed,...result},passed?200:502);
 });

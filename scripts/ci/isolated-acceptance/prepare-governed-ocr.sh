@@ -29,7 +29,7 @@ done
 cp supabase/functions/mizan-subscriber-capture/index.ts "$root/original-index.ts"
 cp scripts/ci/isolated-acceptance/governed-ocr-edge-entry.ts supabase/functions/mizan-subscriber-capture/index.ts
 mkdir supabase/functions/mizan-ocr-transport-probe
-sed 's/Deno.env.get("MIZAN_TEST_OCR_CA_PEM") ?? ""/atob(Deno.env.get("MIZAN_TEST_OCR_CA_B64") ?? "")/' scripts/ci/isolated-acceptance/edge-ca-probe.ts > supabase/functions/mizan-ocr-transport-probe/index.ts
+cp scripts/ci/isolated-acceptance/edge-ca-probe.ts supabase/functions/mizan-ocr-transport-probe/index.ts
 cp supabase/config.toml "$root/original-config.toml"
 printf '\n[functions.mizan-ocr-transport-probe]\nverify_jwt = true\nentrypoint = "./functions/mizan-ocr-transport-probe/index.ts"\n' >> supabase/config.toml
 # Only source files enter Docker build context, never ephemeral keys.
