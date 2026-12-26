@@ -1,4 +1,4 @@
-# Stage 11F-I: bounded OCR preparation diagnostic on push; acceptance manual only.
+# Stage 11F-I: targeted integration after OCR preparation verified; prep diagnostic manual.
 name: MIZAN isolated acceptance
 on:
   push:
@@ -13,6 +13,7 @@ on:
         options:
           - diagnostic
           - acceptance
+          - ocr-preparation
 permissions:
   contents: read
 concurrency:
@@ -20,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ocr-preparation-diagnostic:
-    if: github.event_name == 'push' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'ocr-preparation' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -119,7 +120,7 @@ jobs:
           retention-days: 3
           if-no-files-found: error
   acceptance:
-    if: github.ref == 'refs/heads/remediation/mizan-integrity' && github.event_name == 'workflow_dispatch' && inputs.mode == 'acceptance'
+    if: github.ref == 'refs/heads/remediation/mizan-integrity' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'acceptance'))
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
