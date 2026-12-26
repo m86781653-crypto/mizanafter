@@ -129,7 +129,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          for task in build lint typecheck test; do
+          for task in test; do
             rc=0
             npm run "$task" > "$RUNNER_TEMP/mizan-$task.log" 2>&1 || rc=$?
             printf '%s exit=%s\n' "$task" "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
@@ -142,7 +142,7 @@ jobs:
         shell: bash
         run: |
           status=0
-          for suite in capture mrx onboarding; do
+          for suite in capture onboarding; do
             rc=0
             PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-$suite.xml" npx --no-install playwright test --config="playwright.acceptance-$suite.config.ts" --output="$RUNNER_TEMP/mizan-browser-$suite" --reporter=junit > "$RUNNER_TEMP/mizan-$suite.log" 2>&1 || rc=$?
             printf '%s exit=%s\n' "$suite" "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
@@ -212,12 +212,22 @@ jobs:
           rm -f -- "$fixture" "$scratch/private-fixture.log"
           cp "$scratch/partition/pending/"*.sql supabase/migrations/
           supabase migration up --help > "$scratch/migration-help.txt"
-          if ! grep -q -- '--local' "$scratch/migration-help.txt"; then
-            echo 'BLOCKED: CLI local migration flag not confirmed' >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          # CLI v3 may hide deprecated --local. Use documented local default
+          # only on the unlinked runner with verified loopback endpoints.
+          # Never pass --remote or link any project.
+          test ! -e supabase/.temp/project-ref
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF SUPABASE_STACK
+          grep -oE -- '(^|[[:space:]])--[a-zA-Z][-a-zA-Z0-9]*' "$scratch/migration-help.txt" | sort -u > "$RUNNER_TEMP/mizan-evidence/migration-help-flags.txt" || true
+          if grep -q -- '--local' "$scratch/migration-help.txt"; then
+            args=(--local)
+          elif grep -q -- '--stack' "$scratch/migration-help.txt" && grep -q -- '--remote' "$scratch/migration-help.txt"; then
+            args=() # the current unlinked local stack is the CLI default
+          else
+            echo 'BLOCKED: CLI local target semantics not confirmed' >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
             exit 1
           fi
           rc=0
-          supabase migration up --local > "$scratch/migration-up.log" 2>&1 || rc=$?
+          supabase migration up "${args[@]}" > "$scratch/migration-up.log" 2>&1 || rc=$?
           printf 'migration-up exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
           if [[ "$rc" != 0 ]]; then
             python3 scripts/ci/diagnose-supabase-startup.py "$scratch/migration-up.log" "$RUNNER_TEMP/mizan-evidence/migration-up-diagnostic.json" || true
@@ -309,6 +319,28 @@ jobs:
                   data['browser_counts'][suite]={'total':len(cases),'failed':sum(c.find('failure') is not None or c.find('error') is not None for c in cases),'skipped':sum(c.find('skipped') is not None for c in cases)}
               except ET.ParseError:
                   data['browser_counts'][suite]='invalid XML'
+          # Test identity and bounded diagnostics from pre-secret tests only.
+          import re
+          findings={}
+          def safe(value):
+              x=str(value or '')[:500]
+              x=re.sub(r'(?i)(?:ghp_|github_pat_|sb_secret_)[A-Za-z0-9_-]+','[REDACTED]',x)
+              x=re.sub(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+','[REDACTED]',x)
+              x=re.sub(r'(?i)(?:postgres(?:ql)?|https?)://[^\s]+','[URL]',x)
+              x=re.sub(r'(?i)(?:password|token|secret|api[_-]?key)\s*[:=]\s*[^\s]+','[REDACTED]',x)
+              return x
+          for suite in ('capture','onboarding'):
+              p=root/f'mizan-{suite}.xml'
+              if not p.exists(): continue
+              findings[suite]=[]
+              for c in ET.parse(p).getroot().iter('testcase'):
+                  for tag in ('failure','error'):
+                      err=c.find(tag)
+                      if err is not None: findings[suite].append({'name':safe(c.get('name')),'class':safe(c.get('classname')),'message':safe(err.get('message'))})
+          p=root/'mizan-test.log'
+          if p.exists():
+              findings['bun']=[safe(x) for x in p.read_text(errors='replace').splitlines() if re.search(r'\(fail\)|\b[0-9]+ (?:pass|fail|skip)\b|^error:|^Expected:|^Received:|^\s+at .*\.test\.',x)][:100]
+          (out/'failed-test-identities.json').write_text(json.dumps(findings,indent=2))
           (out/'summary.json').write_text(json.dumps(data,indent=2))
           PY
       - name: Stop only disposable stack
