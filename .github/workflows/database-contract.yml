@@ -248,7 +248,6 @@ jobs:
           python3 scripts/ci/isolated-acceptance/edge-runtime-diagnose.py
           status=0
           rc=0
-          rc=0
           PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-cycle.xml" npx --no-install playwright test --config=playwright.acceptance-operational-cycle.config.ts --output="$RUNNER_TEMP/mizan-browser-cycle" --reporter=junit > "$RUNNER_TEMP/mizan-cycle.log" 2>&1 || rc=$?
           printf 'operational-cycle exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
           if [[ "$rc" != 0 ]]; then status=1; fi
@@ -318,7 +317,7 @@ jobs:
         run: |
           set +x
           root="$RUNNER_TEMP/mizan-governed-ocr"
-          docker rm -f "mizan-ocr-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          docker rm -f "mizan-ocr-$GITHUB_RUN_ID" "mizan-ocr-wrong-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
           docker network rm "mizan-ocr-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
           if [[ -f "$root/original-index.ts" ]]; then cp "$root/original-index.ts" supabase/functions/mizan-subscriber-capture/index.ts; fi
           if [[ -f "$root/original-config.toml" ]]; then cp "$root/original-config.toml" supabase/config.toml; fi

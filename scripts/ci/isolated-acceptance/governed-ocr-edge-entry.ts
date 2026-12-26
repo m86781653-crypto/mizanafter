@@ -1,9 +1,10 @@
 // Test-only entrypoint. Kept outside supabase/functions and never deployed.
 import { createSubscriberCaptureHandler } from './handler.ts';
 
-const worker = 'https://mizan-ocr:57892/v1/meter-serial';
+const worker = Deno.env.get('MIZAN_IDENTITY_WORKER_URL') ?? '';
+const isolated = /^https:\/\/(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+:57892\/v1\/meter-serial$/;
 const ca = atob(Deno.env.get('MIZAN_TEST_OCR_CA_B64') ?? '');
-if (Deno.env.get('MIZAN_IDENTITY_WORKER_URL') !== worker ||
+if (!isolated.test(worker) ||
     !ca.startsWith('-----BEGIN CERTIFICATE-----')) throw new Error('CI worker trust missing');
 const client = Deno.createHttpClient({ caCerts: [ca] });
 const requestUpstream = ((input: RequestInfo | URL, init?: RequestInit) => {

@@ -1,6 +1,7 @@
 // CI-only, return bounded enumerated diagnostics, never secrets or raw exceptions.
-const worker = 'https://mizan-ocr:57892/v1/meter-serial';
-const wrong = 'https://mizan-ocr-wrong:57892/v1/meter-serial';
+const worker = Deno.env.get('MIZAN_IDENTITY_WORKER_URL') ?? '';
+const wrong = Deno.env.get('MIZAN_TEST_OCR_WRONG_URL') ?? '';
+const isolated = /^https:\/\/(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+:57892\/v1\/meter-serial$/;
 function category(e: unknown) {
   const s = String(e).toLowerCase();
   if (/certificate|unknownissuer|notvalidforname|invalid peer|cert/.test(s)) return 'CERTIFICATE';
@@ -14,7 +15,7 @@ Deno.serve(async (request) => {
   const answer = (data: unknown, status=200) => Response.json(data,{status});
   const token = Deno.env.get('MIZAN_IDENTITY_WORKER_TOKEN') ?? '';
   const ca = atob(Deno.env.get('MIZAN_TEST_OCR_CA_B64') ?? '');
-  if (!/^[a-f0-9]{64}$/.test(token) || !ca.startsWith('-----BEGIN CERTIFICATE-----')) return answer({stage:'ENV_MISSING'},503);
+  if (worker===wrong || !isolated.test(worker) || !isolated.test(wrong) || !/^[a-f0-9]{64}$/.test(token) || !ca.startsWith('-----BEGIN CERTIFICATE-----')) return answer({stage:'ENV_MISSING'},503);
   if (request.method !== 'POST' || !request.body) return answer({stage:'BAD_REQUEST'},400);
   let client: ReturnType<typeof Deno.createHttpClient>;
   try { client = Deno.createHttpClient({caCerts:[ca]}); }
