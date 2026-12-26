@@ -1,4 +1,4 @@
-# Stage 11F-H: isolated governed capture and integration retry only.
+# Stage 11F-I: bounded OCR preparation diagnostic on push; acceptance manual only.
 name: MIZAN isolated acceptance
 on:
   push:
@@ -19,6 +19,48 @@ concurrency:
   group: mizan-isolated-acceptance-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  ocr-preparation-diagnostic:
+    if: github.event_name == 'push' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare only synthetic fixture dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
+      - name: Diagnose only private OCR preparation
+        run: bash scripts/ci/isolated-acceptance/prepare-governed-ocr.sh
+      - name: Collect fixed worker-state fields and clean up
+        if: always()
+        shell: bash
+        run: |
+          set +x
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          for kind in mizan-ocr mizan-ocr-wrong; do
+            printf '%s ' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            docker inspect --format 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$kind-$GITHUB_RUN_ID" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt" 2>/dev/null || printf 'absent\n' >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+          done
+          root="$RUNNER_TEMP/mizan-governed-ocr"
+          docker rm -f "mizan-ocr-$GITHUB_RUN_ID" "mizan-ocr-wrong-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          docker network rm "mizan-ocr-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          if [[ -f "$root/original-index.ts" ]]; then cp "$root/original-index.ts" supabase/functions/mizan-subscriber-capture/index.ts; fi
+          if [[ -f "$root/original-config.toml" ]]; then cp "$root/original-config.toml" supabase/config.toml; fi
+          rm -f supabase/functions/.env
+          rm -rf supabase/functions/mizan-ocr-transport-probe "$root"
+      - name: Upload bounded preparation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mizan-ocr-preparation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 3
+          if-no-files-found: error
   diagnostic:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/remediation/mizan-integrity' && inputs.mode == 'diagnostic'
     runs-on: ubuntu-24.04
@@ -69,7 +111,7 @@ jobs:
           retention-days: 3
           if-no-files-found: error
   acceptance:
-    if: github.ref == 'refs/heads/remediation/mizan-integrity' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'acceptance'))
+    if: github.ref == 'refs/heads/remediation/mizan-integrity' && github.event_name == 'workflow_dispatch' && inputs.mode == 'acceptance'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
