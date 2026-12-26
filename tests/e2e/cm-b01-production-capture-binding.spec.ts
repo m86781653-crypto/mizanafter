@@ -25,7 +25,7 @@ test.beforeAll(async () => {
           return "export { WaterProductionPage as default } from './pages/WaterProductionPage';";
         }
         if (id.endsWith('/src/context/AuthContext.tsx')) {
-          return "export const useAuth = () => ({ profile: { role: 'operations_maintenance' } });";
+          return "export const useAuth = () => ({ profile: { role: 'operations_maintenance' }, user: { id: 'capture-test-owner' } });";
         }
         if (id.endsWith('/src/context/ProjectContext.tsx')) {
           return `

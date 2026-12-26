@@ -494,7 +494,15 @@ describe("meter reading lifecycle contracts", () => {
   test("capture clears stale OCR fields before recognition and rejects ambiguous or mismatched identity", async () => {
     const source = await readPageSource();
     const capture = section(source, "const handleCapture = async", "const save = async");
-    const clearOldResult = capture.indexOf("reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: ''");
+    const empty = section(source, "const emptyReadingForm =", "// Catalog grants");
+    expect(empty).toContain("reading_value: '', ai_extracted_value: '', ai_confidence: '', detected_meter_serial: ''");
+    const reset = section(source, "const clearCapture =", "useLayoutEffect(() =>");
+    expect(reset).toContain("captureGeneration.current += 1");
+    expect(reset).toContain("setCapturedPhoto(null)");
+    expect(reset).toContain("...emptyReadingForm");
+    expect(reset).toContain("setOcrFailed(false)");
+    expect(reset).toContain("setOcrProcessing(false)");
+    const clearOldResult = capture.indexOf("generation: clearCapture(true)");
     const runOcr = capture.indexOf("recognizeMeterImage(file");
     expect(clearOldResult).toBeGreaterThanOrEqual(0);
     expect(runOcr).toBeGreaterThan(clearOldResult);
@@ -508,8 +516,10 @@ describe("meter reading lifecycle contracts", () => {
   test("the capture and save handlers guard the role and manual exception before persistence", async () => {
     const source = await readPageSource();
     expect(source).toContain("const canCapture = role === 'meter_reader'");
-    expect(section(source, "const handleCapture = async", "const save = async"))
-      .toContain("if (!canCapture || !selectedMeter) return;");
+    const capture = section(source, "const handleCapture = async", "const save = async");
+    const guard = section(capture, "if (!canCapture || !selectedMeter || !projectId || !userId || activeCaptureContext.current !== captureContext)", "const binding =");
+    expect(guard).toContain("return;");
+    expect(capture.indexOf(guard)).toBeLessThan(capture.indexOf("recognizeMeterImage(file"));
     const save = section(source, "const save = async", "const reviewReading = async");
     expect(save).toContain("if (!canCapture || (manualEntry && !canException)");
     expect(save.indexOf("if (!canCapture")).toBeLessThan(save.indexOf("await addPendingReading"));
@@ -521,7 +531,8 @@ describe("meter reading lifecycle contracts", () => {
     const setSaving = save.indexOf("setSaving(true)");
     const lastValidation = save.indexOf("if (value < selectedMeter.last_reading)");
     expect(save).toContain("if (alreadyReadToday)");
-    expect(save).toContain("if (!capturedPhoto)");
+    expect(save).toContain("if (!capturedPhoto || !isCurrentCapture(capturedPhoto))");
+    expect(save.indexOf("if (!capturedPhoto || !isCurrentCapture(capturedPhoto))")).toBeLessThan(setSaving);
     expect(save).toContain("if (!Number.isFinite(value) || value < 0)");
     expect(save).toContain("if (!Number.isFinite(confidence) || confidence < 70)");
     expect(save).toContain("if (!form.detected_meter_serial)");
@@ -546,7 +557,13 @@ describe("meter reading lifecycle contracts", () => {
     const source = await readPageSource();
     const capture = section(source, "const handleCapture = async", "const save = async");
     const save = section(source, "const save = async", "const reviewReading = async");
-    expect(capture).toContain("setCapturedPhoto({ file, previewUrl })");
+    expect(capture).toContain("setCapturedPhoto({ ...binding, file })");
+    expect(capture.indexOf("setCapturedPhoto({ ...binding, file })")).toBeLessThan(capture.indexOf("recognizeMeterImage(file"));
+    const failure = section(capture, "} catch (err)", "} finally");
+    expect(failure).toContain("if (!isCurrentCapture(binding)) return;");
+    expect(failure).not.toContain("setCapturedPhoto(null)");
+    expect(failure).not.toContain("clearCapture(");
+    expect(source).toContain("canException && ((ocrFailed && capturedPhoto && !manualEntry)");
     expect(capture).toContain("setOcrFailed(true)");
     expect(source).toContain("ocrFailed && capturedPhoto && !manualEntry");
     expect(source).toContain("الانتقال إلى الإدخال اليدوي الاستثنائي");
