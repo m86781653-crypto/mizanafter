@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { getYemenBusinessDate } from '../../src/lib/report-utils';
 
 const root = process.env.MIZAN_CLOSURE_SUPABASE_URL;
@@ -127,9 +127,27 @@ test('report UI closes a period and opens the next from the frozen operational a
     headers: { ...reader, 'Content-Type': 'image/png' }, data: subscriberImage,
   });
   expect(upload.ok()).toBe(true);
-  const meterResult = await request.get(`${root}/rest/v1/meters?id=eq.${meter}&select=id,customer_id,subscriber_capture_revision,customers(subscriber_capture_revision)`, {headers: reader});
-  expect(meterResult.ok()).toBe(true);
-  const [meterRow] = await meterResult.json();
+  // Preserve a bounded reproduction of the previous HTTP failure and verify the
+  // explicit project-scoped relationship already used by ReadingsPage.
+  const legacyMeterResult = await request.get(`${root}/rest/v1/meters?id=eq.${meter}&select=id,customer_id,subscriber_capture_revision,customers(subscriber_capture_revision)`, {headers: reader});
+  const legacyError = await legacyMeterResult.json().catch(() => null);
+  const legacyCode = typeof legacyError?.code === 'string' && /^[A-Z0-9]{5,12}$/.test(legacyError.code) ? legacyError.code : null;
+  const meterResult = await request.get(`${root}/rest/v1/meters?id=eq.${meter}&project_id=eq.${project}&select=id,project_id,customer_id,subscriber_capture_revision,customers!fk_meters_project_customer!inner(id,project_id,subscriber_capture_revision)`, {headers: reader});
+  const rows = await meterResult.json().catch(() => null);
+  const correctedCode = typeof rows?.code === 'string' && /^[A-Z0-9]{5,12}$/.test(rows.code) ? rows.code : null;
+  if (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_TEMP) {
+    await writeFile(`${process.env.RUNNER_TEMP}/mizan-evidence/closure-meter-query.json`, JSON.stringify({
+      legacy_status: legacyMeterResult.status(), legacy_error_code: legacyCode,
+      qualified_status: meterResult.status(), qualified_error_code: correctedCode,
+      qualified_row_count: Array.isArray(rows) ? rows.length : null,
+    }, null, 2));
+  }
+  expect(legacyMeterResult.status(), 'ambiguous unqualified relationship reproduction').toBe(300);
+  expect(legacyCode).toBe('PGRST201');
+  expect(meterResult.ok(), 'explicit project-scoped customer relationship').toBe(true);
+  expect(rows).toHaveLength(1);
+  const [meterRow] = rows;
+  expect(meterRow).toMatchObject({ id: meter, project_id: project, customers: { id: meterRow.customer_id, project_id: project } });
   expect(meterRow.subscriber_capture_revision).toBeTruthy();
   expect(meterRow.customers.subscriber_capture_revision).toBeTruthy();
   const capture = await request.post(`${root}/functions/v1/mizan-subscriber-capture`, {

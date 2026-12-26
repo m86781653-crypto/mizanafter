@@ -1,4 +1,4 @@
-# Stage 11F-I: targeted integration after OCR preparation verified; prep diagnostic manual.
+# Stage 11F-J: targeted period-closure validation only; prior operational cycle evidence retained.
 name: MIZAN isolated acceptance
 on:
   push:
@@ -170,10 +170,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
           # Use preinstalled system Chrome via Playwright channel, not a new download.
-          for config in capture mrx onboarding operational-cycle period-closure; do
+          for config in period-closure; do
             printf "import base from './playwright.%s.config';\nexport default {...base,use:{...base.use,channel:'chrome',trace:'off',screenshot:'off',video:'off'}};\n" "$config" > "playwright.acceptance-$config.config.ts"
           done
-          bash scripts/ci/prepare-a3-ocr-fixture.sh
       - name: Prepare private real OCR worker and temporary Edge trust
         id: ocr_prepare
         if: steps.dependencies.outcome == 'success'
@@ -279,7 +278,7 @@ jobs:
         id: ocr_connect
         if: always() && steps.local_db.outcome == 'success'
         run: bash scripts/ci/isolated-acceptance/connect-governed-ocr.sh
-      - name: Actual local Auth integration and operational cycle
+      - name: Actual period closure only
         id: integration
         if: always() && steps.ocr_connect.outcome == 'success'
         shell: bash
@@ -294,14 +293,7 @@ jobs:
           export MIZAN_A3_SUPABASE_URL="$API_URL" MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
           export MIZAN_CLOSURE_SUPABASE_URL="$API_URL" MIZAN_CLOSURE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
           export VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql > "$RUNNER_TEMP/mizan-fixtures.log" 2>&1
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/a3_rls_authorization_fixture.sql >> "$RUNNER_TEMP/mizan-fixtures.log" 2>&1
-          python3 scripts/ci/isolated-acceptance/edge-runtime-diagnose.py
           status=0
-          rc=0
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-cycle.xml" npx --no-install playwright test --config=playwright.acceptance-operational-cycle.config.ts --output="$RUNNER_TEMP/mizan-browser-cycle" --reporter=junit > "$RUNNER_TEMP/mizan-cycle.log" 2>&1 || rc=$?
-          printf 'operational-cycle exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
-          if [[ "$rc" != 0 ]]; then status=1; fi
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql > "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
           rc=0
           PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-period-closure.xml" npx --no-install playwright test --config=playwright.acceptance-period-closure.config.ts --output="$RUNNER_TEMP/mizan-browser-period-closure" --reporter=junit > "$RUNNER_TEMP/mizan-period-closure.log" 2>&1 || rc=$?
