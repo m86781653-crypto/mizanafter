@@ -1,0 +1,378 @@
+# Stage 11F-L: only two-period continuity; prior offline and closure tests retained.
+name: MIZAN isolated acceptance
+on:
+  push:
+    branches: [remediation/mizan-integrity]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run resource diagnostic first; acceptance only after independent review"
+        required: true
+        type: choice
+        default: diagnostic
+        options:
+          - diagnostic
+          - acceptance
+          - ocr-preparation
+permissions:
+  contents: read
+concurrency:
+  group: mizan-isolated-acceptance-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  ocr-preparation-diagnostic:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'ocr-preparation' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Prepare only synthetic fixture dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
+      - name: Diagnose only private OCR preparation
+        run: bash scripts/ci/isolated-acceptance/prepare-governed-ocr.sh
+      - name: Collect fixed worker-state fields and clean up
+        if: always()
+        shell: bash
+        run: |
+          set +x
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          for kind in mizan-ocr mizan-ocr-wrong; do
+            printf '%s ' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            docker inspect --format 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$kind-$GITHUB_RUN_ID" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt" 2>/dev/null || printf 'absent\n' >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            # Inspect stdout/stderr only for a fixed category, never output the raw log.
+            if docker logs "$kind-$GITHUB_RUN_ID" 2>&1 | grep -qiE "can't open file.*permission denied"; then
+              printf '%s PYTHON_ENTRYPOINT_PERMISSION_DENIED\n' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            elif docker logs "$kind-$GITHUB_RUN_ID" 2>&1 | grep -qi 'PermissionError'; then
+              printf '%s PYTHON_PERMISSION_ERROR\n' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            elif docker logs "$kind-$GITHUB_RUN_ID" 2>&1 | grep -qi 'ModuleNotFoundError'; then
+              printf '%s PYTHON_MODULE_MISSING\n' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            fi
+          done
+          root="$RUNNER_TEMP/mizan-governed-ocr"
+          docker rm -f "mizan-ocr-$GITHUB_RUN_ID" "mizan-ocr-wrong-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          docker network rm "mizan-ocr-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          if [[ -f "$root/original-index.ts" ]]; then cp "$root/original-index.ts" supabase/functions/mizan-subscriber-capture/index.ts; fi
+          if [[ -f "$root/original-config.toml" ]]; then cp "$root/original-config.toml" supabase/config.toml; fi
+          rm -f supabase/functions/.env
+          rm -rf supabase/functions/mizan-ocr-transport-probe "$root"
+      - name: Upload bounded preparation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mizan-ocr-preparation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 3
+          if-no-files-found: error
+  diagnostic:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/remediation/mizan-integrity' && inputs.mode == 'diagnostic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read initial resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-diagnostic"
+          {
+            date -u
+            df -B1 -P / "$RUNNER_TEMP"
+            df -Pi / "$RUNNER_TEMP"
+            nproc
+            free -b
+            node --version
+            npm --version
+            google-chrome --version
+            docker version --format '{{.Server.Version}}'
+            docker info --format 'Driver={{.Driver}} Root={{.DockerRootDir}} CPUs={{.NCPU}} Memory={{.MemTotal}}'
+            docker system df
+            root="$(docker info --format '{{.DockerRootDir}}')"
+            sudo df -B1 -P "$root"
+            sudo df -Pi "$root"
+          } > "$RUNNER_TEMP/mizan-diagnostic/resources.txt" 2>&1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.20
+      - uses: supabase/setup-cli@afb1b15109756ea5cf9d8985a359d9095235ca2b # v2
+        with:
+          version: 3.5.0
+      - name: Verify installed tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            bun --version
+            supabase --version
+            psql --version
+          } > "$RUNNER_TEMP/mizan-diagnostic/tools.txt" 2>&1
+      - name: Upload resource evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mizan-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-diagnostic/
+          retention-days: 3
+          if-no-files-found: error
+  acceptance:
+    if: github.ref == 'refs/heads/remediation/mizan-integrity' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'acceptance'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CI: 'true'
+      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: local-only-placeholder
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Runtime inventory and isolation preflight
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          {
+            node --version
+            npm --version
+            google-chrome --version
+            df -B1 -P /
+            df -Pi /
+            free -b
+            nproc
+            docker version --format '{{.Server.Version}}'
+            docker info --format 'Driver={{.Driver}} Root={{.DockerRootDir}}'
+            date -u
+          } > "$RUNNER_TEMP/mizan-evidence/preflight.txt"
+          # Existing mocked browser suites intercept this test-only hostname.
+          # Never let that hostname resolve externally on this runner.
+          printf '\n127.0.0.1 test.supabase.co\n' | sudo tee -a /etc/hosts >/dev/null
+          test "$(getent ahostsv4 test.supabase.co | awk 'NR==1{print $1}')" = 127.0.0.1
+          # No production environment or service credentials are supplied.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.20
+      - uses: supabase/setup-cli@afb1b15109756ea5cf9d8985a359d9095235ca2b # v2
+        with:
+          version: 3.5.0
+      - name: Install locked dependencies and prepare browser configs
+        id: dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
+          # Use preinstalled system Chrome via Playwright channel, not a new download.
+          for config in two-period; do
+            printf "import base from './playwright.%s.config';\nexport default {...base,use:{...base.use,channel:'chrome',trace:'off',screenshot:'off',video:'off'}};\n" "$config" > "playwright.acceptance-$config.config.ts"
+          done
+          bash scripts/ci/prepare-a3-ocr-fixture.sh
+      - name: Prepare private real OCR worker and temporary Edge trust
+        id: ocr_prepare
+        if: steps.dependencies.outcome == 'success'
+        run: bash scripts/ci/isolated-acceptance/prepare-governed-ocr.sh
+      - name: Verify approved private replay prerequisite
+        id: replay_gate
+        if: always() && steps.ocr_prepare.outcome == 'success' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+        env:
+          MIZAN_ISOLATED_BASELINE_B64: ${{ secrets.MIZAN_ISOLATED_BASELINE_B64 }}
+        shell: bash
+        run: |
+          set +x
+          rc=0
+          python3 scripts/ci/isolated-acceptance/check-private-fixture.py > "$RUNNER_TEMP/mizan-evidence/db-replay-gate.txt" || rc=$?
+          if [[ "$rc" == 0 ]]; then
+            echo 'approved=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'approved=false' >> "$GITHUB_OUTPUT"
+            echo 'BLOCKED: private prerequisite absent or invalid. No database replay attempted.' >> "$RUNNER_TEMP/mizan-evidence/db-replay-gate.txt"
+          fi
+      - name: Start disposable Supabase PostgreSQL, Auth, Storage and API stack
+        id: local_db
+        if: always() && steps.replay_gate.outputs.approved == 'true' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+        env:
+          MIZAN_ISOLATED_BASELINE_B64: ${{ secrets.MIZAN_ISOLATED_BASELINE_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/mizan-private.XXXXXX")"
+          fixture="$scratch/local-baseline.sql"
+          original="$scratch/original-migrations"
+          restore() {
+            if [[ -d "$original" ]]; then
+              rm -rf -- supabase/migrations
+              mv "$original" supabase/migrations
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap restore EXIT
+          python3 scripts/ci/isolated-acceptance/check-private-fixture.py --materialize "$fixture" >/dev/null
+          unset MIZAN_ISOLATED_BASELINE_B64
+          # Partition byte-identical migrations without changing Git history.
+          python3 scripts/ci/isolated-acceptance/prepare-ci-replay.py --migrations supabase/migrations --fixture "$fixture" --output "$scratch/partition"
+          mv supabase/migrations "$original"
+          mkdir supabase/migrations
+          cp "$scratch/partition/before/"*.sql supabase/migrations/
+          printf '[]\n' > supabase/signing_keys.json
+          supabase gen signing-key --algorithm ES256 --append >/dev/null 2>&1
+          if ! supabase start --exclude inbucket > "$RUNNER_TEMP/mizan-start.log" 2>&1; then
+            python3 scripts/ci/diagnose-supabase-startup.py "$RUNNER_TEMP/mizan-start.log" "$RUNNER_TEMP/mizan-evidence/startup.json" || true
+            echo 'Local stack startup failed; no raw CLI credentials exposed.' >&2
+            exit 1
+          fi
+          eval "$(supabase status -o env)"
+          python3 - "$DB_URL" "$API_URL" <<'PYCODE'
+          import sys, urllib.parse
+          db, api = map(urllib.parse.urlsplit, sys.argv[1:])
+          assert db.hostname in ('127.0.0.1','localhost') and db.scheme in ('postgres','postgresql')
+          assert api.hostname in ('127.0.0.1','localhost') and api.scheme == 'http'
+          PYCODE
+          # No personal or production credentials; private fixture is never logged.
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -1 -f "$fixture" > "$scratch/private-fixture.log" 2>&1
+          rm -f -- "$fixture" "$scratch/private-fixture.log"
+          cp "$scratch/partition/pending/"*.sql supabase/migrations/
+          supabase migration up --help > "$scratch/migration-help.txt"
+          # CLI v3 may hide deprecated --local. Use documented local default
+          # only on the unlinked runner with verified loopback endpoints.
+          # Never pass --remote or link any project.
+          test ! -e supabase/.temp/project-ref
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_PROJECT_REF SUPABASE_STACK
+          grep -oE -- '(^|[[:space:]])--[a-zA-Z][-a-zA-Z0-9]*' "$scratch/migration-help.txt" | sort -u > "$RUNNER_TEMP/mizan-evidence/migration-help-flags.txt" || true
+          if grep -q -- '--local' "$scratch/migration-help.txt"; then
+            args=(--local)
+          elif grep -q -- '--stack' "$scratch/migration-help.txt" && grep -q -- '--remote' "$scratch/migration-help.txt"; then
+            args=() # the current unlinked local stack is the CLI default
+          else
+            echo 'BLOCKED: CLI local target semantics not confirmed' >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+            exit 1
+          fi
+          rc=0
+          supabase migration up "${args[@]}" > "$scratch/migration-up.log" 2>&1 || rc=$?
+          printf 'migration-up exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          if [[ "$rc" != 0 ]]; then
+            python3 scripts/ci/diagnose-supabase-startup.py "$scratch/migration-up.log" "$RUNNER_TEMP/mizan-evidence/migration-up-diagnostic.json" || true
+            exit "$rc"
+          fi
+          # Compare actual CLI registry versions, not just counts.
+          # A3 remains deferred; never fabricate history.
+          psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version" > "$RUNNER_TEMP/mizan-evidence/cli-actual-versions.txt"
+          python3 - "$scratch/partition/partition.json" "$RUNNER_TEMP/mizan-evidence/cli-actual-versions.txt" "$RUNNER_TEMP/mizan-evidence/cli-registry-summary.json" <<'PYCODE'
+          import json, pathlib, sys
+          data=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          expected={r['file'].split('_',1)[0] for r in data['migrations'] if r['phase']!='deferred'}
+          actual=set(pathlib.Path(sys.argv[2]).read_text().splitlines())
+          result={'expected':len(expected),'actual':len(actual),'missing':sorted(expected-actual),'unexpected':sorted(actual-expected),'deferred':'20261201120000'}
+          pathlib.Path(sys.argv[3]).write_text(json.dumps(result,indent=2))
+          if actual!=expected: raise SystemExit('Actual CLI migration registry does not match replay plan')
+          PYCODE
+          echo "isolated local database ready; A3 deferred" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+      - name: Connect isolated OCR and provision test-only Vault values
+        id: ocr_connect
+        if: always() && steps.local_db.outcome == 'success'
+        run: bash scripts/ci/isolated-acceptance/connect-governed-ocr.sh
+      - name: Two consecutive UI closures and certified central results only
+        id: integration
+        if: always() && steps.ocr_connect.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?}" "${API_URL:?}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?}"
+          export DB_URL API_URL LOCAL_PUBLIC_API_KEY
+          export MIZAN_A3_SUPABASE_URL="$API_URL" MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          export MIZAN_CLOSURE_SUPABASE_URL="$API_URL" MIZAN_CLOSURE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          export VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          status=0
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql > "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_two_period_central_fixture.sql >> "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
+          rc=0
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-two-period.xml" npx --no-install playwright test --config=playwright.acceptance-two-period.config.ts --output="$RUNNER_TEMP/mizan-browser-two-period" --reporter=junit > "$RUNNER_TEMP/mizan-two-period.log" 2>&1 || rc=$?
+          printf 'two-period-continuity exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          if [[ "$rc" != 0 ]]; then status=1; fi
+          exit "$status"
+      - name: Record sanitized results
+        if: always()
+        env:
+          PREFLIGHT: ${{ steps.preflight.outcome }}
+          DEPS: ${{ steps.dependencies.outcome }}
+          OCR_PREPARE: ${{ steps.ocr_prepare.outcome }}
+          OCR_CONNECT: ${{ steps.ocr_connect.outcome }}
+          DB: ${{ steps.local_db.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          python3 - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          out=root/'mizan-evidence'
+          data={'commit':os.environ['GITHUB_SHA'],'steps':{k:os.environ.get(k) for k in ('PREFLIGHT','DEPS','OCR_PREPARE','DB','OCR_CONNECT','INTEGRATION')},'browser_counts':{},'ticket_05':'PARTIAL; canonical subset only; remaining acceptance-matrix cases not implemented'}
+          for suite in ('capture','mrx','onboarding','cycle','two-period'):
+              p=root/f'mizan-{suite}.xml'
+              if not p.exists(): continue
+              try:
+                  t=ET.parse(p).getroot()
+                  cases=list(t.iter('testcase'))
+                  data['browser_counts'][suite]={'total':len(cases),'failed':sum(c.find('failure') is not None or c.find('error') is not None for c in cases),'skipped':sum(c.find('skipped') is not None for c in cases)}
+              except ET.ParseError:
+                  data['browser_counts'][suite]='invalid XML'
+          # Test identity and bounded diagnostics from pre-secret tests only.
+          import re
+          findings={}
+          def safe(value):
+              x=str(value or '')[:500]
+              x=re.sub(r'(?i)(?:ghp_|github_pat_|sb_secret_)[A-Za-z0-9_-]+','[REDACTED]',x)
+              x=re.sub(r'eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+','[REDACTED]',x)
+              x=re.sub(r'(?i)(?:postgres(?:ql)?|https?)://[^\s]+','[URL]',x)
+              x=re.sub(r'(?i)(?:password|token|secret|api[_-]?key)\s*[:=]\s*[^\s]+','[REDACTED]',x)
+              return x
+          for suite in ('capture','onboarding','cycle','two-period'):
+              p=root/f'mizan-{suite}.xml'
+              if not p.exists(): continue
+              findings[suite]=[]
+              for c in ET.parse(p).getroot().iter('testcase'):
+                  for tag in ('failure','error'):
+                      err=c.find(tag)
+                      if err is not None: findings[suite].append({'name':safe(c.get('name')),'class':safe(c.get('classname')),'message':safe(err.get('message')),'assertion_locations':[safe(line) for line in (err.text or '').splitlines() if re.search(r'\.spec\.ts:[0-9]+|^Expected:|^Received:',line)][:10]})
+          p=root/'mizan-test.log'
+          if p.exists():
+              findings['bun']=[safe(x) for x in p.read_text(errors='replace').splitlines() if re.search(r'\(fail\)|\b[0-9]+ (?:pass|fail|skip)\b|^error:|^Expected:|^Received:|^\s+at .*\.test\.',x)][:100]
+          (out/'failed-test-identities.json').write_text(json.dumps(findings,indent=2))
+          (out/'summary.json').write_text(json.dumps(data,indent=2))
+          PY
+      - name: Stop only disposable stack
+        if: always() && steps.local_db.outcome != 'skipped'
+        run: supabase stop --no-backup >/dev/null 2>&1
+      - name: Remove only temporary OCR files and network
+        if: always()
+        shell: bash
+        run: |
+          set +x
+          root="$RUNNER_TEMP/mizan-governed-ocr"
+          docker rm -f "mizan-ocr-$GITHUB_RUN_ID" "mizan-ocr-wrong-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          docker network rm "mizan-ocr-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+          if [[ -f "$root/original-index.ts" ]]; then cp "$root/original-index.ts" supabase/functions/mizan-subscriber-capture/index.ts; fi
+          if [[ -f "$root/original-config.toml" ]]; then cp "$root/original-config.toml" supabase/config.toml; fi
+          rm -f supabase/functions/.env
+          rm -rf supabase/functions/mizan-ocr-transport-probe "$root"
+      - name: Upload sanitized evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mizan-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-evidence/
+          retention-days: 3
+          if-no-files-found: error
