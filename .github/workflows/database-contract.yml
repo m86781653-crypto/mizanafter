@@ -173,6 +173,7 @@ jobs:
           for config in offline-real; do
             printf "import base from './playwright.%s.config';\nexport default {...base,use:{...base.use,channel:'chrome',trace:'off',screenshot:'off',video:'off'}};\n" "$config" > "playwright.acceptance-$config.config.ts"
           done
+          bash scripts/ci/prepare-a3-ocr-fixture.sh
       - name: Prepare private real OCR worker and temporary Edge trust
         id: ocr_prepare
         if: steps.dependencies.outcome == 'success'

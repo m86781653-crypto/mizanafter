@@ -1,6 +1,6 @@
 import { expect, test, type Page, type APIRequestContext } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const root = process.env.MIZAN_CLOSURE_SUPABASE_URL!;
 const key = process.env.MIZAN_CLOSURE_SUPABASE_ANON_KEY!;
@@ -73,9 +73,25 @@ for (const s of scenarios) {
     const input=page.locator('input[type=file]').first();
     const value=page.locator('input[inputmode=decimal]').first();
     const save=page.getByRole('button',{name:s.actor==='reader'?'حفظ القراءة':/بدء دورة التشغيل/});
+    // Prove the browser fixture serves the pinned worker and language files, not the SPA HTML fallback.
+    for (const asset of ['worker.min.js','eng.traineddata','tesseract-core-lstm.wasm']) {
+      const res=await page.request.head('/mizan-ocr/'+asset);
+      expect(res.ok(),'pinned browser OCR asset '+asset).toBe(true);
+      expect(res.headers()['content-type']??'').not.toContain('text/html');
+    }
     // Initialize local OCR while online, then verify the actual pending or offline capture path.
     await input.setInputFiles(file);
-    await expect(value).toHaveValue(String(s.value),{timeout:90_000});
+    try { await expect(value).toHaveValue(String(s.value),{timeout:30_000}); }
+    catch(error) {
+      const body=await page.locator('body').innerText();
+      if(process.env.RUNNER_TEMP) await writeFile(process.env.RUNNER_TEMP+'/mizan-evidence/offline-warmup-'+s.actor+'.json',JSON.stringify({
+        deadline:body.includes('5 ثوان'), serial:body.includes('تعذر إثبات')||body.includes('الرقم التسلسلي لعداد الإنتاج'),
+        reading:body.includes('تعذر استخراج قراءة'), imageQuality:body.includes('الصورة غير واضحة')||body.includes('الصورة صغيرة'),
+        preview:await page.getByAltText('معاينة صورة العداد').count()>0,
+        valuePresent: (await value.inputValue()).length>0,
+      }));
+      throw error;
+    }
     if(s.actor==='operator') await page.getByRole('button',{name:'إعادة الالتقاط'}).click();
     await context.setOffline(true);
     try {
