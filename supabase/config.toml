@@ -39,3 +39,7 @@ entrypoint = "./functions/admin-manage-project-user/index.ts"
 [functions.mizan-interruption-evidence-cleanup]
 verify_jwt = true
 entrypoint = "./functions/mizan-interruption-evidence-cleanup/index.ts"
+
+[functions.mizan-subscriber-capture]
+verify_jwt = true
+entrypoint = "./functions/mizan-subscriber-capture/index.ts"

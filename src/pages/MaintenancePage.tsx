@@ -55,7 +55,8 @@ function maintenanceError(error: unknown, fallback: string): string {
 
 export function MaintenancePage() {
   const { currentProject } = useProject();
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
+  const authorizationScope = JSON.stringify([user?.id, profile?.id, profile?.role]);
   const canManageWorkOrders = profile?.role === 'project_manager';
   const canCaptureEvidence = profile?.role === 'operations_maintenance';
   const [restoring, setRestoring] = useState(false);
@@ -100,18 +101,22 @@ export function MaintenancePage() {
   const loadGeneration = useRef(0);
   const mountedRef = useRef(false);
   const activeProjectId = useRef(currentProject?.id);
+  const activeAuthorizationScope = useRef(authorizationScope);
   const writeSequence = useRef<Record<string, number>>({});
+  const evidenceContextRevision = useRef(0);
   const evidencePendingIntentIdRef = useRef<string|null>(null);
   const evidencePendingFileRef = useRef<File|null>(null);
   const beginWrite = (key: string, projectId: string | undefined) => {
     const token = (writeSequence.current[key] || 0) + 1;
     writeSequence.current[key] = token;
-    return () => mountedRef.current && activeProjectId.current === projectId && writeSequence.current[key] === token;
+    return () => mountedRef.current && activeProjectId.current === projectId &&
+      activeAuthorizationScope.current === authorizationScope && writeSequence.current[key] === token;
   };
   useLayoutEffect(() => {
     const projectId = currentProject?.id;
-    if (activeProjectId.current === projectId) return;
+    if (activeProjectId.current === projectId && activeAuthorizationScope.current === authorizationScope) return;
     activeProjectId.current = projectId;
+    activeAuthorizationScope.current = authorizationScope;
     Object.keys(writeSequence.current).forEach((key) => { writeSequence.current[key] += 1; });
     loadGeneration.current += 1;
     setFaults([]);
@@ -125,6 +130,9 @@ export function MaintenancePage() {
     setShow(false);
     setForm({});
     setFormError(null);
+    evidenceContextRevision.current += 1;
+    setEvidenceProcessing(false);
+    setEvidenceSaving(false);
     setEvidenceInterruption(null);
     setEvidencePhoto(null);
     setEvidenceReading('');
@@ -146,13 +154,13 @@ export function MaintenancePage() {
     setExecutionForm({});
     setLoading(Boolean(projectId));
     setError(null);
-  }, [currentProject?.id]);
+  }, [authorizationScope, currentProject?.id]);
 
   const load = useCallback(async()=>{
     const pid=currentProject?.id;
-    if(!mountedRef.current||activeProjectId.current!==pid)return;
+    if(!mountedRef.current||activeProjectId.current!==pid||activeAuthorizationScope.current!==authorizationScope)return;
     const requestId=++loadGeneration.current;
-    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid;
+    const isCurrent=()=>mountedRef.current&&requestId===loadGeneration.current&&activeProjectId.current===pid&&activeAuthorizationScope.current===authorizationScope;
     if(!pid){
       setFaults([]);setInterruptions([]);setWorkOrders([]);setAssets([]);setWells([]);setPumps([]);setProductionMeters([]);
       setLoading(false);setError(null);return;
@@ -184,7 +192,7 @@ export function MaintenancePage() {
       }
     } catch(e) { if(isCurrent())setError(maintenanceError(e, 'تعذر تحميل بيانات الصيانة')); }
     finally { if(isCurrent())setLoading(false); }
-  },[currentProject?.id]);
+  },[authorizationScope,currentProject?.id]);
 
   useEffect(()=>{
     mountedRef.current=true;
@@ -254,25 +262,49 @@ export function MaintenancePage() {
     finally{if (isCurrent()) setSaving(false);}
   };
 
+  const clearEvidenceCapture = () => {
+    evidenceContextRevision.current += 1;
+    setEvidenceProcessing(false);
+    setEvidenceSaving(false);
+    setEvidencePhoto(null);
+    setEvidenceReading('');
+    setEvidenceOcrSerial(null);
+    setEvidenceOcrConfidence(null);
+  };
+
+  const closeEvidence = () => {
+    clearEvidenceCapture();
+    setEvidenceInterruption(null);
+  };
+
   const openEvidence=(x:Interruption,phase:'stop'|'restart')=>{
+    clearEvidenceCapture();
     evidencePendingIntentIdRef.current = null;
     evidencePendingFileRef.current = null;
-    setEvidenceInterruption(x);setEvidencePhase(phase);setEvidencePhoto(null);setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);setError(null);
+    setEvidenceInterruption(x);setEvidencePhase(phase);setError(null);
   };
 
   const captureInterruptionEvidence=async(file:File,previewUrl:string)=>{
     const projectId = currentProject?.id;
-    const isCurrent = beginWrite('captureInterruptionEvidence', projectId);
+    const revision = ++evidenceContextRevision.current;
+    const sameProject = beginWrite('captureInterruptionEvidence', projectId);
+    const isCurrent = () => sameProject() && evidenceContextRevision.current === revision;
     const interruptionSnapshot = evidenceInterruption ? { ...evidenceInterruption } : null;
-    setEvidencePhoto({file,previewUrl});setEvidenceReading('');setEvidenceProcessing(true);setError(null);
+    setEvidencePhoto({file,previewUrl});setEvidenceReading('');setEvidenceOcrSerial(null);setEvidenceOcrConfidence(null);setEvidenceProcessing(true);setError(null);
     try{
-      const meter=productionMeters.find((m:any)=>m.id===interruptionSnapshot?.production_meter_id);
+      const meter=interruptionSnapshot?.production_meter_id
+        ? productionMeters.find((m:any)=>m.id===interruptionSnapshot.production_meter_id)
+        : productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot?.pump_id);
+      if (!meter?.serial_number) throw new Error('الرقم التسلسلي لعداد الإنتاج غير مسجل.');
       const {recognizeMeterImage}=await import('@/lib/meter-ocr');
-      const result=await recognizeMeterImage(file,{knownMeterNumber:meter?.serial_number||meter?.meter_number});
+      const result=await recognizeMeterImage(file,{knownMeterNumber:meter.serial_number});
+      if (!result.meterNumberMatch || !result.detectedMeterSerialNumber) {
+        throw new Error('تعذر التحقق من الرقم التسلسلي من الصورة. أعد التصوير.');
+      }
       if(result.readingValue==null||result.readingAmbiguous)throw new Error('تعذر استخراج قراءة موثوقة من الصورة. أعد التصوير مع ظهور أرقام العداد كاملة.');
       if (isCurrent()) {
         setEvidenceReading(String(result.readingValue));
-        setEvidenceOcrSerial(result.detectedMeterSerialNumber || meter?.serial_number || null);
+        setEvidenceOcrSerial(result.detectedMeterSerialNumber);
         setEvidenceOcrConfidence(result.readingConfidence);
       }
     }catch(e){if (isCurrent()) setError(maintenanceError(e, 'تعذر تحليل صورة عداد الإنتاج.'));}
@@ -280,6 +312,7 @@ export function MaintenancePage() {
   };
 
   const saveInterruptionEvidence=async()=>{
+    if (!canCaptureEvidence || !user?.id || profile?.id !== user.id) return;
     if(!currentProject||!evidenceInterruption)throw new Error('بيانات التوقف غير متاحة.');
     const projectId = currentProject.id;
     const interruptionSnapshot = { ...evidenceInterruption };
@@ -288,7 +321,9 @@ export function MaintenancePage() {
     const readingSnapshot = evidenceReading;
     const serialSnapshot = evidenceOcrSerial;
     const confidenceSnapshot = evidenceOcrConfidence;
-    const isCurrent = beginWrite('saveInterruptionEvidence', projectId);
+    const revision = evidenceContextRevision.current;
+    const sameProject = beginWrite('saveInterruptionEvidence', projectId);
+    const isCurrent = () => sameProject() && evidenceContextRevision.current === revision;
     setEvidenceSaving(true);
     try{
       await completeInterruptionEvidence({
@@ -317,14 +352,10 @@ export function MaintenancePage() {
                 object_valid:boolean;
               } | null;
             },
-            cancel: async (id) => {
-              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
-              const {error}=await supabase.rpc('mizan_cancel_interruption_evidence_upload_intent',{p_intent_id:id});
-              if(error)throw error;
-            },
             create: async () => {
               if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               if(!photoSnapshot)throw new Error('صورة عداد الإنتاج مطلوبة لإثبات القراءة الجديدة.');
+              if (!serialSnapshot) throw new Error('يلزم التحقق من هوية العداد بالصورة قبل حفظ الدليل.');
               const value=Number(readingSnapshot);
               if(!Number.isFinite(value)||value<0)throw new Error('قراءة العداد غير صحيحة.');
               const meter=interruptionSnapshot.production_meter_id || productionMeters.find((m:any)=>m.pump_id===interruptionSnapshot.pump_id)?.id;
@@ -333,6 +364,7 @@ export function MaintenancePage() {
                 if(!navigator.geolocation)return resolve({lat:null,lng:null,accuracy:null});
                 navigator.geolocation.getCurrentPosition(p=>resolve({lat:p.coords.latitude,lng:p.coords.longitude,accuracy:p.coords.accuracy}),()=>resolve({lat:null,lng:null,accuracy:null}),{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
               });
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               const {data,error}=await supabase.rpc('mizan_create_interruption_evidence_upload_intent',{
                 p_interruption_id:interruptionSnapshot.id,
                 p_evidence_phase:phaseSnapshot,
@@ -340,7 +372,7 @@ export function MaintenancePage() {
                 p_expected_size:photoSnapshot.file.size,
                 p_expected_content_type:photoSnapshot.file.type||'image/jpeg',
                 p_reading_value:value,
-                p_detected_serial_number:serialSnapshot||productionMeters.find((m:any)=>m.id===meter)?.serial_number||'',
+                p_detected_serial_number:serialSnapshot,
                 p_ai_confidence:confidenceSnapshot,
                 p_ai_model:'local-tesseract',
                 p_gps_lat:gps.lat,
@@ -350,6 +382,7 @@ export function MaintenancePage() {
               if(error)throw error;
               const intent=data as {id:string;object_path:string;expected_size:number;expected_content_type:string}|null;
               if(!intent?.id||!intent.object_path)throw new Error('INTERRUPTION_EVIDENCE_INTENT_INVALID');
+              if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
               evidencePendingIntentIdRef.current = intent.id;
               evidencePendingFileRef.current = photoSnapshot.file;
               return intent;
@@ -377,10 +410,16 @@ export function MaintenancePage() {
           if(objectInfoError)throw objectInfoError;
           if(!objectInfo||Number(objectInfo.size)!==intent.expected_size||(objectInfo.contentType&&objectInfo.contentType!==intent.expected_content_type))throw new Error('EVIDENCE_STORAGE_OBJECT_METADATA_MISMATCH');
           if(!isCurrent())throw new Error('STALE_PROJECT_CONTEXT');
-          const {data,error}=await supabase.rpc('mizan_finalize_interruption_evidence_upload_intent',{p_intent_id:intent.id});
+          const {data,error}=await supabase.functions.invoke('mizan-subscriber-capture',{
+            body:{kind:'interruption',intent_id:intent.id}
+          });
           if(error)throw error;
-          const finalized=data as {reading_id?:string}|null;
-          if(!finalized?.reading_id)throw new Error('INTERRUPTION_EVIDENCE_READING_ID_MISSING');
+          const finalized=data as {status?:string;reading_id?:string;intent_id?:string;evidence_sha256?:string}|null;
+          if (finalized?.status === 'conflict_requires_review') {
+            throw new Error('تعذر مطابقة هوية العداد في الدليل. لم تُعتمد القراءة.');
+          }
+          if (finalized?.status!=='committed' || finalized.intent_id!==intent.id || !finalized.reading_id ||
+            !/^[a-f0-9]{64}$/.test(finalized.evidence_sha256 ?? ''))throw new Error('INTERRUPTION_EVIDENCE_RECEIPT_INVALID');
           return {reading_id:finalized.reading_id};
         },
       });
@@ -697,17 +736,17 @@ export function MaintenancePage() {
         <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setExecutionOrder(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={submittingExecution} onClick={recordExecution}>{submittingExecution ? 'جارٍ الاعتماد...' : 'اعتماد التنفيذ وإرساله للإغلاق'}</button></div>
       </div>}
     </Modal>
-    <Modal open={!!evidenceInterruption} onClose={()=>setEvidenceInterruption(null)} title={evidencePhase==='stop'?'توثيق قراءة عداد عند التوقف':'توثيق قراءة عداد عند إعادة التشغيل'} size="lg">
+    <Modal open={!!evidenceInterruption} onClose={closeEvidence} title={evidencePhase==='stop'?'توثيق قراءة عداد عند التوقف':'توثيق قراءة عداد عند إعادة التشغيل'} size="lg">
       {evidenceInterruption&&<div className="space-y-4">
         <div className="rounded-xl bg-neutral-50 p-4 text-sm"><b>{evidenceInterruption.interruption_number}</b><div className="text-neutral-500 mt-1">الصورة والقراءة والوقت والموقع تحفظ كدليل ميداني مرتبط بالتوقف.</div></div>
         {evidencePhase==='restart'&&evidenceInterruption.restart_reading_id
           ? <div className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm">يوجد دليل إعادة تشغيل محفوظ بالفعل. اعتماد استعادة الخدمة لدى مدير المشروع.</div>
           : <>
-              <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence}/>
+              <MeterCamera initialPreview={evidencePhoto?.previewUrl} disabled={evidenceSaving} onCapture={captureInterruptionEvidence} onClear={clearEvidenceCapture}/>
               <div><label className="label-field">القراءة المستخرجة</label><input className="input-field text-lg font-bold" value={evidenceReading} onChange={e=>setEvidenceReading(e.target.value)} inputMode="decimal"/></div>
               <div className="text-xs text-neutral-500">OCR هو وسيلة استخراج؛ القيمة المؤكدة تبقى تحت مراجعة النظام ولا يصف اختلافها تلقائياً بأنه تلاعب. إذا اكتمل رفع دليل في محاولة سابقة، يمكن استعادته دون إعادة رفعه؛ ولا يُحذف الملف عند غموض نتيجة الحفظ.</div>
             </>}
-        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={()=>setEvidenceInterruption(null)}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'تم حفظ الدليل':'حفظ الدليل لاعتماد المدير'):'حفظ دليل التوقف'}</button></div>
+        <div className="flex gap-3"><button className="btn-secondary flex-1" onClick={closeEvidence}>إلغاء</button><button className="btn-primary flex-1" disabled={evidenceSaving||evidenceProcessing} onClick={()=>void saveInterruptionEvidence()}>{evidenceSaving?'جاري الحفظ...':evidencePhase==='restart'?(evidenceInterruption.restart_reading_id?'تم حفظ الدليل':'حفظ الدليل لاعتماد المدير'):'حفظ دليل التوقف'}</button></div>
       </div>}
     </Modal>
     <Modal open={show && (tab !== 'workorders' || canManageWorkOrders)} onClose={()=>setShow(false)} title={tab==='faults'?'تسجيل عطل':tab==='outages'?'تسجيل توقف خدمة':tab==='workorders'?'إنشاء أمر صيانة':'إضافة أصل'} size="lg">

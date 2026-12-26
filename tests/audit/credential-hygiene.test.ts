@@ -31,7 +31,7 @@ const post = (data: object) => new Request('http://localhost/', {
 });
 
 mock.module('npm:@supabase/server', () => ({
-  withSupabase(config: { auth: string }, handler: Function) {
+  withSupabase<TContext, TResult>(config: { auth: string }, handler: (request: Request, context: TContext) => TResult) {
     if (config.auth !== 'user') throw new Error('Expected user authentication');
     return handler;
   },

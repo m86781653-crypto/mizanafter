@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
+test.beforeEach(async ({ context, baseURL }) => {
+  const fixtureOrigin = new URL(baseURL!).origin;
+  // Page-level API routes handle the mocked service before this fallback.
+  await context.route('**/*', route => {
+    if (new URL(route.request().url()).origin === fixtureOrigin) return route.continue();
+    return route.abort();
+  });
+});
+
 type Backend = {
   serverRows: Map<string, { id: string; client_capture_id: string }>;
   uploadedObjects: Map<string, { content: Uint8Array; sha256: string }>;
@@ -72,6 +81,10 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
     }
 
 
+    if (pathname === "/auth/v1/logout" && request.method() === "POST") {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
     if (pathname === "/auth/v1/user") {
       const authorization = request.headers()["authorization"] || "";
       const token = authorization.replace(/^Bearer\s+/i, "");
@@ -134,27 +147,30 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
       return;
     }
 
-    if (pathname === '/rest/v1/rpc/mrx_capture_meter_reading') {
-      const body = request.postDataJSON() as { p_client_capture_id?: string; p_reading_method?: string; p_notes?: string | null; p_ai_confidence?: number | null };
-      const captureId = String(body.p_client_capture_id);
+    if (pathname === '/functions/v1/mizan-subscriber-capture') {
+      const { capture: body, evidence_sha256 } = request.postDataJSON();
+      const captureId = String(body.capture_id);
       backend.rpcCalls.push(captureId);
-      backend.rpcMethods.push(String(body.p_reading_method));
-      if (body.p_reading_method === 'manual_exception' && (!body.p_notes?.trim() || body.p_ai_confidence != null)) {
-        await route.fulfill({ headers: corsHeaders, status: 400, contentType: 'application/json', body: JSON.stringify({ code: 'P0001', message: 'EXCEPTION_REASON_REQUIRED' }) });
+      backend.rpcMethods.push(String(body.reading_method));
+      const receipt = (readingId: string) => ({
+        ...body, status: 'accepted', reading_id: readingId, evidence_sha256,
+      });
+      if (body.reading_method === 'manual_exception' && (!body.notes?.trim() || body.ai_confidence != null)) {
+        await route.fulfill({ headers: corsHeaders, status: 400, json: { error: 'EXCEPTION_REASON_REQUIRED' } });
         return;
       }
 
       let row = backend.serverRows.get(captureId);
       if (row) {
         // The authorized idempotency lookup must precede mutable meter-status checks.
-        await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+        await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(receipt(row.id)) });
         return;
       }
       if (!backend.meterActive) {
         await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
-          body: JSON.stringify({ code: 'P0001', message: 'METER_NOT_ACTIVE', details: null, hint: null }),
+          body: JSON.stringify({ error: 'METER_NOT_ACTIVE' }),
         });
         return;
       }
@@ -162,12 +178,12 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         await route.fulfill({ headers: corsHeaders,
           status: 400,
           contentType: 'application/json',
-          body: JSON.stringify({ code: 'P0001', message: 'READING_DECREASE_REQUIRES_EXCEPTION', details: null, hint: null }),
+          body: JSON.stringify({ error: 'READING_DECREASE_REQUIRES_EXCEPTION' }),
         });
         return;
       }
 
-      row = { id: `server-reading-${backend.serverRows.size + 1}`, client_capture_id: captureId };
+      row = { id: '00000000-0000-4000-8000-' + String(backend.serverRows.size + 1).padStart(12, '0'), client_capture_id: captureId };
       backend.serverRows.set(captureId, row);
       if (backend.loseFirstRpcResponse && !backend.lostRpcResponse) {
         backend.lostRpcResponse = true;
@@ -176,7 +192,7 @@ async function installBackend(page: Page, options: { loseFirstRpcResponse?: bool
         return;
       }
 
-      await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(row) });
+      await route.fulfill({ headers: corsHeaders, status: 200, contentType: 'application/json', body: JSON.stringify(receipt(row.id)) });
       return;
     }
 
@@ -628,7 +644,7 @@ async function installFieldRole(page: Page, role: 'meter_reader' | 'project_mana
 }
 
 async function openFieldReadings(page: Page, role: string) {
-  await page.goto('/');
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
   if (role !== 'meter_reader') {
     await page.getByRole('navigation').getByRole('button', { name: 'قراءة العدادات', exact: true }).click();
   }
@@ -639,10 +655,8 @@ async function openFieldReadings(page: Page, role: string) {
 async function installSuccessfulOcr(page: Page) {
   // Isolate OCR output; use the real capture form, IndexedDB, upload and sync path.
   await page.route(/\/src\/lib\/meter-ocr\.ts(?:\?.*)?$/, async route => {
-    const response = await route.fetch();
-    const source = await response.text();
-    await route.fulfill({ response, body: source + `
-recognizeMeterImage = async () => ({
+    await route.fulfill({ contentType: 'text/javascript', body: `
+export const recognizeMeterImage = async () => ({
   readingAmbiguous: false, readingValue: 123, readingConfidence: 95,
   meterNumberMatch: true, detectedMeterSerialNumber: 'SERIAL-TEST-1',
 });` });
@@ -744,4 +758,124 @@ test('data_exception_officer sees the exception action and its missing capture p
   await expect(page.getByRole('heading', { name: 'تصوير العداد والتحقق' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'حفظ القراءة' })).toHaveCount(0);
   expect(permissionRequests).toEqual([]);
+});
+
+for (const change of ['reset', 'reselect', 'retake', 'sign out'] as const) {
+  test(`late OCR cannot restore evidence after ${change}`, async ({ page }) => {
+    const backend = await installBackend(page);
+    await installFieldRole(page, 'meter_reader');
+    await page.route(/\/src\/lib\/meter-ocr\.ts(?:\?.*)?$/, async route => {
+      await route.fulfill({ contentType: 'text/javascript', body: `
+let attempt = 0;
+export const recognizeMeterImage = async () => {
+  const current = ++attempt;
+  if (current === 1) await new Promise(resolve => { window.releaseFirstOcr = resolve; });
+  return { readingAmbiguous: false, readingValue: current === 1 ? 123 : 456,
+    readingConfidence: 95, meterNumberMatch: true, detectedMeterSerialNumber: 'SERIAL-TEST-1' };
+};` });
+    });
+    await openHarness(page);
+    await openFieldReadings(page, 'meter_reader');
+    const select = async () => {
+      await page.getByPlaceholder(/ابحث باسم المشترك/).fill('مشترك');
+      await page.getByRole('button', { name: /مشترك اختبار/ }).click();
+    };
+    await select();
+    const file = page.locator('input[type=file]');
+    const value = page.locator('#reading-current');
+    const save = page.getByRole('button', { name: 'حفظ القراءة', exact: true });
+    await file.setInputFiles('tests/fixtures/production-meter-start.png');
+    await page.waitForFunction(() => 'releaseFirstOcr' in window);
+    if (change === 'sign out') {
+      await page.evaluate(async () => {
+        const modulePath = '/src/lib/supabase.ts';
+        const { supabase } = await import(modulePath);
+        const { error } = await supabase.auth.signOut({ scope: 'local' });
+        if (error) throw error;
+      });
+      await expect(page.getByRole('button', { name: 'تسجيل الدخول', exact: true })).toBeVisible();
+    } else if (change === 'reselect') {
+      await select();
+    } else {
+      await page.getByRole('button', { name: 'إعادة الالتقاط' }).click();
+      await expect(value).toHaveValue('');
+      await expect(save).toBeDisabled();
+      if (change === 'retake') {
+        await file.setInputFiles('tests/fixtures/production-meter-stop.png');
+        await expect(value).toHaveValue('456');
+      }
+    }
+    await page.evaluate(async () => {
+      (window as Window & { releaseFirstOcr: () => void }).releaseFirstOcr();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    if (change === 'sign out') {
+      await expect(save).toHaveCount(0);
+    } else {
+      await expect(value).toHaveValue(change === 'retake' ? '456' : '');
+      if (change === 'retake') await expect(save).toBeEnabled();
+      else await expect(save).toBeDisabled();
+    }
+    await expect(page.getByAltText('معاينة صورة العداد')).toHaveCount(change === 'retake' ? 1 : 0);
+    expect(await getDatabaseCounts(page)).toEqual({ queue: 0, blobs: 0 });
+    expect(backend.uploadCalls).toEqual([]);
+    expect(backend.rpcCalls).toEqual([]);
+  });
+}
+
+test('failed identity check blocks ordinary save and requires a reason with the same photo', async ({ page }) => {
+  const backend = await installBackend(page);
+  await installFieldRole(page, 'tenant_manager');
+  await page.route(/\/src\/lib\/meter-ocr\.ts(?:\?.*)?$/, async route => {
+    await route.fulfill({ contentType: 'text/javascript', body: `
+export const recognizeMeterImage = async file => {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  window.ocrPhotoDigest = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2, '0')).join('');
+  return { readingAmbiguous: false, readingValue: 123, readingConfidence: 99, meterNumberMatch: false };
+};` });
+  });
+  await openHarness(page);
+  await openFieldReadings(page, 'tenant_manager');
+  await page.getByPlaceholder(/ابحث باسم المشترك/).fill('مشترك اختبار');
+  await page.getByRole('button', { name: /مشترك اختبار/ }).click();
+  await page.locator('input[type=file]').setInputFiles('tests/fixtures/production-meter-start.png');
+  const manual = page.getByRole('button', { name: 'الانتقال إلى الإدخال اليدوي الاستثنائي' });
+  await expect(manual).toBeVisible();
+  const save = page.getByRole('button', { name: 'حفظ القراءة', exact: true });
+  await expect(save).toBeDisabled();
+  await manual.click();
+  await page.locator('#reading-current').fill('124');
+  const reason = page.getByPlaceholder(/وثّق سبب/);
+  await reason.fill('   ');
+  await expect(save).toBeDisabled();
+  expect(await getDatabaseCounts(page)).toEqual({ queue: 0, blobs: 0 });
+  expect(backend.uploadCalls).toEqual([]);
+  expect(backend.rpcCalls).toEqual([]);
+  await reason.fill('تحققت من الرقم التسلسلي والقراءة من الصورة مباشرة');
+  await save.click();
+  await expect.poll(() => backend.rpcMethods).toEqual(['manual_exception']);
+  const digest = await page.evaluate(() => (window as Window & { ocrPhotoDigest: string }).ocrPhotoDigest);
+  expect([...backend.uploadedObjects.values()].map(object => object.sha256)).toEqual([digest]);
+});
+
+test('an initialized reader can capture after disconnect and sync once on reconnect', async ({ page, context }) => {
+  const backend = await installBackend(page);
+  await installFieldRole(page, 'meter_reader');
+  await installSuccessfulOcr(page);
+  await openHarness(page);
+  await openFieldReadings(page, 'meter_reader');
+  await context.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  await page.getByPlaceholder(/ابحث باسم المشترك/).fill('مشترك اختبار');
+  await page.getByRole('button', { name: /مشترك اختبار/ }).click();
+  await page.locator('input[type=file]').setInputFiles('tests/fixtures/production-meter-start.png');
+  await page.getByRole('button', { name: 'حفظ القراءة', exact: true }).click();
+  await expect.poll(() => getDatabaseCounts(page)).toEqual({ queue: 1, blobs: 1 });
+  expect(backend.uploadCalls).toEqual([]);
+  expect(backend.rpcCalls).toEqual([]);
+  await context.setOffline(false);
+  await expect.poll(() => getDatabaseCounts(page)).toEqual({ queue: 1, blobs: 0 });
+  expect(backend.uploadCalls).toHaveLength(1);
+  expect(backend.rpcMethods).toEqual(['photo']);
+  expect(backend.serverRows.size).toBe(1);
 });

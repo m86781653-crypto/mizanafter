@@ -37,13 +37,35 @@ select '00000000-0000-4000-8000-000000008604','00000000-0000-4000-8000-000000008
   n*10,(n-1)*10,10,'recorded','manual'
 from generate_series(1,5) n;
 
+-- Local synthetic signed evidence; no legacy grant and no real user data.
+select case when exists (select from vault.decrypted_secrets where name='mizan_subscriber_evidence_hmac')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_subscriber_evidence_hmac') is not null end as receipt_key \gset
+select case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as identity_key \gset
+insert into storage.objects(id,bucket_id,name,owner_id)
+select '00000000-0000-4000-8000-000000008650','meter-readings',m.project_id||'/'||m.id||'/00000000-0000-4000-8000-000000008613.png','00000000-0000-4000-8000-000000008606'
+from public.meters m where m.id='00000000-0000-4000-8000-000000008611';
+with envelope as (
+ select jsonb_build_object('version',2,'kind','subscriber','key_id','fixture',
+  'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008606',
+  'object_id','00000000-0000-4000-8000-000000008650','evidence_sha256',encode(extensions.digest('test086-synthetic-fixture','sha256'),'hex'),
+  'serial','BILL086','observed_reading','150','capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000008613',
+  'project_id',m.project_id,'meter_id',m.id,'customer_id',c.id,
+  'meter_revision',m.subscriber_capture_revision,'customer_revision',c.subscriber_capture_revision,
+  'extension','png','reading_value',150,'reading_date','2026-01-08 08:00Z','reading_method','photo',
+  'ai_extracted_value',150,'ai_confidence',95,'ai_model','test','detected_serial','BILL086'))::text as body
+ from public.meters m join public.customers c on c.id=m.customer_id where m.id='00000000-0000-4000-8000-000000008611'
+)
+select set_config('test086.body',body,true) is not null,set_config('test086.mac',encode(extensions.hmac(
+ convert_to('mizan-meter-identity-v2|'||body,'UTF8'),decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from envelope cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
+
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000008606';
-select is((public.mrx_capture_meter_reading(
-  p_meter_id=>'00000000-0000-4000-8000-000000008611', p_reading_value=>150, p_reading_date=>'2026-01-08 08:00Z',
-  p_image_url=>'086.jpg', p_ai_extracted_value=>150, p_ai_confidence=>95,
-  p_ai_model=>'test', p_client_capture_id=>'00000000-0000-4000-8000-000000008613', p_detected_meter_number=>'BILL086'
-)).quality_review_status,'pending','outlier waits for review');
+select set_config('test086.receipt',public.mizan_accept_verified_subscriber_capture(current_setting('test086.body'),current_setting('test086.mac'))::text,true) is not null as receipt_ready \gset
+select is((select quality_review_status from public.meter_readings
+ where id=(current_setting('test086.receipt')::jsonb->>'reading_id')::uuid
+ and current_setting('test086.receipt')::jsonb->>'status'='accepted'),'pending','outlier waits for review');
 reset role;
 select ok((select anomaly_flag from public.meter_readings where client_capture_id='00000000-0000-4000-8000-000000008613'),
   'server detected anomalous consumption');

@@ -44,12 +44,16 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      - name: Check offline OCR installation failure isolation
+        run: node scripts/ci/offline-download.test.mjs
       - name: Install lockfile-pinned dependencies
         run: bash scripts/ci/record-check.sh npm-ci npm ci --no-audit --no-fund
       - name: Set up Bun for existing lifecycle tests
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.2.20
+      - name: Verify scoped project directory pagination
+        run: bash scripts/ci/record-check.sh project-directory bun test tests/audit/project-directory.test.ts
       - name: Run meter-reading lifecycle tests
         run: bash scripts/ci/record-check.sh bun npm test
       - run: bash scripts/ci/record-check.sh typecheck npm run typecheck
@@ -61,6 +65,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-core poppler-utils
       - name: Verify MRX persistence and ambiguous-outcome recovery in Chromium
         run: bash scripts/ci/record-check.sh playwright-mrx npx playwright test --config=playwright.mrx.config.ts --reporter=list,junit
+      - name: Verify metering capture integrity and recovery in Chromium
+        run: bash scripts/ci/record-check.sh playwright-capture npx playwright test --config=playwright.capture.config.ts --reporter=list,junit
       - name: Verify onboarding and authenticated-route behavior in Chromium
         run: bash scripts/ci/record-check.sh playwright-onboarding npx playwright test --config=playwright.onboarding.config.ts --reporter=list,github,junit
       - name: Verify offline photo acknowledgement ordering

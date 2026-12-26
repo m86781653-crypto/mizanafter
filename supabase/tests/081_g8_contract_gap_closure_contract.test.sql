@@ -39,47 +39,80 @@ values ('00000000-0000-4000-8000-000000008108','00000000-0000-4000-8000-00000000
   '2025-01-01 00:00Z','2025-01-01 00:00Z','00000000-0000-4000-8000-000000008104','00000000-0000-4000-8000-000000008105',
   '00000000-0000-4000-8000-000000008106','00000000-0000-4000-8000-000000008107','unplanned','reported',42);
 
-insert into storage.objects(bucket_id,name)
-values ('meter-readings','00000000-0000-4000-8000-000000008103/production/00000000-0000-4000-8000-000000008107/measure.jpg');
+insert into storage.objects(bucket_id,name,owner_id,metadata)
+values ('meter-readings','00000000-0000-4000-8000-000000008103/production/00000000-0000-4000-8000-000000008107/00000000-0000-4000-8000-000000008111.jpg','00000000-0000-4000-8000-000000008104','{"size":3,"mimetype":"image/jpeg"}');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000008104',true);
-select throws_ok($q$
-  select public.mizan_capture_water_production_reading(
-    '00000000-0000-4000-8000-000000008107',100,null,'start',
-    '00000000-0000-4000-8000-000000008103/production/00000000-0000-4000-8000-000000008107/missing.jpg',
-    null,null,null,null,'G8SERIAL',95,'test')
-$q$,'22023','PRODUCTION_EVIDENCE_OBJECT_NOT_FOUND','correctly scoped but missing production photo is rejected');
-select lives_ok($q$
-  select public.mizan_capture_water_production_reading(
-    '00000000-0000-4000-8000-000000008107',100,null,'start',
-    '00000000-0000-4000-8000-000000008103/production/00000000-0000-4000-8000-000000008107/measure.jpg',
-    null,null,null,null,'G8SERIAL',95,'test')
-$q$,'existing production photo is accepted');
-
+RESET ROLE;
+SELECT case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as fixture_key \gset
+WITH e AS (SELECT jsonb_build_object('version',2,'kind','production','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008104',
+ 'object_id','00000000-0000-4000-8000-000000008113','serial','G8SERIAL','observed_reading','100','evidence_sha256',repeat('a',64),
+ 'capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000008112','project_id','00000000-0000-4000-8000-000000008103','meter_id','00000000-0000-4000-8000-000000008107',
+ 'pump_id','00000000-0000-4000-8000-000000008106','cycle_id',null::uuid,'phase','start','reading_value',100,
+ 'captured_at','2025-01-01 00:00Z','extension','jpg','detected_serial','G8SERIAL','ai_confidence',95,'ai_model','fixture'))::text AS body)
+SELECT set_config('g8_081.missing.body',body,true) is not null,
+ set_config('g8_081.missing.mac',encode(extensions.hmac(convert_to('mizan-meter-identity-v2|'||body,'UTF8'),
+ decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+FROM e CROSS JOIN vault.decrypted_secrets v WHERE v.name='mizan_meter_identity_fixture';
+SET LOCAL ROLE authenticated;
+select throws_ok($q$select public.mizan_submit_verified_production_capture(current_setting('g8_081.missing.body'),current_setting('g8_081.missing.mac'))$q$,'42501','PRODUCTION_EVIDENCE_OBJECT_CHANGED','correctly scoped but missing production photo is rejected');
+RESET ROLE;
+SELECT case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as fixture_key \gset
+WITH e AS (SELECT jsonb_build_object('version',2,'kind','production','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008104',
+ 'object_id',(select id from storage.objects where bucket_id='meter-readings' and name='00000000-0000-4000-8000-000000008103/production/00000000-0000-4000-8000-000000008107/00000000-0000-4000-8000-000000008111.jpg'),'serial','G8SERIAL','observed_reading','100','evidence_sha256',repeat('a',64),
+ 'capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000008111','project_id','00000000-0000-4000-8000-000000008103','meter_id','00000000-0000-4000-8000-000000008107',
+ 'pump_id','00000000-0000-4000-8000-000000008106','cycle_id',null::uuid,'phase','start','reading_value',100,
+ 'captured_at','2025-01-01 00:00Z','extension','jpg','detected_serial','G8SERIAL','ai_confidence',95,'ai_model','fixture'))::text AS body)
+SELECT set_config('g8_081.good.body',body,true) is not null,
+ set_config('g8_081.good.mac',encode(extensions.hmac(convert_to('mizan-meter-identity-v2|'||body,'UTF8'),
+ decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+FROM e CROSS JOIN vault.decrypted_secrets v WHERE v.name='mizan_meter_identity_fixture';
+SET LOCAL ROLE authenticated;
+select lives_ok($q$select public.mizan_submit_verified_production_capture(current_setting('g8_081.good.body'),current_setting('g8_081.good.mac'))$q$,'existing production photo is accepted');
 select throws_ok($q$
   select public.mizan_capture_interruption_meter_reading(
     '00000000-0000-4000-8000-000000008108',101,null,
     '00000000-0000-4000-8000-000000008103/production/00000000-0000-4000-8000-000000008107/interruption/00000000-0000-4000-8000-000000008108/legacy.jpg')
-$q$,'22023','EVIDENCE_INTENT_REQUIRED','legacy interruption path is rejected');
+$q$,'42501',null,'legacy interruption path is rejected');
 
 select set_config('g8_081.intent',public.mizan_create_interruption_evidence_upload_intent(
   '00000000-0000-4000-8000-000000008108','stop','00000000-0000-4000-8000-000000008109',
   3,'image/jpeg',101,'G8SERIAL',95,'test')::text,true);
 select public.mizan_mark_interruption_evidence_upload_started((current_setting('g8_081.intent')::jsonb->>'id')::uuid);
-select throws_ok($q$
-  select public.mizan_capture_interruption_meter_reading(
-    '00000000-0000-4000-8000-000000008108',101,null,current_setting('g8_081.intent')::jsonb->>'object_path',
-    null,null,null,null,'stop','G8SERIAL',95,'test')
-$q$,'P0001','EVIDENCE_OBJECT_NOT_FOUND','uploading intent without its object cannot be committed');
+reset role;
+with e as (select jsonb_build_object('version',2,'kind','interruption','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008104',
+ 'object_id','00000000-0000-4000-8000-000000008114','serial','G8SERIAL','observed_reading','101','evidence_sha256',repeat('b',64),
+ 'capture',jsonb_build_object('intent_id',current_setting('g8_081.intent')::jsonb->>'id'))::text as body)
+select set_config('g8_081.intmissing.body',body,true) is not null,
+ set_config('g8_081.intmissing.mac',encode(extensions.hmac(convert_to('mizan-meter-identity-v2|'||body,'UTF8'),
+ decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from e cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
+set local role authenticated;
+select throws_ok($q$select public.mizan_finalize_verified_interruption_evidence(current_setting('g8_081.intmissing.body'),current_setting('g8_081.intmissing.mac'))$q$,
+ '42501','INTERRUPTION_EVIDENCE_OBJECT_CHANGED','uploading intent without its object cannot be committed');
 reset role;
 
 insert into storage.objects(bucket_id,name,owner_id,metadata)
 values ('meter-readings',current_setting('g8_081.intent')::jsonb->>'object_path',
  '00000000-0000-4000-8000-000000008104','{"size":3,"mimetype":"image/jpeg"}');
+reset role;
+with e as (select jsonb_build_object('version',2,'kind','interruption','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008104',
+ 'object_id',(select id from storage.objects where bucket_id='meter-readings' and name=current_setting('g8_081.intent')::jsonb->>'object_path'),'serial','G8SERIAL','observed_reading','101','evidence_sha256',repeat('b',64),
+ 'capture',jsonb_build_object('intent_id',current_setting('g8_081.intent')::jsonb->>'id'))::text as body)
+select set_config('g8_081.intgood.body',body,true) is not null,
+ set_config('g8_081.intgood.mac',encode(extensions.hmac(convert_to('mizan-meter-identity-v2|'||body,'UTF8'),
+ decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from e cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
 set local role authenticated;
-select is(public.mizan_finalize_interruption_evidence_upload_intent(
- (current_setting('g8_081.intent')::jsonb->>'id')::uuid)->>'status','committed',
+select is(public.mizan_finalize_verified_interruption_evidence(
+ current_setting('g8_081.intgood.body'),current_setting('g8_081.intgood.mac'))->>'status','committed',
  'authenticated operator can finalize the intended object');
 select throws_ok($q$
   select public.mizan_operational_report('00000000-0000-4000-8000-000000008103','2025-01-01','2025-01-02')

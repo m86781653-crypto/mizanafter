@@ -22,12 +22,11 @@ SELECT ok(
 );
 
 SELECT ok(
-  has_function_privilege(
-    'authenticated',
-    'public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)',
-    'EXECUTE'
-  ),
-  'authenticated can reach MRX RPC; authorization is enforced inside the SECURITY DEFINER function'
+  NOT has_function_privilege('authenticated','public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)','EXECUTE')
+  AND has_function_privilege('authenticated','public.mizan_accept_verified_subscriber_capture(text,text)','EXECUTE')
+  AND NOT has_function_privilege('anon','public.mizan_accept_verified_subscriber_capture(text,text)','EXECUTE')
+  AND NOT has_function_privilege('service_role','public.mizan_accept_verified_subscriber_capture(text,text)','EXECUTE'),
+  'authenticated can reach only verified MRX acceptance; legacy capture remains internal'
 );
 
 SELECT ok(

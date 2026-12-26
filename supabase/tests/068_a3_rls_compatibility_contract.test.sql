@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(17);
+SELECT plan(24);
 
 CREATE TEMP TABLE expected_project_reads(table_name text, permission text) ON COMMIT DROP;
 INSERT INTO expected_project_reads VALUES
@@ -97,6 +97,100 @@ SELECT ok(NOT EXISTS (
       ), false)
     )
 ),'tenant_self_read, when present, matches one approved baseline with authenticated SELECT only');
+
+-- Historical 067 is protected. Verify successor coverage by table/operation
+-- instead of pinning old policy names, as authorized by the A3 compatibility
+-- migration 20261207180000:32-38,252-254,288-303.
+WITH expected AS (
+  SELECT tab, cmd FROM unnest(ARRAY['assets','kpi_snapshots','pumps','tanks','wells',
+    'faults','maintenance_work_orders','customers','invoices','meter_readings',
+    'meters','notifications','payments','tariffs','projects','tariff_tiers']) t(tab)
+  CROSS JOIN unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) o(cmd)
+  WHERE (tab,cmd) <> ('customers','DELETE')
+  UNION ALL VALUES ('ai_logs','SELECT'),('ai_logs','INSERT'),
+    ('audit_logs','SELECT'),('water_production_meters','SELECT')
+)
+SELECT is((SELECT count(*) FROM expected e WHERE
+  (SELECT count(*) FROM pg_policies p WHERE p.schemaname='public'
+    AND p.tablename=e.tab AND p.cmd=e.cmd AND p.permissive='PERMISSIVE')=1
+  AND EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
+    AND p.tablename=e.tab AND p.cmd=e.cmd AND p.permissive='PERMISSIVE'
+    AND p.roles=ARRAY['authenticated']::name[])
+  AND NOT EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
+    AND p.tablename=e.tab AND p.cmd='ALL' AND p.permissive='PERMISSIVE')
+),67::bigint,'Compatibility successor covers every required table operation once, authenticated only');
+
+-- 067: old update policy names were an inventory diagnostic, not the
+-- authority for whether all table-scoped updates have a write boundary.
+WITH expected(tab) AS (SELECT unnest(ARRAY['assets','customers','faults','field_tasks',
+ 'invoices','kpi_snapshots','maintenance_work_orders','meter_readings','meters',
+ 'notifications','payments','pumps','tanks','tariff_tiers','tariffs','wells']))
+SELECT is((SELECT count(*) FROM expected e WHERE
+  (SELECT count(*) FROM pg_policies p WHERE p.schemaname='public'
+    AND p.tablename=e.tab AND p.cmd='UPDATE' AND p.permissive='PERMISSIVE')=1
+  AND EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
+    AND p.tablename=e.tab AND p.cmd='UPDATE' AND p.permissive='PERMISSIVE'
+    AND p.roles=ARRAY['authenticated']::name[]
+    AND p.qual ~ 'mizan_can_write_project' AND p.with_check ~ 'mizan_can_write_project')
+  AND NOT EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
+    AND p.tablename=e.tab AND p.cmd='ALL' AND p.permissive='PERMISSIVE')
+),16::bigint,'All historical table-scoped UPDATE surfaces retain both write predicates without relying on obsolete names');
+
+SELECT ok(EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public'
+ AND tablename='service_interruptions' AND policyname='mizan_service_interruptions_select'
+ AND cmd='SELECT' AND roles=ARRAY['authenticated']::name[]
+ AND qual='private.mizan_can_access_project(project_id)'),
+ 'Protected service-interruption scoped read remains present');
+
+SELECT ok(EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='organizations'
+ AND policyname='sel_orgs' AND cmd='SELECT' AND qual='true')
+ AND EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='districts'
+ AND policyname='sel_districts' AND cmd='SELECT' AND qual='true')
+ AND EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='regions'
+ AND policyname='sel_regions' AND cmd='SELECT' AND qual='true'),
+ 'Approved reference SELECT policies retain historical predicates');
+
+SELECT ok(to_regprocedure('private.mizan_can_access_project(uuid)') IS NOT NULL
+ AND to_regprocedure('private.mizan_can_write_project(uuid,text,text)') IS NOT NULL
+ AND to_regprocedure('private.mizan_user_role()') IS NOT NULL
+ AND to_regprocedure('private.mizan_has_permission(text)') IS NOT NULL
+ AND to_regprocedure('private.mizan_is_platform_admin()') IS NOT NULL,
+ 'Five historical authorization helper signatures remain available');
+
+SELECT ok(NOT EXISTS(SELECT 1 FROM pg_policies WHERE schemaname='public'
+ AND tablename='customers' AND policyname='del_customers'),
+ 'Historical out-of-scope customer-delete policy is not recreated');
+
+-- Independently preserve the exact historical table/operation coverage,
+-- which is not identical to the successor migration's required-operation set.
+WITH expected(tab,cmd) AS (VALUES
+ ('ai_logs','SELECT'),('assets','DELETE'),('assets','INSERT'),('assets','SELECT'),
+ ('assets','UPDATE'),('audit_logs','SELECT'),('customers','INSERT'),('customers','SELECT'),
+ ('customers','UPDATE'),('faults','DELETE'),('faults','INSERT'),('faults','SELECT'),
+ ('faults','UPDATE'),('field_tasks','DELETE'),('field_tasks','INSERT'),('field_tasks','SELECT'),
+ ('field_tasks','UPDATE'),('invoices','DELETE'),('invoices','INSERT'),('invoices','SELECT'),
+ ('invoices','UPDATE'),('kpi_snapshots','DELETE'),('kpi_snapshots','INSERT'),('kpi_snapshots','SELECT'),
+ ('kpi_snapshots','UPDATE'),('maintenance_work_orders','DELETE'),('maintenance_work_orders','INSERT'),('maintenance_work_orders','SELECT'),
+ ('maintenance_work_orders','UPDATE'),('meter_readings','DELETE'),('meter_readings','INSERT'),('meter_readings','SELECT'),
+ ('meter_readings','UPDATE'),('meters','DELETE'),('meters','INSERT'),('meters','SELECT'),
+ ('meters','UPDATE'),('notifications','DELETE'),('notifications','INSERT'),('notifications','SELECT'),
+ ('notifications','UPDATE'),('payments','DELETE'),('payments','INSERT'),('payments','SELECT'),
+ ('payments','UPDATE'),('profiles','DELETE'),('projects','DELETE'),('pumps','DELETE'),
+ ('pumps','INSERT'),('pumps','SELECT'),('pumps','UPDATE'),('tanks','DELETE'),
+ ('tanks','INSERT'),('tanks','SELECT'),('tanks','UPDATE'),('tariff_tiers','DELETE'),
+ ('tariff_tiers','INSERT'),('tariff_tiers','SELECT'),('tariff_tiers','UPDATE'),('tariffs','DELETE'),
+ ('tariffs','INSERT'),('tariffs','SELECT'),('tariffs','UPDATE'),('wells','DELETE'),
+ ('wells','INSERT'),('wells','SELECT'),('wells','UPDATE')
+)
+SELECT is((SELECT count(*) FROM expected e WHERE
+  (SELECT count(*) FROM pg_policies p WHERE p.schemaname='public'
+   AND p.tablename=e.tab AND p.cmd=e.cmd AND p.permissive='PERMISSIVE')=1
+  AND EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
+   AND p.tablename=e.tab AND p.cmd=e.cmd AND p.permissive='PERMISSIVE'
+   AND p.roles=ARRAY['authenticated']::name[])
+  AND NOT EXISTS(SELECT 1 FROM pg_policies p WHERE p.schemaname='public'
+   AND p.tablename=e.tab AND p.cmd='ALL' AND p.permissive='PERMISSIVE')
+),67::bigint,'All 67 historical table-operation boundaries survive independently of policy names');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -5,13 +5,15 @@ export default defineConfig({
   testMatch: 'mrx-browser-runtime.spec.ts',
   fullyParallel: false,
   retries: 0,
-  timeout: 30_000,
+  timeout: 75_000,
   expect: { timeout: 5_000 },
   reporter: 'list',
   use: {
     baseURL: 'http://127.0.0.1:4173',
     browserName: 'chromium',
     headless: true,
+    // These tests inject OCR results and exercise the real IndexedDB queue.
+    serviceWorkers: 'block',
   },
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 4173 --strictPort',

@@ -18,7 +18,6 @@ export interface ReusableInterruptionEvidenceFile {
 
 export interface PrepareInterruptionEvidenceUploadInput {
   getPending: () => Promise<PendingInterruptionEvidenceUpload | null>;
-  cancel: (intentId: string) => Promise<void>;
   create: () => Promise<InterruptionEvidenceUploadIntent>;
   markStarted: (intentId: string) => Promise<void>;
   upload: (objectPath: string, file: File) => Promise<void>;
@@ -52,7 +51,7 @@ export async function prepareInterruptionEvidenceUpload(
   }
 
   if (pending) {
-    await input.cancel(pending.intent.id);
+    throw new Error('INTERRUPTION_PENDING_EVIDENCE_REQUIRES_RECONCILIATION');
   }
 
   const intent = await input.create();

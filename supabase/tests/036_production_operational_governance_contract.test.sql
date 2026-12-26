@@ -44,6 +44,7 @@ SELECT ok(NOT EXISTS (
     ('mizan_monthly_maintenance_report(uuid,date)'),
     ('mizan_create_customer_with_meter(uuid,text,text,text,text,text,integer,date,text,text,text,integer,text)'),
     ('mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text)'),
+    ('mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)'),
     ('mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text)'),
     ('mizan_create_subtenant(text,text,text)'),
     ('mizan_provision_subtenant_auto(uuid,text,text,text,text,text,text,numeric,text,text,integer,numeric,numeric,text,date,uuid,jsonb)')
@@ -61,7 +62,7 @@ SELECT ok(NOT EXISTS (
     ('mizan_close_work_order(uuid,text)'),
     ('mizan_maintenance_report(uuid,date,date)'),
     ('mizan_create_customer_with_meter(uuid,text,text,text,text,text,integer,text,text,text,integer,text)'),
-    ('mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)'),
+    ('mizan_submit_verified_production_capture(text,text)'),
     ('mizan_provision_taiz_subtenant(text,text,text,text,text,text,numeric,text,text,integer,numeric,text,date,uuid,jsonb)')
   ) AS successor(signature)
   WHERE has_function_privilege('authenticated',to_regprocedure('public.' || successor.signature),'EXECUTE') IS NOT TRUE

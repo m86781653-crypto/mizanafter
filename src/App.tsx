@@ -104,5 +104,22 @@ function AuthedApp(){
   </Layout></ProjectProvider>;
 }
 
-function App(){return <AuthProvider><AuthedApp/></AuthProvider>}
+function App() {
+  // A cold start has no server-validated authorization in this runtime.
+  const [startedOffline] = useState(() => !navigator.onLine);
+  if (startedOffline) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-neutral-50 p-4">
+        <section className="card max-w-md p-6 space-y-4">
+          <h1 className="text-lg font-bold">يلزم الاتصال للتحقق من الوصول</h1>
+          <p>اتصل بالإنترنت ثم أعد التحقق. تبقى القراءات والصور المحفوظة على الجهاز.</p>
+          <button type="button" className="btn-primary" onClick={() => window.location.reload()}>
+            إعادة التحقق
+          </button>
+        </section>
+      </main>
+    );
+  }
+  return <AuthProvider><AuthedApp/></AuthProvider>;
+}
 export default App;

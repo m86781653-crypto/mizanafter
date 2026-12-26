@@ -139,13 +139,18 @@ async function mount(
         body: uploadCase === 'match' ? photoBytes : Buffer.from('different evidence'),
       });
     }
-    if (url.pathname === '/rest/v1/rpc/mizan_submit_production_capture_v2') {
-      submissions.push(request.postDataJSON());
-      return route.fulfill({ headers, json: { reading_id: 'reading', cycle_id: 'cycle', production_m3: null } });
+    if (url.pathname === '/functions/v1/mizan-subscriber-capture') {
+      const body = request.postDataJSON();
+      submissions.push(body);
+      return route.fulfill({ headers, json: {
+        reading_id: 'reading', cycle_id: 'cycle', production_m3: null,
+        capture_id: body.capture.capture_id, project_id: body.capture.project_id,
+        meter_id: body.capture.meter_id, evidence_sha256: body.evidence_sha256,
+      } });
     }
     return route.abort();
   });
-  await page.goto(origin);
+  await page.goto(origin, { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('water-production-readiness')).toHaveAttribute('data-readiness', 'ready');
   return { uploads, downloads, submissions };
 }
@@ -203,9 +208,9 @@ for (const [uploadCase, expectedStatus, confidence] of [
     if (expectedStatus === 'synced') {
       expect(backend.submissions).toHaveLength(1);
       expect(backend.submissions[0]).toMatchObject({
-        p_client_capture_id: record.client_capture_id, p_image_url: path,
-        p_evidence_sha256: createHash('sha256').update(photoBytes).digest('hex'),
-        p_ai_confidence: confidence, p_gps_lat: null, p_gps_lng: null, p_gps_accuracy: null,
+        kind: 'production', evidence_sha256: createHash('sha256').update(photoBytes).digest('hex'),
+        capture: { capture_id: record.client_capture_id, project_id: project, meter_id: meter,
+          extension: 'png', ai_confidence: confidence, gps_lat: null, gps_lng: null, gps_accuracy: null },
       });
     } else {
       expect(backend.submissions).toHaveLength(0);
@@ -214,6 +219,35 @@ for (const [uploadCase, expectedStatus, confidence] of [
     }
   });
 }
+
+test('a start receipt with a stop volume keeps the capture and evidence unresolved', async ({ page }) => {
+  const backend = await mount(page);
+  await page.route('https://test.supabase.co/functions/v1/mizan-subscriber-capture', async route => {
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'POST, OPTIONS',
+    };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const body = route.request().postDataJSON();
+    backend.submissions.push(body);
+    return route.fulfill({
+      headers,
+      json: { reading_id: 'reading', cycle_id: 'cycle', production_m3: 12.5,
+        capture_id: body.capture.capture_id, project_id: body.capture.project_id,
+        meter_id: body.capture.meter_id, evidence_sha256: body.evidence_sha256 },
+    });
+  });
+  await capture(page, 95);
+  await start(page).click();
+  await expect.poll(async () => (await snapshot(page))[0]).toMatchObject({
+    status: 'unresolved',
+    phase: 'start',
+    hasPhoto: true,
+  });
+  expect(backend.submissions).toHaveLength(1);
+  expect(await photoCount(page)).toBe(1);
+});
 
 async function photoCount(page: Page) {
   return page.evaluate(() => new Promise<number>((resolve, reject) => {

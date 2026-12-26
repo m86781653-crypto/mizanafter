@@ -74,7 +74,13 @@ async function routeFieldApi(page: Page, beforeProfile?: Promise<void>, role: 'p
         recorded_consumption_m3:10,data_quality:{water_balance_is_comparable:true}},
       assets:[{active:0,down:0,total:0},{active:0,down:0,total:0},{active:0,down:0,total:0}],
     }]});
-    if (resource === 'projects') return route.fulfill({ json: [project] });
+    if (resource === 'projects') {
+      if (role === 'central_governance') {
+        expect(url.searchParams.get('directory_tenant.parent_tenant_id')).toBe('eq.' + project.tenant_id);
+        expect(url.searchParams.get('directory_tenant.tenant_type')).toBe('eq.sub_tenant');
+      }
+      return route.fulfill({ json: url.searchParams.get('id') === 'gt.' + project.id ? [] : [project] });
+    }
     if (resource === 'tanks') return route.fulfill({ json: [{
       id: 'tank-pr-b', project_id: project.id, code: 'T-01', name_ar: 'الخزان الأول',
       capacity_m3: 100, current_level_m3: 40, full_water_height_m: 5, status: 'operational',

@@ -51,6 +51,7 @@ const fakeSyncState: {
   refreshes: number;
   refreshFails: boolean;
   recoverAfterRefresh: boolean;
+  substituteReceiptDigest: boolean;
 } = {
   queue: [],
   blobs: new Map(),
@@ -65,7 +66,7 @@ const fakeSyncState: {
   rpcResponseLost: false,
   loseUploadResponse: false,
   loseRpcResponse: false,
-  rpcStatus: null, refreshes: 0, refreshFails: false, recoverAfterRefresh: false,
+  rpcStatus: null, refreshes: 0, refreshFails: false, recoverAfterRefresh: false, substituteReceiptDigest: false,
 };
 
 mock.module("./mirrorOfflineDb", () => ({
@@ -138,22 +139,30 @@ mock.module("@supabase/supabase-js", () => ({
         },
       }),
     },
-    rpc: async (_name: string, args: Record<string, unknown>) => {
-      const captureId = String(args.p_client_capture_id);
-      fakeSyncState.rpcCalls.push(captureId);
-      fakeSyncState.readingDates.push(args.p_reading_date);
-      if (fakeSyncState.rpcStatus && !(fakeSyncState.refreshes && fakeSyncState.recoverAfterRefresh)) {
-        return { data: null, error: { message: "test RPC rejection" }, status: fakeSyncState.rpcStatus };
-      }
-      const existing = fakeSyncState.serverRows.get(captureId);
-      if (existing) return { data: existing, error: null };
-      const row = { id: `server-row-${fakeSyncState.serverRows.size + 1}`, client_capture_id: captureId };
-      fakeSyncState.serverRows.set(captureId, row);
-      if (fakeSyncState.loseRpcResponse && !fakeSyncState.rpcResponseLost) {
-        fakeSyncState.rpcResponseLost = true;
-        return { data: null, error: { message: "request timed out" } };
-      }
-      return { data: row, error: null };
+    functions: {
+      invoke: async (name: string, options: { body: { capture: Record<string, unknown>; evidence_sha256: string } }) => {
+        expect(name).toBe("mizan-subscriber-capture");
+        const { capture, evidence_sha256 } = options.body;
+        const captureId = String(capture.capture_id);
+        fakeSyncState.rpcCalls.push(captureId);
+        fakeSyncState.readingDates.push(capture.reading_date);
+        if (fakeSyncState.rpcStatus && !(fakeSyncState.refreshes && fakeSyncState.recoverAfterRefresh)) {
+          return { data: null, error: { context: Response.json({ error: "test RPC rejection" }, { status: fakeSyncState.rpcStatus }) } };
+        }
+        let row = fakeSyncState.serverRows.get(captureId);
+        if (!row) {
+          row = { id: "00000000-0000-4000-8000-" + String(fakeSyncState.serverRows.size + 1).padStart(12, "0"), client_capture_id: captureId };
+          fakeSyncState.serverRows.set(captureId, row);
+          if (fakeSyncState.loseRpcResponse && !fakeSyncState.rpcResponseLost) {
+            fakeSyncState.rpcResponseLost = true;
+            return { data: null, error: { message: "request timed out" } };
+          }
+        }
+        return {
+          data: { ...capture, status: "accepted", reading_id: row.id, evidence_sha256: fakeSyncState.substituteReceiptDigest ? "0".repeat(64) : evidence_sha256 },
+          error: null,
+        };
+      },
     },
   }),
 }));
@@ -307,6 +316,20 @@ describe("meter reading lifecycle contracts", () => {
     expect(fakeSyncState.uploadedPaths.size).toBe(1);
     expect(fakeSyncState.queue[0]?.status).toBe("synced");
     expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(false);
+  });
+
+  test("a receipt for different evidence cannot acknowledge the queue or delete the photo", async () => {
+    resetFakeSync("definitive-rejection");
+    fakeSyncState.rpcStatus = null;
+    fakeSyncState.substituteReceiptDigest = true;
+    try {
+      const { syncPendingReadings } = await syncModulePromise;
+      expect(await syncPendingReadings(true)).toEqual({ synced: 0, failed: 1 });
+      expect(fakeSyncState.queue[0]?.status).toBe("failed");
+      expect(fakeSyncState.blobs.has("stable-capture-id")).toBe(true);
+    } finally {
+      fakeSyncState.substituteReceiptDigest = false;
+    }
   });
 
   test("definitive business rejection retains local evidence for controlled recovery", async () => {
@@ -562,8 +585,9 @@ describe("meter reading lifecycle contracts", () => {
     expect(upload).toContain("upload(path, blob");
     expect(upload).toContain('if (errorStatus(error) !== 409 && !("statusCode" in error && String(error.statusCode) === "409")) throw error;');
     expect(upload).toContain("await verifyExistingEvidence(item, blob, client, ownerUserId, path)");
-    expect(sendReading).toContain("p_client_capture_id: item.clientId");
-    expect(sendReading).toContain("p_image_url: imagePath");
+    expect(sendReading).toContain("capture_id: item.clientId");
+    expect(sendReading).toContain('client.functions.invoke("mizan-subscriber-capture"');
+    expect(sendReading).toContain("data.evidence_sha256 !== evidenceSha256");
     expect(sendReading).not.toContain("supabase.storage.from('meter-readings').remove");
   });
 

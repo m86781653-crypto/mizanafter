@@ -49,9 +49,12 @@ select is(
   'anonymous users cannot create interruption evidence intents'
 );
 select is(
-  has_function_privilege('authenticated','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
+  NOT has_function_privilege('authenticated','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE')
+  AND has_function_privilege('authenticated','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
+  AND NOT has_function_privilege('anon','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
+  AND NOT has_function_privilege('service_role','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE'),
   true,
-  'authenticated can finalize intents through the governed RPC'
+  'Verified successor is authenticated-only and mizan_finalize_interruption_evidence_upload_intent is internal'
 );
 select is(
   has_function_privilege('anon','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
@@ -135,9 +138,12 @@ select is(
 );
 
 select is(
-  has_function_privilege('authenticated','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE'),
+  NOT has_function_privilege('authenticated','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE')
+  AND has_function_privilege('authenticated','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
+  AND NOT has_function_privilege('anon','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
+  AND NOT has_function_privilege('service_role','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE'),
   true,
-  'legacy interruption capture RPC remains available to authenticated clients'
+  'Verified successor is authenticated-only and mizan_capture_interruption_meter_reading is internal'
 );
 select is(
   has_function_privilege('anon','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE'),
@@ -151,9 +157,12 @@ select is(
 );
 
 select is(
-  has_function_privilege('authenticated','public.mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)','EXECUTE'),
+  NOT has_function_privilege('authenticated','public.mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)','EXECUTE')
+  AND has_function_privilege('authenticated','public.mizan_submit_verified_production_capture(text,text)','EXECUTE')
+  AND NOT has_function_privilege('anon','public.mizan_submit_verified_production_capture(text,text)','EXECUTE')
+  AND NOT has_function_privilege('service_role','public.mizan_submit_verified_production_capture(text,text)','EXECUTE'),
   true,
-  'staged interruption capture retains the authenticated water-production RPC path'
+  'Verified successor is authenticated-only and mizan_capture_water_production_reading is internal'
 );
 select is(
   has_function_privilege('service_role','public.mizan_capture_water_production_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,text,text,numeric,text)','EXECUTE'),

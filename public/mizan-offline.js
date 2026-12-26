@@ -1,4 +1,4 @@
-const CACHE = 'mizan-offline-v5';
+const CACHE = 'mizan-offline-v7';
 const APP_SHELL = ['/', '/index.html'];
 
 const OCR_ASSETS = {
@@ -20,14 +20,26 @@ async function cacheOcrAssets(cache) {
   // Bound concurrent Wasm/language downloads on constrained connections.
   // Installation still requires every pinned asset. Never publish a partial cache.
   const entries = Object.entries(OCR_ASSETS).values();
+  // Stop scheduling assets on the first error. Wait for the other worker
+  // before rejecting install so no cache writes outlive the event.
+  let failed = false;
+  let failure;
   async function download() {
-    for (const [localPath, remoteUrl] of entries) {
-      const response = await fetch(remoteUrl, { mode: 'cors', cache: 'no-cache' });
-      if (!response.ok) throw new Error('OCR_OFFLINE_ASSETS_INCOMPLETE');
-      await cache.put(new Request(new URL(localPath, self.location.origin)), response);
+    try {
+      for (const [localPath, remoteUrl] of entries) {
+        if (failed) return;
+        const response = await fetch(remoteUrl, { mode: 'cors', cache: 'no-cache' });
+        if (failed) return;
+        if (!response.ok) throw new Error('OCR_OFFLINE_ASSETS_INCOMPLETE');
+        await cache.put(new Request(new URL(localPath, self.location.origin)), response);
+      }
+    } catch (error) {
+      if (!failed) failure = error;
+      failed = true;
     }
   }
   await Promise.all([download(), download()]);
+  if (failed) throw failure;
 }
 
 self.addEventListener('install', (event) => {
@@ -58,15 +70,27 @@ self.addEventListener('fetch', (event) => {
     const isNavigation = event.request.mode === 'navigate' || event.request.destination === 'document';
 
     if (isNavigation) {
-      event.respondWith(
-        fetch(event.request)
-          .then((response) => {
-            const copy = response.clone();
-            void caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
-            return response;
-          })
-          .catch(() => caches.match('/index.html'))
-      );
+      const cacheKey = '/index.html';
+      const online = fetch(event.request);
+      const canRefreshShell = !url.search && APP_SHELL.includes(url.pathname);
+      if (canRefreshShell) {
+        // Keep the worker alive through the write without delaying the response.
+        event.waitUntil(online.then(async (response) => {
+          if (response.status !== 200 || response.redirected ||
+              !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '')) return;
+          const copy = response.clone();
+          const cache = await caches.open(CACHE);
+          await cache.put(cacheKey, copy);
+        }).catch(() => {
+          // Retain the previous shell if the network or cache write fails.
+        }));
+      }
+      event.respondWith(online.catch(async (error) => {
+        const cache = await caches.open(CACHE);
+        const shell = await cache.match(cacheKey);
+        if (!shell) throw error;
+        return shell;
+      }));
       return;
     }
 

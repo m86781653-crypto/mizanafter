@@ -1,5 +1,5 @@
 begin;
-select plan(11);
+select plan(12);
 
 -- SEC-N01: effective privileges and resolution.
 SELECT ok(not exists (
@@ -7,8 +7,36 @@ SELECT ok(not exists (
   where n.nspname in ('public','private') and p.prosecdef
     and (not coalesce(p.proconfig @> array['search_path=""'],false)
          or has_function_privilege('anon',p.oid,'EXECUTE')
-         or has_function_privilege('service_role',p.oid,'EXECUTE'))
-), 'Every definer has an empty path and denies anonymous and service execution');
+         or (has_function_privilege('service_role',p.oid,'EXECUTE') and not coalesce((
+     p.oid in (
+       'public.get_user_tenant_id()'::regprocedure,
+       'public.is_main_tenant_user()'::regprocedure,
+       'public.is_tenant_manager()'::regprocedure,
+       'public.validate_meter_reading_invariants()'::regprocedure
+     )
+     and p.proowner='postgres'::regrole
+     and p.proacl @> array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and p.proacl <@ array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+   ),false)))
+), 'Every definer has an empty path, denies anonymous execution and permits only the recorded service exceptions');
+
+-- G8-P1-TICKET-01; PR183_CLOSURE_2026-12-22.md:18-26.
+-- The approved service exceptions must match the exact recorded ACL and owner.
+SELECT is((select count(*) from pg_catalog.pg_proc p
+  where p.prosecdef and coalesce(p.proconfig @> array['search_path=""'],false)
+    and not has_function_privilege('anon',p.oid,'EXECUTE')
+    and p.oid in (
+       'public.get_user_tenant_id()'::regprocedure,
+       'public.is_main_tenant_user()'::regprocedure,
+       'public.is_tenant_manager()'::regprocedure,
+       'public.validate_meter_reading_invariants()'::regprocedure
+     )
+     and p.proowner='postgres'::regrole
+     and p.proacl @> array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and p.proacl <@ array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+), 4::bigint, 'Four recorded historical service grants match their exact approved boundary');
 
 -- Existing RLS (022, 068) and invoker dependencies. New signatures fail this gate.
 SELECT ok(not exists (

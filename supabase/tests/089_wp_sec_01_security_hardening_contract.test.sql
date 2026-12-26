@@ -1,6 +1,6 @@
 -- WP-SEC-01. Fixtures are local. Actual SQL roles exercise the RPCs and policies.
 BEGIN;
-SELECT plan(56);
+SELECT plan(57);
 
 -- SEC-N01: effective privileges and resolution.
 SELECT ok(not exists (
@@ -8,8 +8,36 @@ SELECT ok(not exists (
   where n.nspname in ('public','private') and p.prosecdef
     and (not coalesce(p.proconfig @> array['search_path=""'],false)
          or has_function_privilege('anon',p.oid,'EXECUTE')
-         or has_function_privilege('service_role',p.oid,'EXECUTE'))
-), 'Every definer has an empty path and denies anonymous and service execution');
+         or (has_function_privilege('service_role',p.oid,'EXECUTE') and not coalesce((
+     p.oid in (
+       'public.get_user_tenant_id()'::regprocedure,
+       'public.is_main_tenant_user()'::regprocedure,
+       'public.is_tenant_manager()'::regprocedure,
+       'public.validate_meter_reading_invariants()'::regprocedure
+     )
+     and p.proowner='postgres'::regrole
+     and p.proacl @> array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and p.proacl <@ array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+   ),false)))
+), 'Every definer has an empty path, denies anonymous execution and permits only the recorded service exceptions');
+
+-- G8-P1-TICKET-01; PR183_CLOSURE_2026-12-22.md:18-26.
+-- The approved service exceptions must match the exact recorded ACL and owner.
+SELECT is((select count(*) from pg_catalog.pg_proc p
+  where p.prosecdef and coalesce(p.proconfig @> array['search_path=""'],false)
+    and not has_function_privilege('anon',p.oid,'EXECUTE')
+    and p.oid in (
+       'public.get_user_tenant_id()'::regprocedure,
+       'public.is_main_tenant_user()'::regprocedure,
+       'public.is_tenant_manager()'::regprocedure,
+       'public.validate_meter_reading_invariants()'::regprocedure
+     )
+     and p.proowner='postgres'::regrole
+     and p.proacl @> array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and p.proacl <@ array['postgres=X/postgres','service_role=X/postgres']::aclitem[]
+     and not has_function_privilege('authenticated',p.oid,'EXECUTE')
+), 4::bigint, 'Four recorded historical service grants match their exact approved boundary');
 
 -- Existing RLS (022, 068) and invoker dependencies. New signatures fail this gate.
 SELECT ok(not exists (
@@ -128,6 +156,17 @@ SELECT set_config('sec.intent',(SELECT id::text FROM public.interruption_evidenc
 INSERT INTO storage.objects(bucket_id,name,owner_id,metadata)
 SELECT 'meter-readings',object_path,actor_user_id::text,'{"size":128,"mimetype":"image/png"}'
 FROM public.interruption_evidence_upload_intents WHERE id=current_setting('sec.intent')::uuid;
+select case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as identity_key \gset
+with envelope as (
+ select jsonb_build_object('version',2,'kind','interruption','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008904',
+ 'object_id',o.id,'evidence_sha256',repeat('a',64),'serial','G8SERIAL','observed_reading',i.reading_value::text,
+ 'capture',jsonb_build_object('intent_id',current_setting('sec.intent')))::text body from storage.objects o join public.interruption_evidence_upload_intents i on i.object_path=o.name where i.id=current_setting('sec.intent')::uuid and o.bucket_id='meter-readings'
+)
+select set_config('sec.peer.body',body,true) is not null,set_config('sec.peer.mac',encode(extensions.hmac(
+ convert_to('mizan-meter-identity-v2|'||body,'UTF8'),decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from envelope cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
 INSERT INTO public.payments(id,project_id,invoice_id,customer_id,receipt_number,amount,approval_status,recorded_by)
 VALUES ('00000000-0000-4000-8000-000000008946','00000000-0000-4000-8000-000000008903','00000000-0000-4000-8000-000000008909','00000000-0000-4000-8000-000000008905','SEC-089',10,'pending','00000000-0000-4000-8000-000000008943');
 INSERT INTO public.meter_readings(id,project_id,meter_id,customer_id,reading_value,reading_date,status,quality_review_status)
@@ -171,8 +210,8 @@ SELECT throws_ok($$select public.mizan_claim_interruption_evidence_upload_cleanu
  'P0001','EVIDENCE_INTENT_NOT_FOUND','Local peer cannot claim another uploader intent');
 SELECT throws_ok($$select public.mizan_mark_interruption_evidence_upload_started(current_setting('sec.intent')::uuid)$$,
  'P0001','EVIDENCE_INTENT_NOT_FOUND','Local peer cannot start another upload');
-SELECT throws_ok($$select public.mizan_finalize_interruption_evidence_upload_intent(current_setting('sec.intent')::uuid)$$,
- 'P0001','EVIDENCE_INTENT_NOT_FOUND','Local peer cannot finalize another upload');
+SELECT throws_ok($$select public.mizan_finalize_verified_interruption_evidence(current_setting('sec.peer.body'),current_setting('sec.peer.mac'))$$,
+ '42501','INTERRUPTION_EVIDENCE_FORBIDDEN','Local peer cannot finalize another upload even with a fixture-signed request');
 SELECT throws_ok($$select * from public.interruption_evidence_upload_intents$$,'42501',null,'No direct intent access');
 SELECT throws_ok($$update public.interruption_evidence_upload_intents set status='cancelled'$$,'42501',null,'No direct intent mutation');
 SELECT is((select count(*) from storage.objects where name like '00000000-0000-4000-8000-000000008903/%/_staged/orphan.png'),0::bigint,'Local peer cannot read staged object');

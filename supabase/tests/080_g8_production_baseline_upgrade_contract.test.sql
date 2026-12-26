@@ -67,7 +67,11 @@ SELECT ok(
   'the intent table has no direct API permissions'
 );
 SELECT ok(
-  has_function_privilege('authenticated','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE')
+  NOT has_function_privilege('authenticated','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE')
+    AND NOT has_function_privilege('authenticated','public.mizan_capture_interruption_meter_reading(uuid,numeric,timestamptz,text,numeric,numeric,numeric,text,text,text,numeric,text)','EXECUTE')
+    AND has_function_privilege('authenticated','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
+    AND NOT has_function_privilege('service_role','public.mizan_finalize_verified_interruption_evidence(text,text)','EXECUTE')
     AND NOT has_function_privilege('anon','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE')
     AND NOT has_function_privilege('service_role','public.mizan_finalize_interruption_evidence_upload_intent(uuid)','EXECUTE'),
   'staged finalization is available only to governed clients'
@@ -81,8 +85,8 @@ SELECT is((
       'mizan_get_pending_interruption_evidence_upload',
       'mizan_get_interruption_evidence_upload_intent',
       'mizan_cancel_interruption_evidence_upload_intent',
-      'mizan_finalize_interruption_evidence_upload_intent',
-      'mizan_capture_interruption_meter_reading',
+      'mizan_finalize_verified_interruption_evidence',
+      'mizan_interruption_identity_object',
       'mizan_claim_interruption_evidence_upload_cleanup',
       'mizan_complete_interruption_evidence_upload_cleanup',
       'mizan_fail_interruption_evidence_upload_cleanup'
@@ -122,12 +126,24 @@ SELECT ok(private.mizan_interruption_evidence_upload_allowed(current_setting('g8
   'the active assigned operator can upload to the exact staged path');
 INSERT INTO storage.objects(bucket_id,name,owner_id,metadata) VALUES
  ('meter-readings', current_setting('g8prod.intent')::jsonb->>'object_path',auth.uid()::text,'{"size":128,"mimetype":"image/png"}');
-SELECT set_config('g8prod.result',public.mizan_finalize_interruption_evidence_upload_intent(
-  (current_setting('g8prod.intent')::jsonb->>'id')::uuid)::text,true);
+RESET ROLE;
+select case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as identity_key \gset
+with envelope as (
+ select jsonb_build_object('version',2,'kind','interruption','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id',o.owner_id,
+ 'object_id',o.id,'evidence_sha256',repeat('a',64),'serial','G8SERIAL','observed_reading','500',
+ 'capture',jsonb_build_object('intent_id',current_setting('g8prod.intent')::jsonb->>'id'))::text body from storage.objects o where o.name=current_setting('g8prod.intent')::jsonb->>'object_path' and o.bucket_id='meter-readings'
+)
+select set_config('g8prod.signed.body',body,true) is not null,set_config('g8prod.signed.mac',encode(extensions.hmac(
+ convert_to('mizan-meter-identity-v2|'||body,'UTF8'),decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from envelope cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
+SET LOCAL ROLE authenticated;
+SELECT set_config('g8prod.result',public.mizan_finalize_verified_interruption_evidence(current_setting('g8prod.signed.body'),current_setting('g8prod.signed.mac'))::text,true);
 SELECT is(current_setting('g8prod.result')::jsonb->>'status','committed','staged evidence finalizes successfully');
 SELECT is((current_setting('g8prod.result')::jsonb#>>'{capture,captured_at}')::timestamptz,
   now(),'the finalized RPC returns the authoritative server capture time');
-SELECT is(public.mizan_finalize_interruption_evidence_upload_intent((current_setting('g8prod.intent')::jsonb->>'id')::uuid)->>'reading_id',
+SELECT is(public.mizan_finalize_verified_interruption_evidence(current_setting('g8prod.signed.body'),current_setting('g8prod.signed.mac'))->>'reading_id',
   current_setting('g8prod.result')::jsonb->>'reading_id','retry after lost response returns the original evidence');
 SELECT ok(NOT private.mizan_interruption_evidence_cleanup_allowed(current_setting('g8prod.intent')::jsonb->>'object_path'),
   'committed staged evidence cannot be cleaned up');

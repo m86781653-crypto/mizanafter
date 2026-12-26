@@ -92,7 +92,6 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     const calls: string[] = [];
     const intent = await prepareInterruptionEvidenceUpload({
       getPending: async () => { calls.push("get"); return pending(); },
-      cancel: async () => { calls.push("cancel"); },
       create: async () => { calls.push("create"); return { id: "new", object_path: "new/path", expected_size: 123, expected_content_type: "image/jpeg" }; },
       markStarted: async () => { calls.push("mark"); },
       upload: async () => { calls.push("upload"); },
@@ -102,23 +101,17 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     expect(calls).toEqual(["get"]);
   });
 
-  test("cancels a previous intent before creating and uploading a replacement", async () => {
+  test("does not cancel or replace unresolved evidence when a different photo is selected", async () => {
     const calls: string[] = [];
     const file = { size: 123, type: "image/jpeg" } as File;
-    const intent = await prepareInterruptionEvidenceUpload({
+    await expect(prepareInterruptionEvidenceUpload({
       getPending: async () => { calls.push("get"); return pending({ object_exists: false, object_valid: false }); },
-      cancel: async (id) => { calls.push("cancel:" + id); },
-      create: async () => { calls.push("create"); return { id: "intent-2", object_path: "new/path", expected_size: 123, expected_content_type: "image/jpeg" }; },
-      markStarted: async (id) => { calls.push("mark:" + id); },
-      upload: async (path, uploadedFile) => {
-        expect(path).toBe("new/path");
-        expect(uploadedFile).toBe(file);
-        calls.push("upload");
-      },
+      create: async () => { throw new Error("unexpected create"); },
+      markStarted: async () => { throw new Error("unexpected mark"); },
+      upload: async () => { throw new Error("unexpected upload"); },
       file,
-    });
-    expect(intent.id).toBe("intent-2");
-    expect(calls).toEqual(["get", "cancel:intent-1", "create", "mark:intent-2", "upload"]);
+    })).rejects.toThrow("INTERRUPTION_PENDING_EVIDENCE_REQUIRES_RECONCILIATION");
+    expect(calls).toEqual(["get"]);
   });
 
   test("retries the same in-flight upload to its original path after an ambiguous mark response", async () => {
@@ -126,7 +119,6 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     const file = { size: 123, type: "image/jpeg" } as File;
     const intent = await prepareInterruptionEvidenceUpload({
       getPending: async () => { calls.push("get"); return pending({ object_exists: false, object_valid: false }); },
-      cancel: async () => { calls.push("cancel"); },
       create: async () => { calls.push("create"); return { id: "new", object_path: "new/path", expected_size: 123, expected_content_type: "image/jpeg" }; },
       markStarted: async (id) => { calls.push("mark:" + id); },
       upload: async (path, uploadedFile) => {
@@ -146,7 +138,6 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     const file = { size: 123, type: "image/jpeg" } as File;
     const intent = await prepareInterruptionEvidenceUpload({
       getPending: async () => { calls.push("get"); return pending(); },
-      cancel: async () => { calls.push("cancel"); },
       create: async () => { calls.push("create"); return { id: "new", object_path: "new/path", expected_size: 123, expected_content_type: "image/jpeg" }; },
       markStarted: async () => { calls.push("mark"); },
       upload: async () => { calls.push("upload"); },
@@ -161,7 +152,6 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     const calls: string[] = [];
     await expect(prepareInterruptionEvidenceUpload({
       getPending: async () => { calls.push("get"); return pending({ object_exists: false, object_valid: false }); },
-      cancel: async () => { calls.push("cancel"); },
       create: async () => { calls.push("create"); return { id: "new", object_path: "new/path", expected_size: 123, expected_content_type: "image/jpeg" }; },
       markStarted: async () => { calls.push("mark"); },
       upload: async () => { calls.push("upload"); },
@@ -175,7 +165,6 @@ describe("interruption evidence ambiguous-outcome recovery", () => {
     const file = { size: 123, type: "image/jpeg" } as File;
     await expect(prepareInterruptionEvidenceUpload({
       getPending: async () => { calls.push("get"); return null; },
-      cancel: async () => { calls.push("cancel"); },
       create: async () => { calls.push("create"); return { id: "intent-3", object_path: "new/path", expected_size: 123, expected_content_type: "image/jpeg" }; },
       markStarted: async () => { calls.push("mark"); },
       upload: async () => { calls.push("upload"); throw new Error("upload response lost"); },

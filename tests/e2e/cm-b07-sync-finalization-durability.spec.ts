@@ -30,7 +30,7 @@ test.afterAll(async () => { await server?.close(); });
 async function openHarness(page: Page) {
   const origin = new URL(server.resolvedUrls!.local[0]).origin;
   const uploadPaths: string[] = [];
-  const captures: Array<{ p_client_capture_id: string }> = [];
+  const captures: Array<{ capture_id: string }> = [];
   await page.route('**/*', route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -49,10 +49,10 @@ async function openHarness(page: Page) {
       uploadPaths.push(url.pathname);
       return route.fulfill({ headers, json: { Key: url.pathname } });
     }
-    if (url.pathname === '/rest/v1/rpc/mrx_capture_meter_reading' && request.method() === 'POST') {
-      const capture = request.postDataJSON();
+    if (url.pathname === '/functions/v1/mizan-subscriber-capture' && request.method() === 'POST') {
+      const { capture, evidence_sha256 } = request.postDataJSON();
       captures.push(capture);
-      return route.fulfill({ headers, json: { id: 'server-reading', client_capture_id: capture.p_client_capture_id } });
+      return route.fulfill({ headers, json: { ...capture, status: 'accepted', reading_id: '00000000-0000-4000-8000-000000000099', evidence_sha256 } });
     }
     return route.abort();
   });
@@ -121,7 +121,7 @@ test('CM-T13 a photo cleanup abort preserves the synced reading and successful s
   expect(outcome.photoRetained).toBe(true);
   expect(uploadPaths).toHaveLength(1);
   expect(captures).toHaveLength(1);
-  expect(captures[0].p_client_capture_id).toBe(outcome.clientId);
+  expect(captures[0].capture_id).toBe(outcome.clientId);
   expect(await Promise.all(cleanupWarning.args().map(arg => arg.jsonValue()))).toEqual([
     'Synced reading photo cleanup failed', { clientId: outcome.clientId },
   ]);

@@ -95,15 +95,36 @@ select ok(exists (
     and (s.doc #>> '{carry_forward,receivables,0,source_invoice_id}')::uuid = i.id
 ), '04: closing total and carry-forward use the live ledger even when the newest invoice differs');
 
+-- Local synthetic signed evidence; no legacy grant and no real user data.
+select case when exists (select from vault.decrypted_secrets where name='mizan_subscriber_evidence_hmac')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_subscriber_evidence_hmac') is not null end as receipt_key \gset
+select case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as identity_key \gset
+insert into storage.objects(id,bucket_id,name,owner_id)
+select '00000000-0000-4000-8000-000000008750','meter-readings',m.project_id||'/'||m.id||'/00000000-0000-4000-8000-000000008725.png','00000000-0000-4000-8000-000000008706'
+from public.meters m where m.id='00000000-0000-4000-8000-000000008711';
+with envelope as (
+ select jsonb_build_object('version',2,'kind','subscriber','key_id','fixture',
+  'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000008706',
+  'object_id','00000000-0000-4000-8000-000000008750','evidence_sha256',encode(extensions.digest('test087-synthetic-fixture','sha256'),'hex'),
+  'serial','BILL087','observed_reading','50','capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000008725',
+  'project_id',m.project_id,'meter_id',m.id,'customer_id',c.id,
+  'meter_revision',m.subscriber_capture_revision,'customer_revision',c.subscriber_capture_revision,
+  'extension','png','reading_value',50,'reading_date','2025-02-02 08:00Z','reading_method','photo',
+  'ai_extracted_value',50,'ai_confidence',95,'ai_model','test','detected_serial','BILL087'))::text as body
+ from public.meters m join public.customers c on c.id=m.customer_id where m.id='00000000-0000-4000-8000-000000008711'
+)
+select set_config('test087.body',body,true) is not null,set_config('test087.mac',encode(extensions.hmac(
+ convert_to('mizan-meter-identity-v2|'||body,'UTF8'),decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from envelope cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
+
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-4000-8000-000000008706';
 do $capture$
 begin
-  perform public.mrx_capture_meter_reading(
-    p_meter_id=>'00000000-0000-4000-8000-000000008711', p_reading_value=>50, p_reading_date=>'2025-02-02 08:00Z',
-    p_image_url=>'087.jpg', p_ai_extracted_value=>50, p_ai_confidence=>95,
-    p_ai_model=>'test', p_client_capture_id=>'00000000-0000-4000-8000-000000008725', p_detected_meter_number=>'BILL087'
-  );
+  if public.mizan_accept_verified_subscriber_capture(current_setting('test087.body'),current_setting('test087.mac'))->>'status' IS DISTINCT FROM 'accepted' then
+    raise exception 'VERIFIED_CAPTURE_NOT_ACCEPTED';
+  end if;
 end;
 $capture$;
 -- The newer accepted reading already covers the skipped interval. Even a

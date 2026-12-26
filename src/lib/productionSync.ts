@@ -2,10 +2,11 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { FieldError } from '@/lib/arabic-error';
 import { validateEvidenceImage } from '@/lib/evidenceValidation';
+import { matchesProductionCaptureResult } from '@/lib/water-production-reconcile';
 import { requestPersistentStorage } from '@/lib/mirrorOfflineDb';
 import {
   addProductionCapture, deleteSyncedProductionPhoto, listProductionCaptures, readProductionEvidence, recordProductionOutcome,
-  type ProductionCapture, type ProductionEvidence, type ProductionResult, type ProductionScope,
+  type ProductionCapture, type ProductionEvidence, type ProductionScope,
 } from '@/lib/productionOfflineDb';
 
 export function validProductionConfidence(confidence: number | null | undefined): confidence is number {
@@ -60,14 +61,6 @@ function createOwnerClient(session: Session) {
 
 type Outcome = Parameters<typeof recordProductionOutcome>[2];
 
-function isResult(value: unknown): value is ProductionResult {
-  if (!value || typeof value !== 'object') return false;
-  const result = value as Partial<ProductionResult>;
-  return typeof result.reading_id === 'string' && !!result.reading_id &&
-    typeof result.cycle_id === 'string' && !!result.cycle_id &&
-    (result.production_m3 === null || (typeof result.production_m3 === 'number' && Number.isFinite(result.production_m3)));
-}
-
 async function submitCapture(
   capture: ProductionCapture, photo: Blob, isCurrent: () => boolean,
 ): Promise<Outcome> {
@@ -90,28 +83,40 @@ async function submitCapture(
   }
   await ownerSession(capture);
   if (!isCurrent()) return { status: 'unresolved' };
-  const { data, error } = await client.rpc('mizan_submit_production_capture_v2', {
-    p_client_capture_id: capture.client_capture_id,
-    p_project_id: capture.project_id,
-    p_production_meter_id: capture.meter_id,
-    p_pump_id: capture.pump_id,
-    p_cycle_id: capture.cycle_id,
-    p_capture_phase: capture.phase,
-    p_reading_value: capture.reading_value,
-    p_captured_at: capture.device_captured_at,
-    p_image_url: path,
-    p_evidence_sha256: capture.evidence_sha256,
-    p_gps_lat: capture.gps.lat,
-    p_gps_lng: capture.gps.lng,
-    p_gps_accuracy: capture.gps.accuracy,
-    p_detected_serial_number: capture.detected_serial,
-    p_ai_confidence: capture.ai_confidence,
-    p_ai_model: 'local-tesseract',
+  const { data, error } = await client.functions.invoke('mizan-subscriber-capture', {
+    body: {
+      kind: 'production',
+      evidence_sha256: capture.evidence_sha256,
+      capture: {
+        capture_id: capture.client_capture_id,
+        project_id: capture.project_id,
+        meter_id: capture.meter_id,
+        pump_id: capture.pump_id,
+        cycle_id: capture.cycle_id,
+        phase: capture.phase,
+        reading_value: capture.reading_value,
+        captured_at: capture.device_captured_at,
+        extension: capture.extension,
+        detected_serial: capture.detected_serial,
+        ai_confidence: capture.ai_confidence,
+        ai_model: 'local-tesseract',
+        gps_lat: capture.gps.lat,
+        gps_lng: capture.gps.lng,
+        gps_accuracy: capture.gps.accuracy,
+      },
+    },
   });
   if (error) {
-    return { status: ['22023', '42501', '23505'].includes(error.code) ? 'rejected_durable' : 'unresolved' };
+    const status = error.context instanceof Response ? error.context.status : undefined;
+    return { status: status && [400, 403, 409].includes(status) ? 'rejected_durable' : 'unresolved' };
   }
-  return isResult(data) ? { status: 'synced', result: data } : { status: 'unresolved' };
+  if (data?.capture_id !== capture.client_capture_id) return { status: 'unresolved' };
+  if (data.status === 'conflict_requires_review') return { status: 'conflict_review' };
+  if (data.project_id !== capture.project_id || data.meter_id !== capture.meter_id ||
+    data.evidence_sha256 !== capture.evidence_sha256) return { status: 'unresolved' };
+  return matchesProductionCaptureResult(data, capture)
+    ? { status: 'synced', result: data }
+    : { status: 'unresolved' };
 }
 
 export async function syncProductionCaptures(scope: ProductionScope, isCurrent: () => boolean, retryUnresolved = false) {

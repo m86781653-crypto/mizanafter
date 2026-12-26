@@ -23,8 +23,11 @@ begin
   if has_function_privilege('authenticated','public.mizan_create_invoice(uuid,uuid,uuid,date,date)','EXECUTE') then
     raise exception 'MANUAL_INVOICE_RPC_MUST_NOT_BE_CLIENT_EXECUTABLE';
   end if;
-  if not has_function_privilege('authenticated','public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)','EXECUTE') then
-    raise exception 'MRX_CAPTURE_RPC_NOT_AVAILABLE_TO_AUTHENTICATED';
+  if has_function_privilege('authenticated','public.mrx_capture_meter_reading(uuid,numeric,timestamptz,text,text,numeric,numeric,numeric,numeric,numeric,text,text,uuid,text)','EXECUTE')
+    or not has_function_privilege('authenticated','public.mizan_accept_verified_subscriber_capture(text,text)','EXECUTE')
+    or has_function_privilege('anon','public.mizan_accept_verified_subscriber_capture(text,text)','EXECUTE')
+    or has_function_privilege('service_role','public.mizan_accept_verified_subscriber_capture(text,text)','EXECUTE') then
+    raise exception 'VERIFIED_MRX_CAPTURE_BOUNDARY_INVALID';
   end if;
   if not has_function_privilege('authenticated','public.mizan_record_payment(uuid,numeric,text,text,text,uuid)','EXECUTE') then
     raise exception 'PAYMENT_RPC_NOT_AVAILABLE_TO_AUTHENTICATED';

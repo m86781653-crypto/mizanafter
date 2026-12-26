@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(39);
+SELECT plan(42);
 
 INSERT INTO public.tenants (id, name_ar, tenant_type, status, parent_tenant_id) VALUES
   ('00000000-0000-4000-8000-000000007601', 'Email Parent', 'main_tenant', 'active', NULL),
@@ -7,6 +7,22 @@ INSERT INTO public.tenants (id, name_ar, tenant_type, status, parent_tenant_id) 
   ('00000000-0000-4000-8000-000000007603', 'Email Child B', 'sub_tenant', 'active', '00000000-0000-4000-8000-000000007601'),
   ('00000000-0000-4000-8000-000000007604', 'Email Other Parent', 'main_tenant', 'active', NULL),
   ('00000000-0000-4000-8000-000000007605', 'Email Child C', 'sub_tenant', 'active', '00000000-0000-4000-8000-000000007604');
+
+-- The database constraint covers concurrent inserts as well as the RPC's
+-- preliminary duplicate check. Keep reuse and parent scope explicit.
+SELECT throws_ok($$
+  INSERT INTO public.tenants (name_ar, tenant_type, status, parent_tenant_id)
+  VALUES (' email CHILD a ', 'sub_tenant', 'suspended', '00000000-0000-4000-8000-000000007601')
+$$, '23505', 'duplicate key value violates unique constraint "tenants_unarchived_child_name_uidx"',
+  'Normalized names cannot be duplicated for non-archived siblings');
+SELECT lives_ok($$
+  INSERT INTO public.tenants (name_ar, tenant_type, status, parent_tenant_id)
+  VALUES ('Email Child A', 'sub_tenant', 'archived', '00000000-0000-4000-8000-000000007601')
+$$, 'Archived rows do not reserve a sibling name');
+SELECT lives_ok($$
+  INSERT INTO public.tenants (name_ar, tenant_type, status, parent_tenant_id)
+  VALUES ('Email Child A', 'sub_tenant', 'active', '00000000-0000-4000-8000-000000007604')
+$$, 'The same name is allowed under a different parent');
 
 INSERT INTO public.projects (id, name_ar, tenant_id, status) VALUES
   ('00000000-0000-4000-8000-000000007611', 'Email A', '00000000-0000-4000-8000-000000007602', 'active'),

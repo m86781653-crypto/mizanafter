@@ -31,6 +31,8 @@ export interface PendingReading extends Partial<CaptureMetadata> {
   meterId: string;
   meterNumber: string;
   meterSerialNumber: string;
+  meterRevision?: string;
+  customerRevision?: string;
   projectId: string;
   current: number;
   readingDate: string;
@@ -247,31 +249,54 @@ async function uploadEvidence(item: PendingReading, blob: Blob, client: UserBoun
 }
 
 async function sendReading(item: PendingReading, ownerUserId: string, blob: Blob | null) {
+  if (!blob) throw new RejectedReading("CAPTURE_EVIDENCE_REQUIRED");
+  const validation = validateEvidenceImage(blob);
+  if (!validation.valid) throw new RejectedReading(validation.error);
   const client = await createUserBoundClient(ownerUserId);
-  let imagePath: string | null = null;
-  if (blob) {
-    const validation = validateEvidenceImage(blob);
-    if (!validation.valid) throw new RejectedReading(validation.error);
-    imagePath = await uploadEvidence(item, blob, client, ownerUserId);
+  const imagePath = await uploadEvidence(item, blob, client, ownerUserId);
+  const evidenceSha256 = await sha256(blob);
+  await assertCurrentSessionOwner(ownerUserId);
+  const { data, error } = await client.functions.invoke("mizan-subscriber-capture", {
+    body: {
+      evidence_sha256: evidenceSha256,
+      capture: {
+        capture_id: item.clientId,
+        project_id: item.projectId,
+        meter_id: item.meterId,
+        customer_id: item.customerId,
+        meter_revision: item.meterRevision ?? null,
+        customer_revision: item.customerRevision ?? null,
+        extension: imagePath.slice(imagePath.lastIndexOf(".") + 1),
+        reading_value: item.current,
+        reading_date: item.readingDate,
+        reading_method: item.readingSource === "OCR" ? "photo" : "manual_exception",
+        gps_lat: item.latitude ?? null,
+        gps_lng: item.longitude ?? null,
+        gps_accuracy: item.accuracy ?? null,
+        ai_extracted_value: item.aiExtractedValue ?? null,
+        ai_confidence: item.aiConfidence ?? null,
+        ai_model: item.aiModel ?? null,
+        notes: item.notes ?? null,
+        detected_serial: item.detectedMeterSerialNumber ?? null,
+      },
+    },
+  });
+  if (error) {
+    const response = error.context;
+    if (!(response instanceof Response)) throw error;
+    const body = await response.json().catch(() => null);
+    throw { message: typeof body?.error === "string" ? body.error : error.message, status: response.status };
+  }
+  if (data?.status === "conflict_requires_review" && data.capture_id === item.clientId) {
+    throw new EvidenceNotVerified("conflict_requires_review");
+  }
+  if (data?.status !== "accepted" || data.capture_id !== item.clientId ||
+      data.project_id !== item.projectId || data.meter_id !== item.meterId ||
+      data.customer_id !== item.customerId || data.evidence_sha256 !== evidenceSha256 ||
+      typeof data.reading_id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.reading_id)) {
+    throw new EvidenceNotVerified("unresolved");
   }
   await assertCurrentSessionOwner(ownerUserId);
-  const { error, status } = await client.rpc("mrx_capture_meter_reading", {
-    p_meter_id: item.meterId,
-    p_reading_value: item.current,
-    p_reading_date: item.readingDate,
-    p_reading_method: item.readingSource === "OCR" ? "photo" : "manual_exception",
-    p_image_url: imagePath,
-    p_gps_lat: item.latitude ?? null,
-    p_gps_lng: item.longitude ?? null,
-    p_gps_accuracy: item.accuracy ?? null,
-    p_ai_extracted_value: item.aiExtractedValue ?? null,
-    p_ai_confidence: item.aiConfidence ?? null,
-    p_ai_model: item.aiModel ?? null,
-    p_notes: item.notes ?? null,
-    p_client_capture_id: item.clientId,
-    p_detected_meter_number: item.detectedMeterSerialNumber ?? null,
-  });
-  if (error) throw { message: error.message, status };
 }
 
 async function syncOne(item: PendingReading, ownerUserId: string) {

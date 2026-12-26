@@ -22,6 +22,8 @@
 - Vercel team access audit.
 
 ## G8-P1-TICKET-02: Platform Admin Tenant Provisioning Vision
+- **Operative owner decision (2026-12-24)** — P0, open. Secure, governed and scalable sub-tenant provisioning is required before the integrated field trial. Use the authorized provisioning workflow and verify effective authorization, transactional initialization, duplicate and concurrent requests, lifecycle transitions, rollback and audit integrity. This decision does not grant provisioning authority to additional roles or change the single-main-tenant model.
+- **Historical record (2026-12-14)** — The original vision, deferral and unresolved questions are preserved below for lineage.
 - Status: ACCEPTED — DEFERRED
 - Date: 2026-12-14
 - Owner: Owner (Mofeed Al-Salami)
@@ -43,6 +45,8 @@
 - Priority: P1
 
 ## G8-P1-TICKET-03: Main Tenant Model Decision
+- **Operative owner decision (2026-12-24)** — Keep a single main tenant. The integrated field trial must cover an architecture with no application-level limit on the number of sub-tenants, subject to verified infrastructure capacity and operational constraints. The former 2–3 sub-tenant assumption no longer governs trial scope. Operational capacity remains unverified.
+- **Historical record (2026-12-14)** — The original decision and reconsideration timing are preserved below for lineage.
 - Status: ACCEPTED — DEFERRED
 - Date: 2026-12-14
 - Decision: Single Main Tenant (Option A) for now
@@ -61,6 +65,8 @@
 - Priority: P2 (safety)
 
 ## G8-P1-TICKET-05: Security Advisor 57 authenticated DEFINER
+- **Operative owner decision (2026-12-24)** — P0, open. Effective-privilege verification, privileged-function security and cross-tenant isolation are mandatory before the integrated field trial. Determine the relevant inventory and direct and indirect reachability across schemas, including role inheritance and effective EXECUTE access. Verify authorized paths and cross-tenant denials using isolated runtime tests. The historical count of 57 is not the operative scope.
+- **Historical record (2026-12-15)** — The original advisory scope and deferral are preserved below for lineage.
 - Status: DEFERRED
 - Date: 2026-12-15
 - Requirement: Audit all 57 authenticated DEFINER functions

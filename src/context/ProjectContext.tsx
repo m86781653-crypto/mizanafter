@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, type ReactNode } from '
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/context/AuthContext';
 import type { Project } from '@/types';
+import { loadProjectDirectory } from '@/lib/project-directory';
 
 interface ProjectContextValue {
   currentProject: Project | null;
@@ -11,86 +12,84 @@ interface ProjectContextValue {
   refreshProjects: () => void;
   isCentralTenant: boolean;
 }
+const emptyProjects: Project[] = [];
 const ProjectContext = createContext<ProjectContextValue | undefined>(undefined);
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth();
-  const [revision,setRevision] = useState(0);
-  const [projects,setProjects] = useState<Project[]>([]);
-  const [currentProject,setCurrentProject] = useState<Project|null>(null);
-  const [loading,setLoading] = useState(true);
-  const [projectId,setProjectId] = useState<string|null>(null);
-  const [isCentralTenant,setIsCentralTenant] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [directory, setDirectory] = useState<{
+    scope: string;
+    projects: Project[];
+    central: boolean;
+    selectedId: string | null;
+  }>();
+  const scope = JSON.stringify([profile?.id, profile?.role, profile?.tenant_id, profile?.project_id]);
+  const visible = directory?.scope === scope ? directory : undefined;
+  const projects = visible?.projects ?? emptyProjects;
+  const currentProject = projects.find(project => project.id === visible?.selectedId) ?? null;
 
   useEffect(() => {
-    let alive = true;
-    if (!profile) { setProjects([]); setCurrentProject(null); setProjectId(null); setIsCentralTenant(false); setLoading(false); return; }
-    setLoading(true);
-    (async () => {
-      const { data: tenant } = profile.tenant_id
-        ? await supabase.from('tenants').select('id,tenant_type,parent_tenant_id,status').eq('id',profile.tenant_id).maybeSingle()
-        : { data: null };
-      if (!alive) return;
-      const central = profile.role === 'platform_admin' || (profile.role === 'central_governance' && tenant?.tenant_type === 'main_tenant');
-      setIsCentralTenant(central);
-      let list: Project[] = [];
-      if (central) {
-        let query = supabase.from('projects').select('*').order('name_ar');
-        if (profile.role === 'central_governance') {
-          const children = await supabase.from('tenants').select('id')
-            .eq('tenant_type','sub_tenant').eq('parent_tenant_id',profile.tenant_id!);
-          if (!alive) return;
-          const ids = children.data?.map(child => child.id) ?? [];
-          if (!ids.length) { setProjects([]); setCurrentProject(null); setLoading(false); return; }
-          query = query.in('tenant_id',ids);
+    if (!profile) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      try {
+        const { data: tenant, error: tenantError } = profile.tenant_id
+          ? await supabase.from('tenants').select('id,tenant_type').eq('id', profile.tenant_id)
+            .abortSignal(signal).maybeSingle()
+          : { data: null, error: null };
+        if (tenantError) throw tenantError;
+        if (signal.aborted) return;
+
+        const central = profile.role === 'platform_admin' ||
+          (profile.role === 'central_governance' && tenant?.tenant_type === 'main_tenant');
+        let list: Project[];
+        if (central) {
+          const directoryScope = profile.role === 'platform_admin'
+            ? { platform: true } as const
+            : { parentTenantId: tenant!.id };
+          list = await loadProjectDirectory(supabase, directoryScope, signal);
+        } else if (profile.project_id && profile.role !== 'central_governance') {
+          const { data, error } = await supabase.from('projects').select('*')
+            .eq('id', profile.project_id).order('name_ar').abortSignal(signal);
+          if (error) throw error;
+          list = (data ?? []) as Project[];
+        } else {
+          list = [];
         }
-        const { data, error } = await query;
-        if (error) {
-          console.error('Failed to load central governance projects');
-          setProjects([]);
-          setCurrentProject(null);
-          setLoading(false);
-          return;
-        }
-        list = (data || []) as Project[];
-      } else {
-        const { data, error } = await supabase
-          .from('projects')
-          .select('*')
-          .eq('id', profile.project_id || '')
-          .order('name_ar');
-        if (error) {
-          console.error('Failed to load project');
-          setProjects([]);
-          setCurrentProject(null);
-          setLoading(false);
-          return;
-        }
-        list = (data || []) as Project[];
+
+        if (signal.aborted) return;
+        const stored = localStorage.getItem('mizan_current_project_id');
+        const selectedId = central
+          ? (list.some(project => project.id === stored) ? stored : list[0]?.id ?? null)
+          : list.find(project => project.id === profile.project_id)?.id ?? null;
+        setDirectory({ scope, projects: list, central, selectedId });
+        if (selectedId) localStorage.setItem('mizan_current_project_id', selectedId);
+        else localStorage.removeItem('mizan_current_project_id');
+      } catch {
+        if (signal.aborted) return;
+        console.error('Failed to load project directory');
+        setDirectory({ scope, projects: [], central: false, selectedId: null });
       }
-      if (!alive) return;
-      setProjects(list);
-      const stored = localStorage.getItem('mizan_current_project_id');
-      const desired = central
-        ? (projectId && list.some(p => p.id === projectId) ? projectId : stored && list.some(p => p.id === stored) ? stored : list[0]?.id || null)
-        : profile.project_id;
-      setProjectId(desired);
-      setCurrentProject(list.find(p => p.id === desired) || null);
-      if (desired) localStorage.setItem('mizan_current_project_id',desired); else localStorage.removeItem('mizan_current_project_id');
-      setLoading(false);
     })();
-    return () => { alive = false; };
-  }, [profile,revision]);
+    return () => controller.abort();
+  }, [profile, revision, scope]);
 
-  useEffect(() => { setCurrentProject(projects.find(x => x.id === projectId) || null); }, [projectId,projects]);
-
-  const setCurrentProjectId = (id:string|null) => {
-    if (!isCentralTenant) return;
-    if (id && !projects.some(p => p.id === id)) return;
-    setProjectId(id);
-    if (id) localStorage.setItem('mizan_current_project_id',id); else localStorage.removeItem('mizan_current_project_id');
+  const setCurrentProjectId = (id: string | null) => {
+    if (!visible?.central || (id && !projects.some(project => project.id === id))) return;
+    setDirectory(current => current?.scope === scope ? { ...current, selectedId: id } : current);
+    if (id) localStorage.setItem('mizan_current_project_id', id);
+    else localStorage.removeItem('mizan_current_project_id');
   };
 
-  return <ProjectContext.Provider value={{currentProject,projects,setCurrentProjectId,loading,isCentralTenant,refreshProjects:()=>setRevision(current=>current+1)}}>{children}</ProjectContext.Provider>;
+  return (
+    <ProjectContext.Provider value={{
+      currentProject, projects, setCurrentProjectId, loading: !!profile && !visible,
+      isCentralTenant: visible?.central ?? false, refreshProjects: () => setRevision(current => current + 1),
+    }}>
+      {children}
+    </ProjectContext.Provider>
+  );
 }
 export function useProject(){const ctx=useContext(ProjectContext);if(!ctx)throw new Error('useProject must be used within ProjectProvider');return ctx;}

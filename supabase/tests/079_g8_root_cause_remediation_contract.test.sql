@@ -35,16 +35,16 @@ INSERT INTO public.profiles(id,email,full_name,role,tenant_id,project_id) VALUES
 
 SELECT is((SELECT allowed_mime_types FROM storage.buckets WHERE id='meter-readings'),ARRAY['image/jpeg','image/png','image/webp'],'only approved image MIME types');
 SELECT is((SELECT file_size_limit FROM storage.buckets WHERE id='meter-readings'),10485760::bigint,'10 MiB file cap');
-INSERT INTO storage.objects(bucket_id,name) VALUES
- ('meter-readings','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/measure.jpg'),
- ('meter-readings','invalid/project/file.jpg');
+INSERT INTO storage.objects(bucket_id,name,owner_id) VALUES
+ ('meter-readings','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/00000000-0000-4000-8000-000000007932.jpg','00000000-0000-4000-8000-000000007923'),
+ ('meter-readings','invalid/project/file.jpg',null);
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000007923',true);
 SELECT lives_ok($q$INSERT INTO storage.objects(bucket_id,name) VALUES
  ('meter-readings','00000000-0000-4000-8000-000000007903/00000000-0000-4000-8000-000000007910/photo.jpg')$q$,'subscriber capture path permitted');
 SELECT is((SELECT count(*) FROM storage.objects WHERE name LIKE 'invalid/%'),0::bigint,'malformed path fails closed');
-SELECT is((SELECT count(*) FROM storage.objects WHERE name LIKE '%/production/%' AND name LIKE '%7922/measure.jpg'),0::bigint,'reader without production permission cannot read production evidence');
+SELECT is((SELECT count(*) FROM storage.objects WHERE name LIKE '%/production/%' AND name LIKE '%7922/00000000-0000-4000-8000-000000007932.jpg'),0::bigint,'reader without production permission cannot read production evidence');
 SELECT throws_ok($q$INSERT INTO storage.objects(bucket_id,name) VALUES ('meter-readings','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/rejected.jpg')$q$,'42501',NULL,'subscriber role cannot upload production evidence');
 SELECT throws_ok($q$SELECT public.mizan_list_project_users('00000000-0000-4000-8000-000000007903')$q$,'42501','FORBIDDEN','reader cannot list team');
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000007904',true);
@@ -57,15 +57,43 @@ RESET ROLE;
 UPDATE public.profiles SET role='operations_maintenance' WHERE id='00000000-0000-4000-8000-000000007923';
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000007923',true);
-SELECT is((SELECT count(*) FROM storage.objects WHERE name LIKE '%7922/measure.jpg'),1::bigint,'operator reads production evidence through the production policy');
-SELECT lives_ok($q$INSERT INTO storage.objects(bucket_id,name) VALUES
- ('meter-readings','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/new.jpg')$q$,'operator uploads to the production meter path');
+SELECT is((SELECT count(*) FROM storage.objects WHERE name LIKE '%7922/00000000-0000-4000-8000-000000007932.jpg'),1::bigint,'operator reads production evidence through the production policy');
+SELECT lives_ok($q$INSERT INTO storage.objects(bucket_id,name,owner_id) VALUES
+ ('meter-readings','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/00000000-0000-4000-8000-000000007933.jpg','00000000-0000-4000-8000-000000007923')$q$,'operator uploads to the production meter path');
 SELECT throws_ok($q$INSERT INTO storage.objects(bucket_id,name) VALUES
  ('meter-readings','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/interruption/00000000-0000-4000-8000-000000007924/_staged/no-intent.jpg')$q$,'42501',NULL,'interruption evidence requires a staged intent');
-SELECT set_config('g8.capture',public.mizan_capture_water_production_reading('00000000-0000-4000-8000-000000007922',100,'2000-01-01 00:00Z','start','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/measure.jpg',null,null,null,null,'G8SERIAL',95,'g8-test')::text,true);
-SELECT set_config('g8.cycle',public.mizan_start_pump_operation_cycle('00000000-0000-4000-8000-000000007922',current_setting('g8.capture')::uuid,'2000-01-01 00:00Z')::text,true);
-SELECT set_config('g8.stop',public.mizan_capture_water_production_reading('00000000-0000-4000-8000-000000007922',110,'2099-01-01 00:00Z','stop','00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/new.jpg',null,null,null,null,'G8SERIAL',95,'g8-test')::text,true);
-SELECT public.mizan_stop_pump_operation_cycle(current_setting('g8.cycle')::uuid,current_setting('g8.stop')::uuid,'2099-01-01 00:00Z');
+RESET ROLE;
+SELECT case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as fixture_key \gset
+WITH e AS (SELECT jsonb_build_object('version',2,'kind','production','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000007923',
+ 'object_id',(select id from storage.objects where bucket_id='meter-readings' and name='00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/00000000-0000-4000-8000-000000007932.jpg'),'serial','G8SERIAL','observed_reading','100','evidence_sha256',repeat('a',64),
+ 'capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000007932','project_id','00000000-0000-4000-8000-000000007903','meter_id','00000000-0000-4000-8000-000000007922',
+ 'pump_id','00000000-0000-4000-8000-000000007921','cycle_id',null::uuid,'phase','start','reading_value',100,
+ 'captured_at','2000-01-01 00:00Z','extension','jpg','detected_serial','G8SERIAL','ai_confidence',95,'ai_model','fixture'))::text AS body)
+SELECT set_config('g8.startenv.body',body,true) is not null,
+ set_config('g8.startenv.mac',encode(extensions.hmac(convert_to('mizan-meter-identity-v2|'||body,'UTF8'),
+ decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+FROM e CROSS JOIN vault.decrypted_secrets v WHERE v.name='mizan_meter_identity_fixture';
+SET LOCAL ROLE authenticated;
+SELECT set_config('g8.receipt',public.mizan_submit_verified_production_capture(current_setting('g8.startenv.body'),current_setting('g8.startenv.mac'))::text,true);
+SELECT set_config('g8.capture',current_setting('g8.receipt')::jsonb->>'reading_id',true);
+SELECT set_config('g8.cycle',current_setting('g8.receipt')::jsonb->>'cycle_id',true);
+RESET ROLE;
+SELECT case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as fixture_key \gset
+WITH e AS (SELECT jsonb_build_object('version',2,'kind','production','key_id','fixture',
+ 'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000007923',
+ 'object_id',(select id from storage.objects where bucket_id='meter-readings' and name='00000000-0000-4000-8000-000000007903/production/00000000-0000-4000-8000-000000007922/00000000-0000-4000-8000-000000007933.jpg'),'serial','G8SERIAL','observed_reading','110','evidence_sha256',repeat('a',64),
+ 'capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000007933','project_id','00000000-0000-4000-8000-000000007903','meter_id','00000000-0000-4000-8000-000000007922',
+ 'pump_id','00000000-0000-4000-8000-000000007921','cycle_id',current_setting('g8.cycle')::uuid,'phase','stop','reading_value',110,
+ 'captured_at','2099-01-01 00:00Z','extension','jpg','detected_serial','G8SERIAL','ai_confidence',95,'ai_model','fixture'))::text AS body)
+SELECT set_config('g8.stopenv.body',body,true) is not null,
+ set_config('g8.stopenv.mac',encode(extensions.hmac(convert_to('mizan-meter-identity-v2|'||body,'UTF8'),
+ decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+FROM e CROSS JOIN vault.decrypted_secrets v WHERE v.name='mizan_meter_identity_fixture';
+SET LOCAL ROLE authenticated;
+SELECT set_config('g8.stop',public.mizan_submit_verified_production_capture(current_setting('g8.stopenv.body'),current_setting('g8.stopenv.mac'))->>'reading_id',true);
 RESET ROLE;
 SELECT is((SELECT captured_at FROM public.water_production_readings WHERE id=current_setting('g8.capture')::uuid),now(),'server records capture time');
 SELECT is((SELECT device_captured_at FROM public.water_production_readings WHERE id=current_setting('g8.capture')::uuid),'2000-01-01 00:00Z'::timestamptz,'device time remains descriptive');

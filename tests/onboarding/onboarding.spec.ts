@@ -192,10 +192,12 @@ test('governance issues, rotates and closes an invitation without re-reading its
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === '/rest/v1/tenants') {
-      await route.fulfill({ json: new URL(request.url()).searchParams.has('parent_tenant_id')
-        ? [{id:childId}] : { id: parentId, tenant_type: 'main_tenant', status: 'active' } });
+      await route.fulfill({ json: { id: parentId, tenant_type: 'main_tenant', status: 'active' } });
     } else if (path === '/rest/v1/projects') {
-      await route.fulfill({ json: [{ id: projectId, name_ar: 'Test Project', status: 'active', tenant_id: childId }] });
+      const params = new URL(request.url()).searchParams;
+      expect(params.get('directory_tenant.parent_tenant_id')).toBe('eq.' + parentId);
+      await route.fulfill({ json: params.get('id') === 'gt.' + projectId
+        ? [] : [{ id: projectId, name_ar: 'Test Project', status: 'active', tenant_id: childId }] });
     } else if (path.endsWith('/mizan_central_supervisory_report')) {
       await route.fulfill({json:[]});
     } else if (path.endsWith('/mizan_list_project_users')) {
@@ -297,4 +299,23 @@ test('EMAIL-T19 login errors do not reveal Auth account errors', async ({ page }
   await page.getByRole('button', { name: 'تسجيل الدخول', exact: true }).click();
   await expect(page.getByText('تعذر إكمال تسجيل الدخول. يرجى المحاولة مرة أخرى.')).toBeVisible();
   await expect(page.getByText('Email not confirmed')).toHaveCount(0);
+});
+
+test('a cold offline startup displays only recovery even with a cached session', async ({ page }) => {
+  // Allow the isolated Vite server to compile the initial module graph.
+  test.setTimeout(75_000);
+  await page.addInitScript(session => {
+    localStorage.setItem('sb-test-auth-token', JSON.stringify(session));
+    Object.defineProperty(navigator, 'onLine', { get: () => false });
+  }, sessionPayload());
+  const operationalRequests: string[] = [];
+  await page.route('https://test.supabase.co/rest/v1/**', async route => {
+    operationalRequests.push(route.request().url());
+    await route.abort();
+  });
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'يلزم الاتصال للتحقق من الوصول' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'إعادة التحقق' })).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  expect(operationalRequests).toEqual([]);
 });

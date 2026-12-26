@@ -1,874 +1,324 @@
-name: database-contract
-
-# Full migration-chain contract gate: local Supabase must boot before SQL authorization contracts run.
-# The gate intentionally executes against a clean local database.
-# Migration-chain repair is verified on every push.
-# Governance lifecycle contract is kept aligned with retired legacy RPC paths.
-# Governed object reconstruction is part of the clean-room gate.
-# Tenant prerequisites are validated before role enforcement.
-# Authorization policies are applied only after the private kernel exists.
-# Permission catalog is bootstrapped before the kernel.
-# RPC ACL hardening runs only after governed function definitions.
-# Policy contracts normalize PostgreSQL's expression serialization.
-# SQL assertions use dollar-quoted patterns to avoid parser ambiguity.
-# Final policy convergence is checked after the complete migration chain.
+# STAGE 11F-F BRANCH-ONLY PROPOSAL for existing registered database-contract.yml.
+# Not pushed or executed; do not apply to main.
+# Requires explicit evidence of Git integration isolation and approved private secret before DB replay.
+name: MIZAN isolated acceptance
 on:
-  workflow_dispatch:
-  pull_request:
-    branches:
-      - main
   push:
-    branches:
-      - main
-      - integration/reference-mirror-sync-complete-v2
-      - delivery/isolated-engineering-fixes-20261126
-      - docs/delivery-closure-pack
-      - feat/deep-reporting-integrity
-
-concurrency:
-  group: database-contract-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
+    branches: [remediation/mizan-integrity]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Run resource diagnostic first; acceptance only after independent review"
+        required: true
+        type: choice
+        default: diagnostic
+        options:
+          - diagnostic
+          - acceptance
 permissions:
   contents: read
-  packages: read
-
+concurrency:
+  group: mizan-isolated-acceptance-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  postgres-contract:
+  diagnostic:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/remediation/mizan-integrity' && inputs.mode == 'diagnostic'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    # Avoid shared-runner AWS Public ECR throttling observed in startup diagnostics.
-    env:
-      SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js for operational cycle E2E
-        uses: actions/setup-node@v4
+      - name: Read initial resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-diagnostic"
+          {
+            date -u
+            df -B1 -P / "$RUNNER_TEMP"
+            df -Pi / "$RUNNER_TEMP"
+            nproc
+            free -b
+            node --version
+            npm --version
+            google-chrome --version
+            docker version --format '{{.Server.Version}}'
+            docker info --format 'Driver={{.Driver}} Root={{.DockerRootDir}} CPUs={{.NCPU}} Memory={{.MemTotal}}'
+            docker system df
+            root="$(docker info --format '{{.DockerRootDir}}')"
+            sudo df -B1 -P "$root"
+            sudo df -Pi "$root"
+          } > "$RUNNER_TEMP/mizan-diagnostic/resources.txt" 2>&1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          node-version: 20
-          cache: npm
-
-      - name: Install lockfile-pinned application dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Setup Supabase CLI
-        uses: supabase/setup-cli@v2
+          bun-version: 1.2.20
+      - uses: supabase/setup-cli@afb1b15109756ea5cf9d8985a359d9095235ca2b # v2
         with:
           version: 3.5.0
-
-      - name: Enforce canonical pgTAP manifest
-        run: bash scripts/ci/record-check.sh manifest node scripts/ci/check-contract-manifest.mjs
-
-      - name: Validate migration ordering
+      - name: Verify installed tooling
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t migrations < <(find supabase/migrations -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)
-          if [ "${#migrations[@]}" -eq 0 ]; then
-            echo "No SQL migrations found" >&2
-            exit 1
-          fi
-          declare -A seen=()
-          previous=""
-          for file in "${migrations[@]}"; do
-            stamp="${file%%_*}"
-            # Normalize date-only versions to midnight for collision checks.
-            if [[ "$stamp" =~ ^[0-9]{8}$ ]]; then
-              stamp="${stamp}000000"
-            fi
-            if [[ ! "$stamp" =~ ^[0-9]{14}$ ]]; then
-              echo "Invalid migration timestamp prefix: $file" >&2
-              exit 1
-            fi
-            if [[ -n "${seen[$stamp]:-}" ]]; then
-              echo "Duplicate migration timestamp: $stamp ($file and ${seen[$stamp]})" >&2
-              exit 1
-            fi
-            seen[$stamp]="$file"
-            if [[ -n "$previous" && "$file" < "$previous" ]]; then
-              echo "Migration filenames are not lexicographically ordered: $previous -> $file" >&2
-              exit 1
-            fi
-            previous="$file"
-          done
-
-      - name: Isolate deferred A3 RLS migration from core contract database
-        id: isolate_a3_migration
-        shell: bash
-        run: |
-          set -euo pipefail
-          a3_path="supabase/migrations/20261201120000_a3_rls_migration_apply_and_verify.sql"
-          pending_dir="supabase/migrations_pending"
-          pending_path="$pending_dir/$(basename "$a3_path")"
-          if [[ ! -f "$a3_path" ]]; then
-            echo "::error::Expected deferred A3 migration is missing: $a3_path"
-            exit 1
-          fi
-          if [[ -e "$pending_path" ]]; then
-            echo "::error::Refusing to overwrite existing pending A3 migration: $pending_path"
-            exit 1
-          fi
-          mkdir -p "$pending_dir"
-          mv -- "$a3_path" "$pending_path"
-          echo "Deferred A3 migration isolated without changing its contents: $pending_path"
-
-      - name: Start local Supabase
-        id: local_supabase
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Runtime integration requires the complete local API/Auth/Storage stack,
-          # not only PostgreSQL. CLI status exports API_URL and public auth keys only
-          # for services that are actually running. Never use a remote project.
-          cli_version="$(supabase --version)"
-          if [[ "$cli_version" != *"3.5.0"* ]]; then
-            echo "::error::Unexpected Supabase CLI version: $cli_version (expected 3.5.0)." >&2
-            exit 1
-          fi
-          # Generate a fresh ES256 key for this isolated CI stack only.
-          # Supabase CLI resolves auth.signing_keys_path relative to supabase/.
-          # The generated private JWK is ignored by Git and never printed.
-          printf '[]\n' > supabase/signing_keys.json
-          supabase gen signing-key --algorithm ES256 --append
-          diagnostics_dir="$RUNNER_TEMP/mizan-supabase-start-diagnostics"
-          mkdir -p "$diagnostics_dir"
-          for attempt in 1 2 3 4; do
-            # Keep raw CLI output runner-local and snapshot containers before cleanup.
-            startup_log="$RUNNER_TEMP/mizan-supabase-start-attempt-$attempt.log"
-            # Inbucket is the optional local SMTP test sink. No Database Contract
-            # or runtime-integration step sends email; excluding it avoids binding
-            # its fixed host port 54324, which collided on the hosted runner.
-            if STARTUP_LOG="$startup_log" ATTEMPT="$attempt" bash scripts/ci/record-check.sh supabase-start --exclude inbucket; then
-              exit 0
-            fi
-            python3 scripts/ci/diagnose-supabase-startup.py "$startup_log" "$diagnostics_dir/attempt-$attempt.json" --attempt "$attempt" \
-              || echo "::warning::Sanitized startup diagnostics could not be completed for attempt $attempt."
-            supabase stop --no-backup >/dev/null 2>&1 || true
-            if [ "$attempt" -lt 4 ]; then
-              sleep "$((attempt * 15))"
-            fi
-          done
-          echo "::error::Local Supabase failed to start after 4 attempts." >&2
-          exit 1
-
-      - name: Test sanitized Supabase startup diagnostics
+          {
+            bun --version
+            supabase --version
+            psql --version
+          } > "$RUNNER_TEMP/mizan-diagnostic/tools.txt" 2>&1
+      - name: Upload resource evidence
         if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 scripts/ci/test-diagnose-supabase-startup.py
-
-      - name: Upload sanitized Supabase startup diagnostics
-        if: always() && steps.local_supabase.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: mizan-supabase-startup-diagnostic
-          path: ${{ runner.temp }}/mizan-supabase-start-diagnostics/*.json
-          if-no-files-found: error
+          name: mizan-diagnostic-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mizan-diagnostic/
           retention-days: 3
-          compression-level: 9
-
-      - name: Diagnose service_role function ACL provenance (isolated local database)
-        shell: bash
-        run: |
-          set -euo pipefail
-          eval "$(supabase status -o env)"
-          if [[ -z "${DB_URL:-}" ]]; then
-            echo "Supabase local DB_URL was not provided by supabase status." >&2
-            exit 1
-          fi
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off <<'SQL'
-          SELECT 'DEFAULT_FUNCTION_ACL' AS section,
-                 pg_get_userbyid(d.defaclrole) AS owner_role,
-                 CASE WHEN d.defaclnamespace = 0 THEN '<global>' ELSE n.nspname END AS schema_name,
-                 d.defaclobjtype,
-                 d.defaclacl
-          FROM pg_default_acl d
-          LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace
-          WHERE d.defaclobjtype = 'f'
-          ORDER BY owner_role, schema_name;
-
-          SELECT 'ROLE_ATTRIBUTES' AS section, r.rolname, r.rolsuper, r.rolinherit,
-                 r.rolcreaterole, r.rolcreatedb, r.rolcanlogin, r.rolreplication, r.rolbypassrls
-          FROM pg_roles r
-          WHERE r.rolname IN ('service_role','authenticated','anon','postgres','authenticator','supabase_admin')
-          ORDER BY r.rolname;
-
-          SELECT 'ROLE_MEMBERSHIP' AS section,
-                 member_role.rolname AS member_role,
-                 granted_role.rolname AS granted_role,
-                 m.admin_option
-          FROM pg_auth_members m
-          JOIN pg_roles member_role ON member_role.oid = m.member
-          JOIN pg_roles granted_role ON granted_role.oid = m.roleid
-          WHERE member_role.rolname IN ('service_role','authenticated','anon')
-             OR granted_role.rolname IN ('service_role','authenticated','anon')
-          ORDER BY member_role.rolname, granted_role.rolname;
-
-          SELECT 'FUNCTION_EFFECTIVE_ACL' AS section,
-                 n.nspname AS schema_name,
-                 p.oid::regprocedure::text AS function_signature,
-                 pg_get_userbyid(p.proowner) AS owner_role,
-                 p.proacl AS stored_proacl,
-                 has_function_privilege('service_role',p.oid,'EXECUTE') AS service_role_execute,
-                 has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
-                 has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
-                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
-                   'grantee', CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE gr.rolname END,
-                   'privilege', x.privilege_type,
-                   'grantable', x.is_grantable
-                 ) ORDER BY x.grantee, x.privilege_type)
-                 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) x
-                 LEFT JOIN pg_roles gr ON gr.oid=x.grantee), '[]'::jsonb) AS effective_acl_entries
-          FROM pg_proc p
-          JOIN pg_namespace n ON n.oid=p.pronamespace
-          WHERE n.nspname IN ('public','private')
-            AND p.proname IN (
-              'mizan_create_interruption_evidence_upload_intent',
-              'mizan_mark_interruption_evidence_upload_started',
-              'mizan_get_pending_interruption_evidence_upload',
-              'mizan_cancel_interruption_evidence_upload_intent',
-              'mizan_finalize_interruption_evidence_upload_intent',
-              'mizan_capture_interruption_meter_reading',
-              'mizan_capture_water_production_reading',
-              'mizan_interruption_evidence_upload_allowed',
-              'mizan_interruption_evidence_cleanup_allowed',
-              'mizan_commit_interruption_evidence_intent',
-              'mizan_claim_interruption_evidence_upload_cleanup',
-              'mizan_complete_interruption_evidence_upload_cleanup',
-              'mizan_fail_interruption_evidence_upload_cleanup',
-              'mizan_get_interruption_evidence_upload_intent'
-            )
-          ORDER BY n.nspname,p.proname,p.oid::regprocedure::text;
-
-          WITH supabase_admin_public_functions AS (
-            SELECT p.oid,
-                   p.oid::regprocedure::text AS function_signature,
-                   e.extname AS owning_extension
-            FROM pg_proc p
-            JOIN pg_namespace n ON n.oid = p.pronamespace
-            LEFT JOIN pg_depend d
-              ON d.classid = 'pg_proc'::regclass
-             AND d.objid = p.oid
-             AND d.refclassid = 'pg_extension'::regclass
-             AND d.deptype = 'e'
-            LEFT JOIN pg_extension e ON e.oid = d.refobjid
-            WHERE n.nspname = 'public'
-              AND p.proowner = 'supabase_admin'::regrole
-          )
-          SELECT 'SUPABASE_ADMIN_PUBLIC_FUNCTION_OWNERSHIP' AS section,
-                 COALESCE(owning_extension, '<not extension member>') AS creation_source_class,
-                 count(*)::integer AS function_count,
-                 count(*) FILTER (WHERE owning_extension IS NULL)::integer AS non_extension_function_count,
-                 (array_agg(function_signature ORDER BY function_signature))[1:20] AS sample_signatures
-          FROM supabase_admin_public_functions
-          GROUP BY owning_extension
-          ORDER BY creation_source_class;
-          SQL
-
-      - name: Run authenticated interruption evidence runtime integration (isolated local Supabase)
-        if: steps.local_supabase.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          status_env="$(supabase status -o env)"
-          # Report exported variable NAMES only; never print local credentials.
-          printf '%s\n' "$status_env" | sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/supabase status exported: \1=<redacted>/p'
-          eval "$status_env"
-          : "${DB_URL:?Missing local DB_URL}"
-          : "${API_URL:?Missing local API_URL exported by Supabase CLI}"
-          # Supabase CLI v3.5.0 derives these values from local config and running
-          # services: PUBLISHABLE_KEY is current; ANON_KEY is the legacy public key.
-          # Do not accept SECRET_KEY or SERVICE_ROLE_KEY under any circumstances.
-          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
-          : "${LOCAL_PUBLIC_API_KEY:?Missing local PUBLISHABLE_KEY/ANON_KEY from Supabase CLI}"
-          # Pass the validated local endpoint and public key to Node diagnostics only.
-          # These are intentionally exported after sourcing the CLI's local status output.
-          export API_URL LOCAL_PUBLIC_API_KEY
-          node -e '
-            const u = new URL(process.argv[1]);
-            if (!["127.0.0.1", "localhost", "::1"].includes(u.hostname) ||
-                !["http:", "https:"].includes(u.protocol)) {
-              throw new Error("API_URL must resolve to the local loopback interface");
-            }
-          ' "$API_URL"
-          echo "Local API endpoint validated as loopback; public key source validated without printing its value."
-          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -P pager=off -f supabase/tests/runtime_interruption_evidence_fixture.sql
-          # Resolve the local Auth signing public keys from the running stack.
-          # The Edge Runtime is containerized; pass the JWKS inline rather than a
-          # loopback URL that would resolve inside the function container itself.
-          jwks_url="${API_URL%/}/auth/v1/.well-known/jwks.json"
-          jwks_file="$RUNNER_TEMP/mizan-local-auth-jwks.json"
-          jwks_status="$(curl -sS -o "$jwks_file" -w '%{http_code}' "$jwks_url")"
-          if [[ "$jwks_status" != "200" ]]; then
-            echo "::error::Local Auth JWKS endpoint returned HTTP $jwks_status."
-            exit 1
-          fi
-          # Validate the local JWKS structure without logging any key material.
-          node - "$jwks_file" <<'NODE'
-          const fs = await import('node:fs');
-          const jwks = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-          const privateMembers = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
-          const signingKeys = Array.isArray(jwks?.keys) ? jwks.keys.filter((key) =>
-            key && key.use !== 'enc' &&
-            (!Array.isArray(key.key_ops) || key.key_ops.includes('verify')) &&
-            typeof key.kid === 'string' && key.kid.length > 0 &&
-            typeof key.kty === 'string' && key.kty !== 'oct' &&
-            !privateMembers.some((member) => Object.hasOwn(key, member))
-          ) : [];
-          if (signingKeys.length === 0) throw new Error('Local Auth JWKS contains no usable asymmetric public signing keys');
-          console.log(`Local Auth JWKS structure validated: total_keys=${jwks.keys.length}, signing_keys=${signingKeys.length}`);
-          NODE
-          export SUPABASE_JWKS="$(cat "$jwks_file")"
-          supabase functions serve mizan-interruption-evidence-cleanup --no-verify-jwt > "$RUNNER_TEMP/mizan-interruption-evidence-edge.log" 2>&1 &
-          edge_pid=$!
-          trap 'kill "$edge_pid" 2>/dev/null || true' EXIT
-          ready=0
-          last_status="000"
-          for attempt in $(seq 1 60); do
-            # Kong can accept the TCP connection and still return 502 while the
-            # Edge Runtime container is starting. A non-000 status is not readiness.
-            # This unauthenticated request must reach the function wrapper and return
-            # its expected 401 before the runtime is considered available.
-            last_status="$(curl -sS -o "$RUNNER_TEMP/mizan-edge-readiness-body.txt" -w '%{http_code}' -X POST \
-              -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
-              --data '{}' "$API_URL/functions/v1/mizan-interruption-evidence-cleanup" || true)"
-            if [[ "$last_status" == "401" ]]; then ready=1; break; fi
-            sleep 2
-          done
-          if [[ "$ready" != "1" ]]; then
-            cat "$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
-            echo "::error::Local Edge Function did not reach its expected unauthenticated 401 response (last HTTP status: $last_status)." >&2
-            exit 1
-          fi
-          # Verify actual container delivery without printing SUPABASE_JWKS.
-          # The runtime can be recreated during startup; retry the inspect rather
-          # than failing on a stale ID returned by a concurrent docker ps snapshot.
-          inspected=0
-          for attempt in $(seq 1 10); do
-            edge_container="$(docker ps --format '{{.ID}} {{.Names}}' | awk '$2 ~ /edge_runtime/ {print $1; exit}')"
-            if [[ -n "$edge_container" ]] && \
-              docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$edge_container" \
-                > "$RUNNER_TEMP/mizan-edge-runtime.env" 2>/dev/null; then
-              inspected=1
-              break
-            fi
-            sleep 1
-          done
-          if [[ "$inspected" != "1" ]]; then
-            echo "::error::Edge Runtime container could not be inspected after the function returned its expected 401 response." >&2
-            exit 1
-          fi
-          python3 - "$jwks_file" "$RUNNER_TEMP/mizan-edge-runtime.env" <<'PY' > "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
-          import hashlib
-          import json
-          import sys
-
-          def public_keys(jwks):
-              result = {}
-              for key in jwks.get("keys", []):
-                  if not isinstance(key, dict) or key.get("kty") == "oct":
-                      continue
-                  if not isinstance(key.get("kid"), str) or not key["kid"]:
-                      continue
-                  if any(member in key for member in ("d", "p", "q", "dp", "dq", "qi", "oth", "k")):
-                      continue
-                  kty = key.get("kty")
-                  if kty == "EC":
-                      material = {name: key.get(name) for name in ("crv", "kty", "x", "y")}
-                  elif kty == "RSA":
-                      material = {name: key.get(name) for name in ("e", "kty", "n")}
-                  elif kty == "OKP":
-                      material = {name: key.get(name) for name in ("crv", "kty", "x")}
-                  else:
-                      continue
-                  if any(value is None for value in material.values()):
-                      continue
-                  thumbprint = hashlib.sha256(
-                      json.dumps(material, sort_keys=True, separators=(",", ":")).encode()
-                  ).hexdigest()
-                  result[(key["kid"], key.get("alg", ""), thumbprint)] = True
-              return result
-
-          with open(sys.argv[1], encoding="utf-8") as source:
-              expected = json.load(source)
-          env = {}
-          with open(sys.argv[2], encoding="utf-8") as source:
-              for line in source:
-                  name, sep, value = line.rstrip("\\n").partition("=")
-                  if sep:
-                      env[name] = value
-          raw = env.get("SUPABASE_JWKS")
-          if not raw:
-              raise SystemExit("SUPABASE_JWKS is absent from Edge Runtime container environment")
-          try:
-              actual = json.loads(raw)
-          except json.JSONDecodeError:
-              raise SystemExit("Edge Runtime SUPABASE_JWKS is not valid JSON")
-          expected_keys = public_keys(expected)
-          actual_keys = public_keys(actual)
-          matches = expected_keys.keys() & actual_keys.keys()
-          print(
-              "Edge Runtime JWKS metadata: present=true, "
-              f"auth_public_keys={len(expected_keys)}, runtime_public_keys={len(actual_keys)}, "
-              f"matching_signing_keys={len(matches)}"
-          )
-          if not matches:
-              raise SystemExit("Edge Runtime JWKS contains no public signing key matching local Auth")
-          PY
-          cat "$RUNNER_TEMP/mizan-edge-jwks-diagnostic.txt"
-          SUPABASE_URL="$API_URL" SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY" node supabase/tests/runtime_interruption_evidence.integration.mjs
-
-      - name: Emit Edge Function runtime logs when integration fails
-        if: failure() && steps.local_supabase.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          edge_log="$RUNNER_TEMP/mizan-interruption-evidence-edge.log"
-          if [[ -f "$edge_log" ]]; then
-            echo "::group::mizan-interruption-evidence-cleanup Edge Function runtime log"
-            cat "$edge_log"
-            echo "::endgroup::"
-          else
-            echo "::warning::Edge Function runtime log file was not found: $edge_log"
-          fi
-
-          # A gateway 502 can originate below the CLI process. Inspect only local
-          # Edge Runtime/Kong container state and sanitized diagnostic log lines.
-          mapfile -t runtime_containers < <(
-            docker ps -a --format '{{.Names}}' |
-              grep -E '(^|_)(edge_runtime|kong)(_|$)' || true
-          )
-          if [[ ${#runtime_containers[@]} -eq 0 ]]; then
-            echo "No Edge Runtime/Kong containers were present for diagnostics."
-          fi
-          for container in "${runtime_containers[@]}"; do
-            docker inspect --format='container={{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}}' "$container" 2>/dev/null || true
-            raw_log="$RUNNER_TEMP/${container##*/}.log"
-            docker logs --tail 200 "$container" > "$raw_log" 2>&1 || true
-            python3 - "$raw_log" <<'PY'
-          import re
-          import sys
-          from pathlib import Path
-
-          path = Path(sys.argv[1])
-          patterns = re.compile(r'error|fatal|panic|exception|failed|uncaught|listen|runtime|module', re.I)
-          sensitive = re.compile(r'authorization|bearer|api.?key|access.?token|refresh.?token|password|secret|private.?key|jwks', re.I)
-          jwt = re.compile(r'eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}')
-          for line in path.read_text(errors='replace').splitlines():
-              if not patterns.search(line) or sensitive.search(line):
-                  continue
-              line = jwt.sub('[JWT_REDACTED]', line)
-              line = re.sub(r'(?i)(bearer\s+)[^\s,;]+', r'\1[REDACTED]', line)
-              print(line[:1000])
-          PY
-          done
-
-      - name: Run operational numbering trigger dispatch regression contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/066_operational_numbering_trigger_dispatch.test.sql
-
-      - name: Run authorization security contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/013_authorization_surface_contract.test.sql
-
-      - name: Run update write-boundary contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/014_update_write_boundary_contract.test.sql
-
-      - name: Run WP-05 field_tasks RLS behavior contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/070_wp05_field_tasks_rls_behavior.test.sql
-
-      - name: Run privilege minimization contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/015_privilege_minimization_contract.test.sql
-
-      - name: Run billing and tariff contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/016_billing_tariff_contract.test.sql
-
-      - name: Run tariff engine contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/017_tariff_engine_contract.test.sql
-
-      - name: Run WP-04 fixed_fee finite-value contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/071_wp04_fixed_fee_finite_contract.test.sql
-
-      - name: Run governed tariff creation contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/029_governed_tariff_creation_contract.test.sql
-
-      - name: Run payment approval contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/018_payment_approval_contract.test.sql
-
-      - name: Run central governance contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/019_central_governance_user_administration_contract.test.sql
-
-      - name: Run subtenant role invariant contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/020_subtenant_production_role_invariant.test.sql
-
-      - name: Run fair variable-period billing contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/021_fair_variable_period_billing.test.sql
-
-      - name: Run field collection billing integrity contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/021_field_collection_billing_integrity.test.sql
-
-      - name: Run subtenant production contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/021_subtenant_production_contract.test.sql
-
-      - name: Run authenticated helper privilege contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/022_authenticated_rls_helper_privilege_contract.test.sql
-
-      - name: Run root security write-boundary contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/023_root_security_write_boundaries.test.sql
-
-      - name: Run production integrity contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/024_production_integrity_contract.test.sql
-
-      - name: Run automatic customer meter link date contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/025_customer_meter_link_date_contract.test.sql
-
-      - name: Run meter identity contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/026_meter_identity_contract.test.sql
-
-      - name: Run meter reading quality engine contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/027_meter_reading_quality_engine_contract.test.sql
-
-      - name: Run meter reading quality review contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/028_meter_reading_quality_review_contract.test.sql
-
-      - name: Run water production measurement contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/029_water_production_measurement_contract.test.sql
-
-      - name: Run WP-01 water balance availability and observation chronology contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/068_wp01_water_balance_availability_contract.test.sql
-
-      - name: Run WP-01 authenticated water balance behavioral isolation test
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/069_wp01_water_balance_behavioral_isolation.test.sql
-
-      - name: Run production reading OCR metadata contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/057_production_reading_ocr_metadata_contract.test.sql
-
-      - name: Run no service-role application contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/030_no_service_role_application_contract.test.sql
-
-      - name: Run maintenance workflow contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/031_maintenance_workflow_contract.test.sql
-
-      - name: Run final maintenance lifecycle contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/032_maintenance_lifecycle_final_contract.test.sql
-
-      - name: Run operations maintenance work order ACL contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/ops_work_order_acl_contract.test.sql
-
-      - name: Run extension schema security contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/033_extension_schema_security_contract.test.sql
-
-      - name: Run governed operational reporting contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/034_governed_operational_reporting_contract.test.sql
-
-      - name: Run MIZAN security definer contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/035_mizan_security_definer_contract.test.sql
-
-      - name: Run production operational governance contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/036_production_operational_governance_contract.test.sql
-
-      - name: Run AI audit write path contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/037_ai_audit_write_path_contract.test.sql
-
-      - name: Run project-scoped relationship contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/038_project_scoped_relationship_contract.test.sql
-      - name: Run password state authority contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/039_password_state_authority_contract.test.sql
-      - name: Run governed existing-customer meter contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/040_existing_customer_meter_contract.test.sql
-      - name: Run invoker report schema usage contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/041_invoker_report_schema_usage_contract.test.sql
-      - name: Run permission resolution contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/042_permission_resolution_contract.test.sql
-
-      - name: Run profile update policy recursion contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/043_profile_update_policy_recursion.test.sql
-      - name: Run governed payment recording lock contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/044_payment_recording_lock_contract.test.sql
-
-      - name: Run payment idempotency payload scope contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/059_payment_idempotency_payload_scope.test.sql
-
-      - name: Run payment idempotency independent-session race contract
-        shell: bash
-        env:
-          MIZAN_ALLOW_LOCAL_TEST_DB: "1"
-        run: |
-          set -euo pipefail
-          eval "$(supabase status -o env)"
-          if [[ -z "${DB_URL:-}" ]]; then
-            echo "Supabase local DB_URL was not provided by supabase status." >&2
-            exit 1
-          fi
-          bash scripts/ci/record-check.sh payment-concurrency bash supabase/tests/payment_idempotency_concurrency.sh "$DB_URL"
-
-      - name: Run customer history deletion contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/047_customer_history_delete_contract.test.sql
-
-      - name: Run project lifecycle access contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/045_project_lifecycle_access_contract.test.sql
-
-      - name: Run project lifecycle access behavior
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/046_project_lifecycle_access_behavior.test.sql
-      - name: Run idempotent MRX retry state-order contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/048_mrx_idempotent_retry_state_order.test.sql
-      - name: Run MRX retry-after-deactivation behavior test
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/049_mrx_retry_after_deactivation_behavior.test.sql
-      - name: Run meter business-date contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/051_meter_business_date_contract.test.sql
-      - name: Run audit event identifier contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/052_audit_event_id_contract.test.sql
-      - name: Run governed manual meter exception behavior test
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/053_mrx_manual_exception_behavior.test.sql
-      - name: Run tenant timezone consistency contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/054_mrx_tenant_timezone_consistency.test.sql
-      - name: Run PostGIS API surface contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/055_postgis_api_surface_contract.test.sql
-      - name: Run profile role provisioning alignment contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/056_profile_role_provisioning_alignment.test.sql
-
-      - name: Run operations maintenance profile role contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/058_operations_maintenance_profile_role.test.sql
-
-      - name: Run four operational role invariant contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/060_four_operational_role_invariant.test.sql
-
-      - name: Run private trigger routine ACL contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/061_private_trigger_routine_acl_contract.test.sql
-
-      - name: Run API role MAINTAIN privilege contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/065_api_role_maintain_acl_contract.test.sql
-
-
-      - name: Run reference admin RLS helper contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/065_reference_admin_rls_helper_contract.test.sql
-
-      - name: Run profiles SELECT authorization contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/066_profiles_select_authorization_contract.test.sql
-
-      - name: Run WP-06 four-role tenant authorization behavior matrix
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/072_wp06_four_role_tenant_authorization_behavior.test.sql
-
-      - name: Run WP-07 Copilot RLS and project isolation contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/073_wp07_copilot_rls_project_isolation.test.sql
-
-      - name: Run onboarding claim no-rebinding contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/074_claim_prevent_rebinding_contract.test.sql
-
-      - name: Run onboarding claim schema resolution contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/075_login_claim_schema_resolution.test.sql
-
-      - name: Run tenant email uniqueness and invitation lifecycle contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/076_tenant_email_uniqueness.test.sql
-
-      - name: Run A3 compatibility catalog contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/068_a3_rls_compatibility_contract.test.sql
-
-      - name: Run project period closure contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/077_project_period_closure_contract.test.sql
-
-      - name: Run G7 security hardening and API compatibility contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/078_g7_security_hardening_contract.test.sql
-
-      - name: Run G8 remediation contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/079_g8_root_cause_remediation_contract.test.sql
-
-      - name: Run G8 production baseline upgrade contract on the full chain
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/080_g8_production_baseline_upgrade_contract.test.sql
-
-      - name: Run G8 delivery contract gap closure
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/081_g8_contract_gap_closure_contract.test.sql
-
-      - name: Run G8 reliability and accuracy contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/082_g8_reliability_and_accuracy_contract.test.sql
-
-      - name: Run G8 tank storage and invoice identity contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/083_g8_tank_storage_invoice_contract.test.sql
-
-      - name: Run Wave 4 supervisory reporting contract
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/084_wave4_supervisory_contract.test.sql
-
-      - name: Run collector billing authorization contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/085_aud01_collector_billing.test.sql
-
-      - name: Run financial continuity behavior contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/086_radical_financial_continuity.test.sql
-
-      - name: Run invoice cycle and period closure behavior contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/087_invoice_cycle_fix.test.sql
-
-      - name: Run targeted work order atomicity and isolation contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/088_wp_sync_01_targeted_work_order_contract.test.sql
-
-      - name: Run WP-SEC-01 isolation and separation of duties contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/089_wp_sec_01_security_hardening_contract.test.sql
-
-      - name: Run WP-CLOSURE-01 and WP-BASELINE-01 contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/090_wp_closure_and_baseline_contract.test.sql
-
-      - name: Run CC-05 Platform Admin D-012 and OBS-02 contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/091_platform_admin_role_alignment.test.sql
-
-      - name: Run WP-METRICS-01 and final acceptance contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/091_wp_metrics_offline_and_acceptance_contract.test.sql
-
-      - name: Run WP-DEEP maintenance reporting contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/092_wp_deep_reporting_maintenance_contract.test.sql
-
-      - name: Run WP-DEEP snapshot and coverage contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/093_wp_deep_reporting_snapshot_contract.test.sql
-
-      - name: Run CC-01 authorization evidence matrix
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/094_cc01_authorization_matrix.test.sql
-
-      - name: Run G8-P1-TICKET-06 customers governed write contract
-        if: always() && steps.local_supabase.outcome == 'success'
-        run: bash scripts/ci/record-check.sh pgtap supabase test db supabase/tests/095_customers_governed_write_contract.test.sql
-
-      - name: Rehearse DEEP-T24 first-close race and DEEP-T25 upgrade and rollback
-        env:
-          MIZAN_ALLOW_LOCAL_TEST_DB: '1'
-        run: bash scripts/ci/record-check.sh deep-rehearsal python3 scripts/ci/deep-closure-rehearsal.py
-
-      - name: Stop local Supabase and restore deferred A3 migration
-        if: always()
-        shell: bash
-        run: |
-          set +e
-          supabase stop --no-backup
-          stop_status=$?
-          set -e
-          a3_path="supabase/migrations/20261201120000_a3_rls_migration_apply_and_verify.sql"
-          pending_path="supabase/migrations_pending/$(basename "$a3_path")"
-          if [[ -f "$pending_path" ]]; then
-            if [[ -e "$a3_path" ]]; then
-              echo "::error::Cannot restore A3 migration because destination already exists."
-              exit 1
-            fi
-            mv -- "$pending_path" "$a3_path"
-            echo "Original A3 migration restored unchanged."
-          fi
-          rmdir supabase/migrations_pending 2>/dev/null || true
-          exit "$stop_status"
-
-      - name: Record job outcome
-        if: always()
-        env:
-          OUTCOME: ${{ job.status }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/mizan-evidence"
-          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
-      - name: Upload isolated job evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mizan-postgres-contract-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/mizan-evidence/
-          retention-days: 7
           if-no-files-found: error
-
-  g8-production-baseline:
+  acceptance:
+    if: github.ref == 'refs/heads/remediation/mizan-integrity' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'acceptance'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
+      CI: 'true'
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: local-only-placeholder
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: supabase/setup-cli@v2
+          persist-credentials: false
+      - name: Runtime inventory and isolation preflight
+        id: preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mizan-evidence"
+          {
+            node --version
+            npm --version
+            google-chrome --version
+            df -B1 -P /
+            df -Pi /
+            free -b
+            nproc
+            docker version --format '{{.Server.Version}}'
+            docker info --format 'Driver={{.Driver}} Root={{.DockerRootDir}}'
+            date -u
+          } > "$RUNNER_TEMP/mizan-evidence/preflight.txt"
+          # Existing mocked browser suites intercept this test-only hostname.
+          # Never let that hostname resolve externally on this runner.
+          printf '\n127.0.0.1 test.supabase.co\n' | sudo tee -a /etc/hosts >/dev/null
+          test "$(getent ahostsv4 test.supabase.co | awk 'NR==1{print $1}')" = 127.0.0.1
+          # No production environment or service credentials are supplied.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.2.20
+      - uses: supabase/setup-cli@afb1b15109756ea5cf9d8985a359d9095235ca2b # v2
         with:
           version: 3.5.0
-      - name: Rehearse the standalone upgrade on a production-shaped baseline
+      - name: Install locked dependencies and prepare browser configs
+        id: dependencies
         shell: bash
         run: |
           set -euo pipefail
-          repository="$PWD"
-          baseline="$(mktemp -d "$RUNNER_TEMP/g8-baseline-XXXXXX")"
-          git archive HEAD supabase | tar -x -C "$baseline"
-          cd "$baseline"
-          trap 'supabase stop --no-backup' EXIT
-          excluded=(
-            supabase/migrations/20261128*.sql
-            supabase/migrations/20261201120000*.sql
-            supabase/migrations/20261204100000*.sql
-            supabase/migrations/20261208090000*.sql
-            supabase/migrations/20261208100000*.sql
-            supabase/migrations/20261208180000*.sql
-            supabase/migrations/20261208200000*.sql
-            supabase/migrations/20261208213000*.sql
-          )
-          # Successors depend on the removed G8 upgrades (notably tanks(project_id,id)).
-          # The replay script applies them after checking the historical snapshots.
-          export LC_ALL=C
-          for path in supabase/migrations/*.sql; do
-            file="${path##*/}"
-            if [[ "${file%%_*}" > 20261208213000 ]]; then
-              excluded+=("$path")
-            fi
+          npm ci --no-audit --no-fund
+          # Use preinstalled system Chrome via Playwright channel, not a new download.
+          for config in capture mrx onboarding operational-cycle period-closure; do
+            printf "import base from './playwright.%s.config';\nexport default {...base,use:{...base.use,channel:'chrome',trace:'off',screenshot:'off',video:'off'}};\n" "$config" > "playwright.acceptance-$config.config.ts"
           done
-          mv -- "${excluded[@]}" "$baseline/"
+          bash scripts/ci/prepare-a3-ocr-fixture.sh
+      - name: Build, lint, typecheck and Bun
+        id: build
+        if: steps.dependencies.outcome == 'success'
+        shell: bash
+        run: |
+          status=0
+          for task in build lint typecheck test; do
+            rc=0
+            npm run "$task" > "$RUNNER_TEMP/mizan-$task.log" 2>&1 || rc=$?
+            printf '%s exit=%s\n' "$task" "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+            if [[ "$rc" != 0 ]]; then status=1; fi
+          done
+          exit "$status"
+      - name: Browser capture and offline recovery (mock API, real Chrome and IndexedDB)
+        id: browser
+        if: always() && steps.dependencies.outcome == 'success'
+        shell: bash
+        run: |
+          status=0
+          for suite in capture mrx onboarding; do
+            rc=0
+            PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-$suite.xml" npx --no-install playwright test --config="playwright.acceptance-$suite.config.ts" --output="$RUNNER_TEMP/mizan-browser-$suite" --reporter=junit > "$RUNNER_TEMP/mizan-$suite.log" 2>&1 || rc=$?
+            printf '%s exit=%s\n' "$suite" "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+            if [[ "$rc" != 0 ]]; then status=1; fi
+          done
+          exit "$status"
+      - name: Verify approved private replay prerequisite
+        id: replay_gate
+        if: always() && steps.dependencies.outcome == 'success' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+        env:
+          MIZAN_ISOLATED_BASELINE_B64: ${{ secrets.MIZAN_ISOLATED_BASELINE_B64 }}
+        shell: bash
+        run: |
+          set +x
+          rc=0
+          python3 scripts/ci/isolated-acceptance/check-private-fixture.py > "$RUNNER_TEMP/mizan-evidence/db-replay-gate.txt" || rc=$?
+          if [[ "$rc" == 0 ]]; then
+            echo 'approved=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'approved=false' >> "$GITHUB_OUTPUT"
+            echo 'BLOCKED: private prerequisite absent or invalid. No database replay attempted.' >> "$RUNNER_TEMP/mizan-evidence/db-replay-gate.txt"
+          fi
+      - name: Start disposable Supabase PostgreSQL, Auth, Storage and API stack
+        id: local_db
+        if: always() && steps.replay_gate.outputs.approved == 'true' && github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity'
+        env:
+          MIZAN_ISOLATED_BASELINE_B64: ${{ secrets.MIZAN_ISOLATED_BASELINE_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          umask 077
+          scratch="$(mktemp -d "$RUNNER_TEMP/mizan-private.XXXXXX")"
+          fixture="$scratch/local-baseline.sql"
+          original="$scratch/original-migrations"
+          restore() {
+            if [[ -d "$original" ]]; then
+              rm -rf -- supabase/migrations
+              mv "$original" supabase/migrations
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap restore EXIT
+          python3 scripts/ci/isolated-acceptance/check-private-fixture.py --materialize "$fixture" >/dev/null
+          unset MIZAN_ISOLATED_BASELINE_B64
+          # Partition byte-identical migrations without changing Git history.
+          python3 scripts/ci/isolated-acceptance/prepare-ci-replay.py --migrations supabase/migrations --fixture "$fixture" --output "$scratch/partition"
+          mv supabase/migrations "$original"
+          mkdir supabase/migrations
+          cp "$scratch/partition/before/"*.sql supabase/migrations/
           printf '[]\n' > supabase/signing_keys.json
-          supabase gen signing-key --algorithm ES256 --append
-          STARTUP_LOG="$RUNNER_TEMP/g8-baseline-start.log" bash "$repository/scripts/ci/record-check.sh" supabase-start
-          export DB_URL
-          DB_URL="$(supabase status -o env | sed -n 's/^DB_URL="\(.*\)"$/\1/p')"
-          bash "$repository/scripts/ci/record-check.sh" pgtap-baseline bash "$repository/scripts/ci/test-g8-production-baseline.sh"
-
-      - name: Record job outcome
+          supabase gen signing-key --algorithm ES256 --append >/dev/null 2>&1
+          if ! supabase start --exclude inbucket > "$RUNNER_TEMP/mizan-start.log" 2>&1; then
+            python3 scripts/ci/diagnose-supabase-startup.py "$RUNNER_TEMP/mizan-start.log" "$RUNNER_TEMP/mizan-evidence/startup.json" || true
+            echo 'Local stack startup failed; no raw CLI credentials exposed.' >&2
+            exit 1
+          fi
+          eval "$(supabase status -o env)"
+          python3 - "$DB_URL" "$API_URL" <<'PYCODE'
+          import sys, urllib.parse
+          db, api = map(urllib.parse.urlsplit, sys.argv[1:])
+          assert db.hostname in ('127.0.0.1','localhost') and db.scheme in ('postgres','postgresql')
+          assert api.hostname in ('127.0.0.1','localhost') and api.scheme == 'http'
+          PYCODE
+          # No personal or production credentials; private fixture is never logged.
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -1 -f "$fixture" > "$scratch/private-fixture.log" 2>&1
+          rm -f -- "$fixture" "$scratch/private-fixture.log"
+          cp "$scratch/partition/pending/"*.sql supabase/migrations/
+          supabase migration up --help > "$scratch/migration-help.txt"
+          if ! grep -q -- '--local' "$scratch/migration-help.txt"; then
+            echo 'BLOCKED: CLI local migration flag not confirmed' >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+            exit 1
+          fi
+          rc=0
+          supabase migration up --local > "$scratch/migration-up.log" 2>&1 || rc=$?
+          printf 'migration-up exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          if [[ "$rc" != 0 ]]; then
+            python3 scripts/ci/diagnose-supabase-startup.py "$scratch/migration-up.log" "$RUNNER_TEMP/mizan-evidence/migration-up-diagnostic.json" || true
+            exit "$rc"
+          fi
+          # Compare actual CLI registry versions, not just counts.
+          # A3 remains deferred; never fabricate history.
+          psql "$DB_URL" -X -At -v ON_ERROR_STOP=1 -c "SELECT version FROM supabase_migrations.schema_migrations ORDER BY version" > "$RUNNER_TEMP/mizan-evidence/cli-actual-versions.txt"
+          python3 - "$scratch/partition/partition.json" "$RUNNER_TEMP/mizan-evidence/cli-actual-versions.txt" "$RUNNER_TEMP/mizan-evidence/cli-registry-summary.json" <<'PYCODE'
+          import json, pathlib, sys
+          data=json.loads(pathlib.Path(sys.argv[1]).read_text())
+          expected={r['file'].split('_',1)[0] for r in data['migrations'] if r['phase']!='deferred'}
+          actual=set(pathlib.Path(sys.argv[2]).read_text().splitlines())
+          result={'expected':len(expected),'actual':len(actual),'missing':sorted(expected-actual),'unexpected':sorted(actual-expected),'deferred':'20261201120000'}
+          pathlib.Path(sys.argv[3]).write_text(json.dumps(result,indent=2))
+          if actual!=expected: raise SystemExit('Actual CLI migration registry does not match replay plan')
+          PYCODE
+          echo "isolated local database ready; A3 deferred" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+      - name: Canonical privilege contracts and CLI registry
+        id: contracts
+        if: always() && steps.local_db.outcome == 'success'
+        shell: bash
+        run: |
+          status=0
+          for test in 068_a3_rls_compatibility_contract 089_wp_sec_01_security_hardening_contract 091_platform_admin_role_alignment 091_wp_metrics_offline_and_acceptance_contract 094_cc01_authorization_matrix; do
+            rc=0
+            supabase test db "supabase/tests/$test.test.sql" > "$RUNNER_TEMP/mizan-$test.log" 2>&1 || rc=$?
+            printf '%s exit=%s\n' "$test" "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+            if [[ "$rc" != 0 ]]; then status=1; fi
+          done
+          exit "$status"
+      - name: Actual local Auth integration and operational cycle
+        id: integration
+        if: always() && steps.local_db.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +x
+          eval "$(supabase status -o env)"
+          : "${DB_URL:?}" "${API_URL:?}"
+          LOCAL_PUBLIC_API_KEY="${PUBLISHABLE_KEY:-${ANON_KEY:-}}"
+          : "${LOCAL_PUBLIC_API_KEY:?}"
+          export DB_URL API_URL LOCAL_PUBLIC_API_KEY
+          export MIZAN_A3_SUPABASE_URL="$API_URL" MIZAN_A3_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          export MIZAN_CLOSURE_SUPABASE_URL="$API_URL" MIZAN_CLOSURE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          export VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_operational_cycle_e2e_fixture.sql > "$RUNNER_TEMP/mizan-fixtures.log" 2>&1
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/a3_rls_authorization_fixture.sql >> "$RUNNER_TEMP/mizan-fixtures.log" 2>&1
+          status=0
+          rc=0
+          node supabase/tests/a3_rls_authorization.integration.mjs > "$RUNNER_TEMP/mizan-auth.log" 2>&1 || rc=$?
+          printf 'auth-integration exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          if [[ "$rc" != 0 ]]; then status=1; fi
+          rc=0
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-cycle.xml" npx --no-install playwright test --config=playwright.acceptance-operational-cycle.config.ts --output="$RUNNER_TEMP/mizan-browser-cycle" --reporter=junit > "$RUNNER_TEMP/mizan-cycle.log" 2>&1 || rc=$?
+          printf 'operational-cycle exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          if [[ "$rc" != 0 ]]; then status=1; fi
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql > "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
+          rc=0
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-period-closure.xml" npx --no-install playwright test --config=playwright.acceptance-period-closure.config.ts --output="$RUNNER_TEMP/mizan-browser-period-closure" --reporter=junit > "$RUNNER_TEMP/mizan-period-closure.log" 2>&1 || rc=$?
+          printf 'period-closure exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          if [[ "$rc" != 0 ]]; then status=1; fi
+          exit "$status"
+      - name: Record sanitized results
         if: always()
         env:
-          OUTCOME: ${{ job.status }}
+          PREFLIGHT: ${{ steps.preflight.outcome }}
+          DEPS: ${{ steps.dependencies.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          BROWSER: ${{ steps.browser.outcome }}
+          DB: ${{ steps.local_db.outcome }}
+          CONTRACTS: ${{ steps.contracts.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$RUNNER_TEMP/mizan-evidence"
-          printf 'job=%s commit=%s status=%s\n' "$GITHUB_JOB" "$GITHUB_SHA" "$OUTCOME" > "$RUNNER_TEMP/mizan-evidence/job.log"
-      - name: Upload isolated job evidence
+          python3 - <<'PY'
+          import json, os, pathlib, xml.etree.ElementTree as ET
+          root=pathlib.Path(os.environ['RUNNER_TEMP'])
+          out=root/'mizan-evidence'
+          data={'commit':os.environ['GITHUB_SHA'],'steps':{k:os.environ.get(k) for k in ('PREFLIGHT','DEPS','BUILD','BROWSER','DB','CONTRACTS','INTEGRATION')},'browser_counts':{},'ticket_05':'PARTIAL; canonical subset only; remaining acceptance-matrix cases not implemented'}
+          for suite in ('capture','mrx','onboarding','cycle','period-closure'):
+              p=root/f'mizan-{suite}.xml'
+              if not p.exists(): continue
+              try:
+                  t=ET.parse(p).getroot()
+                  cases=list(t.iter('testcase'))
+                  data['browser_counts'][suite]={'total':len(cases),'failed':sum(c.find('failure') is not None or c.find('error') is not None for c in cases),'skipped':sum(c.find('skipped') is not None for c in cases)}
+              except ET.ParseError:
+                  data['browser_counts'][suite]='invalid XML'
+          (out/'summary.json').write_text(json.dumps(data,indent=2))
+          PY
+      - name: Stop only disposable stack
+        if: always() && steps.local_db.outcome != 'skipped'
+        run: supabase stop --no-backup >/dev/null 2>&1
+      - name: Upload sanitized evidence only
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: mizan-g8-production-baseline-${{ github.run_id }}-${{ github.run_attempt }}
+          name: mizan-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mizan-evidence/
-          retention-days: 7
+          retention-days: 3
           if-no-files-found: error

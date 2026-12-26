@@ -1,0 +1,18 @@
+# Inactive template. Do not install or dispatch without owner approval and
+# confirmation that external Git integrations cannot deploy this ref.
+name: Isolated acceptance runner diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.repository == 'm86781653-crypto/mizanafter' && github.ref == 'refs/heads/remediation/mizan-integrity' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Measure runner resources without starting the stack
+        run: bash scripts/ci/isolated-acceptance/resource-preflight.sh --diagnose

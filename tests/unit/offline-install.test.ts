@@ -3,8 +3,10 @@ import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
+type InstallListener = (event: { waitUntil(job: Promise<void>): void }) => void;
+
 async function install(failure: boolean) {
-  const handlers: Record<string, Function> = {};
+  const handlers: Record<string, InstallListener> = {};
   let active = 0, peak = 0, published = false;
   const saved = new Set<string>();
   const cache = { addAll: async () => {}, put: async (request: Request) => {
@@ -15,7 +17,7 @@ async function install(failure: boolean) {
   runInNewContext(readFileSync('public/mizan-offline.js','utf8'), {
     Request, URL,
     self: { location: { origin: 'https://fixture.invalid' },
-      addEventListener: (event: string, fn: Function) => { handlers[event] = fn; },
+      addEventListener: (event: string, fn: InstallListener) => { handlers[event] = fn; },
       skipWaiting: () => { published = true; } },
     caches: { open: async () => cache },
     fetch: async (url: string) => {

@@ -49,7 +49,7 @@ VALUES
 
 SET LOCAL ROLE anon;
 SELECT is((SELECT count(*)::integer FROM public.pumps WHERE id IN ('00000000-0000-4000-8000-000000000831','00000000-0000-4000-8000-000000000832')),0,'anon cannot read pumps');
-SELECT is((SELECT count(*)::integer FROM public.customers WHERE id IN ('00000000-0000-4000-8000-000000000841','00000000-0000-4000-8000-000000000842')),0,'anon cannot read customers');
+SELECT throws_ok($q$SELECT count(*) FROM public.customers WHERE id IN ('00000000-0000-4000-8000-000000000841','00000000-0000-4000-8000-000000000842')$q$,'42501',NULL,'anon cannot read customers');
 SELECT is((SELECT count(*)::integer FROM public.payments WHERE id IN ('00000000-0000-4000-8000-000000000851','00000000-0000-4000-8000-000000000852')),0,'anon cannot read payments');
 SELECT is((SELECT count(*)::integer FROM public.field_tasks WHERE id IN ('00000000-0000-4000-8000-000000000861','00000000-0000-4000-8000-000000000862')),0,'anon cannot read field_tasks');
 RESET ROLE;

@@ -1,6 +1,6 @@
 -- CC-01. Local, rollback-only fixtures. No dependency on production data.
 BEGIN;
-SELECT plan(12);
+SELECT plan(13);
 
 INSERT INTO public.tenants(id,name_ar,tenant_type,status,parent_tenant_id) VALUES
  ('00000000-0000-4000-8000-000000009401','CC01 Main','main_tenant','active',NULL),
@@ -80,15 +80,36 @@ SELECT ok(NOT has_table_privilege('authenticated','public.invoices','UPDATE')
   AND NOT has_any_column_privilege('authenticated','public.invoices','UPDATE'),
   '§4.6: direct invoice UPDATE denied at table and column level');
 
+-- Local synthetic signed evidence; no legacy grant and no real user data.
+select case when exists (select from vault.decrypted_secrets where name='mizan_subscriber_evidence_hmac')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_subscriber_evidence_hmac') is not null end as receipt_key \gset
+select case when exists (select from vault.decrypted_secrets where name='mizan_meter_identity_fixture')
+ then true else vault.create_secret(encode(extensions.gen_random_bytes(32),'hex'),'mizan_meter_identity_fixture') is not null end as identity_key \gset
+insert into storage.objects(id,bucket_id,name,owner_id)
+select '00000000-0000-4000-8000-000000009450','meter-readings',m.project_id||'/'||m.id||'/00000000-0000-4000-8000-000000009414.png','00000000-0000-4000-8000-000000009408'
+from public.meters m where m.id='00000000-0000-4000-8000-000000009412';
+with envelope as (
+ select jsonb_build_object('version',2,'kind','subscriber','key_id','fixture',
+  'issued_at',floor(extract(epoch from clock_timestamp())),'actor_id','00000000-0000-4000-8000-000000009408',
+  'object_id','00000000-0000-4000-8000-000000009450','evidence_sha256',encode(extensions.digest('cc01.capture-synthetic-fixture','sha256'),'hex'),
+  'serial','CC01B','observed_reading','10','capture',jsonb_build_object('capture_id','00000000-0000-4000-8000-000000009414',
+  'project_id',m.project_id,'meter_id',m.id,'customer_id',c.id,
+  'meter_revision',m.subscriber_capture_revision,'customer_revision',c.subscriber_capture_revision,
+  'extension','png','reading_value',10,'reading_date','2025-01-10 08:00Z','reading_method','photo',
+  'ai_extracted_value',10,'ai_confidence',95,'ai_model','test','detected_serial','CC01-B'))::text as body
+ from public.meters m join public.customers c on c.id=m.customer_id where m.id='00000000-0000-4000-8000-000000009412'
+)
+select set_config('cc01.capture.body',body,true) is not null,set_config('cc01.capture.mac',encode(extensions.hmac(
+ convert_to('mizan-meter-identity-v2|'||body,'UTF8'),decode(v.decrypted_secret,'hex'),'sha256'),'hex'),true) is not null
+from envelope cross join vault.decrypted_secrets v where v.name='mizan_meter_identity_fixture';
+
 -- Meter A with the physical serial of B. A different rejection fails the test.
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000009408';
-SELECT throws_ok($$SELECT public.mrx_capture_meter_reading(
-  p_meter_id=>'00000000-0000-4000-8000-000000009412',p_reading_value=>10,
-  p_reading_date=>'2025-01-10 08:00Z',p_reading_method=>'photo',p_image_url=>'cc01.jpg',
-  p_ai_extracted_value=>10,p_ai_confidence=>95,p_ai_model=>'cc01',
-  p_client_capture_id=>'00000000-0000-4000-8000-000000009414',p_detected_meter_number=>'CC01-B')$$,
-  'P0001','METER_IDENTITY_MISMATCH','§5.3: reject the serial of another physical meter');
+SELECT is(public.mizan_accept_verified_subscriber_capture(current_setting('cc01.capture.body'),current_setting('cc01.capture.mac'))->>'reason',
+ 'PHYSICAL_IDENTITY_MISMATCH','§5.3: reject the serial of another physical meter');
+SELECT is((SELECT count(*) FROM public.meter_readings WHERE client_capture_id='00000000-0000-4000-8000-000000009414'),
+ 0::bigint,'Wrong physical identity creates no reading');
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000009406';
 SELECT throws_ok($$SELECT public.mizan_reporting_meter_coverage(
   '00000000-0000-4000-8000-000000009405','2025-01-01','2025-02-01')$$,
@@ -111,7 +132,12 @@ WITH expected(policyname,cmd,permissive) AS (VALUES
   ('mizan_meter_readings_evidence_select','SELECT','PERMISSIVE'),
   ('mizan_staged_evidence_read_owner','SELECT','RESTRICTIVE'),
   ('mizan_water_production_evidence_insert','INSERT','PERMISSIVE'),
-  ('mizan_water_production_evidence_select','SELECT','PERMISSIVE')
+  ('mizan_water_production_evidence_select','SELECT','PERMISSIVE'),
+  ('mizan_subscriber_evidence_immutable_update','UPDATE','RESTRICTIVE'),
+  ('mizan_subscriber_evidence_immutable_delete','DELETE','RESTRICTIVE'),
+  ('mizan_production_capture_immutable_update','UPDATE','RESTRICTIVE'),
+  ('mizan_production_capture_immutable_delete','DELETE','RESTRICTIVE'),
+  ('mizan_interruption_identity_conflict_retention','DELETE','RESTRICTIVE')
 ), actual AS (
   SELECT policyname::text,cmd,permissive,roles,qual,with_check
   FROM pg_catalog.pg_policies WHERE schemaname='storage' AND tablename='objects'

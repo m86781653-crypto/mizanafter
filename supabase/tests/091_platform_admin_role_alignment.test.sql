@@ -44,6 +44,8 @@ SELECT ok(NOT EXISTS (
                                         t.resource,op.action_name) IS DISTINCT FROM false
 ), 'Project visibility confers no operational write permission');
 -- These RPCs must reject before looking up the target or writing any rows.
+-- Legacy production RPCs are now inaccessible; the signed replacement is
+-- separately exercised by subscriber-acceptance/production-identity.sql.
 SELECT throws_ok($$ SELECT public.mizan_toggle_customer_status(
   '00000000-0000-4000-8000-00000000cc03','00000000-0000-4000-8000-00000000cc08','inactive') $$,
   'P0001','CUSTOMER_WRITE_FORBIDDEN','Platform Admin cannot change customer status');
@@ -52,10 +54,10 @@ SELECT throws_ok($$ SELECT public.mizan_report_fault_with_impact(
   'P0001','FAULT_CREATE_FORBIDDEN','Platform Admin cannot submit a fault');
 SELECT throws_ok($$ SELECT public.mizan_start_pump_operation_cycle(
   '00000000-0000-4000-8000-00000000cc09','00000000-0000-4000-8000-00000000cc10') $$,
-  '42501','PRODUCTION_CAPTURE_FORBIDDEN','Platform Admin cannot start a pump cycle');
+  '42501','permission denied for function mizan_start_pump_operation_cycle','Platform Admin cannot start a pump cycle via closed legacy RPC');
 SELECT throws_ok($$ SELECT public.mizan_stop_pump_operation_cycle(
   '00000000-0000-4000-8000-00000000cc11','00000000-0000-4000-8000-00000000cc10') $$,
-  '42501','PRODUCTION_CAPTURE_FORBIDDEN','Platform Admin cannot stop a pump cycle');
+  '42501','permission denied for function mizan_stop_pump_operation_cycle','Platform Admin cannot stop a pump cycle via closed legacy RPC');
 
 SELECT throws_ok($$ SELECT public.mizan_create_work_order(
   '00000000-0000-4000-8000-00000000cc03','CC-05 Manual') $$,

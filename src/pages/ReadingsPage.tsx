@@ -20,7 +20,10 @@ import { formatDateTime, formatNumber, formatRelativeTime, readingStatusLabels, 
 import type { Customer, Meter, MeterReading } from '@/types';
 import { toast } from 'sonner';
 
-type MeterWithCustomer = Meter & { customers: Customer };
+type MeterWithCustomer = Meter & {
+  subscriber_capture_revision?: string;
+  customers: Customer & { subscriber_capture_revision?: string };
+};
 type RosterCache = {
   meters: MeterWithCustomer[];
   readings: MeterReading[];
@@ -383,6 +386,8 @@ export function ReadingsPage() {
         meterId: selectedMeter.id,
         meterNumber: selectedMeter.meter_number,
         meterSerialNumber: selectedMeter.serial_number!,
+        meterRevision: selectedMeter.subscriber_capture_revision,
+        customerRevision: selectedMeter.customers.subscriber_capture_revision,
         projectId: currentProject.id,
         current: value,
         readingDate,
