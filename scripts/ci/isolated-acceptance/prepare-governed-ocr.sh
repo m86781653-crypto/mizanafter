@@ -86,7 +86,7 @@ cat > "$root/build/Dockerfile" <<'EOF'
 FROM ubuntu:24.04
 RUN apt-get update -qq && apt-get install -y --no-install-recommends python3 python3-pil tesseract-ocr tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/mizan-worker
-COPY worker.py isolated-ocr-server.py ./
+COPY --chmod=0444 worker.py isolated-ocr-server.py ./
 CMD ["python3","isolated-ocr-server.py"]
 EOF
 mark build-worker-image
@@ -106,6 +106,9 @@ docker run -d --name "mizan-ocr-wrong-$GITHUB_RUN_ID" --network "mizan-ocr-$GITH
   --ip "$wrong_ip" --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m --mount "type=bind,src=$root/worker,dst=/run/mizan-ocr,readonly" \
   mizan-ci-ocr:"$GITHUB_RUN_ID" >/dev/null
+mark check-image-source-readability
+# Verify readability as the same unprivileged identity, without mounting credentials.
+docker run --rm --network none --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges --read-only --entrypoint python3 mizan-ci-ocr:"$GITHUB_RUN_ID" -c 'from pathlib import Path; assert Path("worker.py").read_bytes() and Path("isolated-ocr-server.py").read_bytes()' >/dev/null
 mark check-negative-control-worker
 docker inspect --format '{{.State.Running}}' "mizan-ocr-wrong-$GITHUB_RUN_ID" | grep -qx true
 mark check-primary-worker

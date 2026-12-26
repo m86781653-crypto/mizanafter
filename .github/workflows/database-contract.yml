@@ -45,6 +45,14 @@ jobs:
           for kind in mizan-ocr mizan-ocr-wrong; do
             printf '%s ' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
             docker inspect --format 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$kind-$GITHUB_RUN_ID" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt" 2>/dev/null || printf 'absent\n' >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            # Inspect stdout/stderr only for a fixed category, never output the raw log.
+            if docker logs "$kind-$GITHUB_RUN_ID" 2>&1 | grep -qiE "can't open file.*permission denied"; then
+              printf '%s PYTHON_ENTRYPOINT_PERMISSION_DENIED\n' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            elif docker logs "$kind-$GITHUB_RUN_ID" 2>&1 | grep -qi 'PermissionError'; then
+              printf '%s PYTHON_PERMISSION_ERROR\n' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            elif docker logs "$kind-$GITHUB_RUN_ID" 2>&1 | grep -qi 'ModuleNotFoundError'; then
+              printf '%s PYTHON_MODULE_MISSING\n' "$kind" >> "$RUNNER_TEMP/mizan-evidence/worker-state.txt"
+            fi
           done
           root="$RUNNER_TEMP/mizan-governed-ocr"
           docker rm -f "mizan-ocr-$GITHUB_RUN_ID" "mizan-ocr-wrong-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
