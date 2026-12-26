@@ -1,4 +1,4 @@
-# Stage 11F-K: real isolated offline capture and reconnect only; retained prior closure evidence.
+# Stage 11F-K: lost-ack recovery only; retain successful offline A/B and closure evidence.
 name: MIZAN isolated acceptance
 on:
   push:
@@ -279,7 +279,7 @@ jobs:
         id: ocr_connect
         if: always() && steps.local_db.outcome == 'success'
         run: bash scripts/ci/isolated-acceptance/connect-governed-ocr.sh
-      - name: Actual offline A/B capture and reconnect only
+      - name: Actual lost acknowledgement recovery only
         id: integration
         if: always() && steps.ocr_connect.outcome == 'success'
         shell: bash
@@ -297,7 +297,7 @@ jobs:
           status=0
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql > "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
           rc=0
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-offline-real.xml" npx --no-install playwright test --config=playwright.acceptance-offline-real.config.ts --output="$RUNNER_TEMP/mizan-browser-offline-real" --reporter=junit > "$RUNNER_TEMP/mizan-offline-real.log" 2>&1 || rc=$?
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-offline-real.xml" npx --no-install playwright test --config=playwright.acceptance-offline-real.config.ts --grep "lost acknowledgement" --output="$RUNNER_TEMP/mizan-browser-offline-real" --reporter=junit > "$RUNNER_TEMP/mizan-offline-real.log" 2>&1 || rc=$?
           printf 'offline-real exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
           if [[ "$rc" != 0 ]]; then status=1; fi
           exit "$status"

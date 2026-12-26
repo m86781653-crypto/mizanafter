@@ -126,3 +126,97 @@ for (const s of scenarios) {
     }finally{await context.setOffline(false);}
   });
 }
+
+// New case only: lose the acknowledgement AFTER a real server commit.
+// The first response is deliberately withheld from the browser; no server response is fabricated.
+for (const s of scenarios) {
+  test('lost acknowledgement '+s.actor+' — reload and retry the same capture',async ({page,context,request})=>{
+    expect(['127.0.0.1','localhost','[::1]']).toContain(new URL(root).hostname);
+    const h=await headers(request,'manager');
+    const getRows=async()=>{
+      const res=await request.get(root+'/rest/v1/'+s.table+'?project_id=eq.'+project+'&'+s.meterCol+'=eq.'+s.meter+'&select=id,reading_value,image_url',{headers:h});
+      expect(res.ok()).toBe(true); return await res.json();
+    };
+    expect(await getRows()).toEqual([]);
+    async function openCapture(p:Page){
+      if(s.actor==='reader'){
+        await expect(p.getByRole('heading',{name:'قراءة العدادات',exact:true})).toBeVisible();
+      }else{
+        await p.getByRole('navigation').getByRole('button',{name:'البنية التحتية',exact:true}).click();
+        await p.getByRole('button',{name:'عدادات الإنتاج والضخ',exact:true}).click();
+        await expect(p.getByTestId('water-production-readiness')).toHaveAttribute('data-readiness','ready');
+      }
+    }
+    await page.goto('/');
+    await page.locator('input[type=email]').fill('section6-'+s.actor+'@test.invalid');
+    await page.locator('input[type=password]').fill(password);
+    await page.getByRole('button',{name:'تسجيل الدخول'}).click();
+    await openCapture(page);
+    if(s.actor==='reader'){
+      await page.getByPlaceholder(/ابحث باسم المشترك/).fill('Closure customer');
+      await page.getByRole('button',{name:/Closure customer/}).click();
+    }
+    const file='tests/fixtures/'+s.image;
+    const hash=createHash('sha256').update(await readFile(file)).digest('hex');
+    await page.locator('input[type=file]').first().setInputFiles(file);
+    await expect(page.locator('input[inputmode=decimal]').first()).toHaveValue(String(s.value),{timeout:30_000});
+    let forwarded=0, firstAccepted=false,firstId: string|undefined, repeatId: string|undefined;
+    const exactEndpoint=root+'/functions/v1/mizan-subscriber-capture';
+    await context.route(exactEndpoint,async route=>{
+      if(route.request().method()!=='POST'){await route.continue();return;}
+      const body=route.request().postDataJSON();
+      forwarded++;
+      if(forwarded===1){
+        firstId=body.capture?.capture_id;
+        const actual=await route.fetch({maxRedirects:0});
+        const receipt=await actual.json().catch(()=>null);
+        firstAccepted=actual.ok()&&receipt?.capture_id===firstId;
+        await route.abort('failed');
+        return;
+      }
+      repeatId=body.capture?.capture_id;
+      await route.continue();
+    });
+    await page.getByRole('button',{name:s.actor==='reader'?'حفظ القراءة':/بدء دورة التشغيل/}).click();
+    await expect.poll(()=>firstAccepted,{timeout:60_000}).toBe(true);
+    await expect.poll(()=>localQueue(page,s),{timeout:30_000}).toMatchObject([{
+      id:firstId,status:s.actor==='reader'?'failed':'unresolved',owner:s.owner,project,meter:s.meter,value:s.value,hash,
+    }]);
+    const [committed]=await getRows();
+    expect(await getRows()).toHaveLength(1);
+    expect(committed.image_url).toContain(firstId!);
+    expect(Number(committed.reading_value)).toBe(s.value);
+    // Preserve committed row identity and capture ID across a fresh document in the same authenticated context.
+    let beforeRelated:unknown[]=[];
+    let relatedPath:string;
+    if(s.actor==='reader'){
+      relatedPath='invoices?source_reading_id=eq.'+committed.id+'&select=id,source_reading_id';
+    }else{
+      relatedPath='pump_operation_cycles?project_id=eq.'+project+'&select=id,status';
+    }
+    const getRelated=async()=>{
+      const res=await request.get(root+'/rest/v1/'+relatedPath,{headers:h});
+      expect(res.ok()).toBe(true);return await res.json();
+    };
+    beforeRelated=await getRelated();
+    expect(beforeRelated.length).toBeLessThanOrEqual(1);
+    await page.close();
+    const reopened=await context.newPage();
+    await reopened.goto('/');
+    await openCapture(reopened);
+    const retry=reopened.getByRole('button',{name:s.actor==='reader'?'إعادة محاولة المزامنة':'إعادة محاولة مزامنة قراءات الإنتاج'});
+    // A subscriber retry may already have occurred automatically on mounting; production unresolved requires explicit retry.
+    if((await localQueue(reopened,s))[0]?.status!=='synced'){
+      await expect(retry).toBeEnabled({timeout:30_000});
+      await retry.click();
+    }
+    await expect.poll(()=>localQueue(reopened,s),{timeout:90_000}).toMatchObject([{id:firstId,status:'synced',owner:s.owner,project,meter:s.meter,value:s.value}]);
+    expect(forwarded).toBeGreaterThanOrEqual(2);
+    expect(repeatId).toBe(firstId);
+    expect(await getRows()).toEqual([committed]);
+    expect(await getRelated()).toEqual(beforeRelated);
+    const image=await request.get(root+'/storage/v1/object/authenticated/meter-readings/'+committed.image_url,{headers:h});
+    expect(image.ok()).toBe(true);
+    expect(createHash('sha256').update(await image.body()).digest('hex')).toBe(hash);
+  });
+}
