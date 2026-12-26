@@ -1,4 +1,4 @@
-# Stage 11F-J: targeted period-closure validation only; prior operational cycle evidence retained.
+# Stage 11F-K: real isolated offline capture and reconnect only; retained prior closure evidence.
 name: MIZAN isolated acceptance
 on:
   push:
@@ -170,7 +170,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
           # Use preinstalled system Chrome via Playwright channel, not a new download.
-          for config in period-closure; do
+          for config in offline-real; do
             printf "import base from './playwright.%s.config';\nexport default {...base,use:{...base.use,channel:'chrome',trace:'off',screenshot:'off',video:'off'}};\n" "$config" > "playwright.acceptance-$config.config.ts"
           done
       - name: Prepare private real OCR worker and temporary Edge trust
@@ -278,7 +278,7 @@ jobs:
         id: ocr_connect
         if: always() && steps.local_db.outcome == 'success'
         run: bash scripts/ci/isolated-acceptance/connect-governed-ocr.sh
-      - name: Actual period closure only
+      - name: Actual offline A/B capture and reconnect only
         id: integration
         if: always() && steps.ocr_connect.outcome == 'success'
         shell: bash
@@ -296,8 +296,8 @@ jobs:
           status=0
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql > "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
           rc=0
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-period-closure.xml" npx --no-install playwright test --config=playwright.acceptance-period-closure.config.ts --output="$RUNNER_TEMP/mizan-browser-period-closure" --reporter=junit > "$RUNNER_TEMP/mizan-period-closure.log" 2>&1 || rc=$?
-          printf 'period-closure exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-offline-real.xml" npx --no-install playwright test --config=playwright.acceptance-offline-real.config.ts --output="$RUNNER_TEMP/mizan-browser-offline-real" --reporter=junit > "$RUNNER_TEMP/mizan-offline-real.log" 2>&1 || rc=$?
+          printf 'offline-real exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
           if [[ "$rc" != 0 ]]; then status=1; fi
           exit "$status"
       - name: Record sanitized results
@@ -318,7 +318,7 @@ jobs:
           root=pathlib.Path(os.environ['RUNNER_TEMP'])
           out=root/'mizan-evidence'
           data={'commit':os.environ['GITHUB_SHA'],'steps':{k:os.environ.get(k) for k in ('PREFLIGHT','DEPS','OCR_PREPARE','DB','OCR_CONNECT','INTEGRATION')},'browser_counts':{},'ticket_05':'PARTIAL; canonical subset only; remaining acceptance-matrix cases not implemented'}
-          for suite in ('capture','mrx','onboarding','cycle','period-closure'):
+          for suite in ('capture','mrx','onboarding','cycle','offline-real'):
               p=root/f'mizan-{suite}.xml'
               if not p.exists(): continue
               try:
@@ -337,7 +337,7 @@ jobs:
               x=re.sub(r'(?i)(?:postgres(?:ql)?|https?)://[^\s]+','[URL]',x)
               x=re.sub(r'(?i)(?:password|token|secret|api[_-]?key)\s*[:=]\s*[^\s]+','[REDACTED]',x)
               return x
-          for suite in ('capture','onboarding','cycle','period-closure'):
+          for suite in ('capture','onboarding','cycle','offline-real'):
               p=root/f'mizan-{suite}.xml'
               if not p.exists(): continue
               findings[suite]=[]
