@@ -1,4 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import { randomUUID, createHash } from 'node:crypto';
 import { access, readFile, writeFile } from 'node:fs/promises';
 
 const apiUrl = process.env.MIZAN_A3_SUPABASE_URL;
@@ -457,22 +458,48 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
     throw new Error('SECURITY STOP: subtenant Alpha uploaded evidence into subtenant Beta storage path');
   }
 
-  const capturePath = `${apiUrl}/rest/v1/rpc/mizan_capture_water_production_reading`;
-  const captureHeaders = authHeaders(alphaToken);
+  // Verify the actual isolated Edge runtime TLS path before any governed capture.
+  const tlsProbe = await request.post(`${apiUrl}/functions/v1/mizan-ocr-transport-probe`, {
+    headers: { ...authHeaders(alphaToken), 'Content-Type': 'application/octet-stream' },
+    data: await readFile('tests/fixtures/governed-tls-probe.png'),
+  });
+  expect(tlsProbe.status(), 'Edge TLS positive/negative trust probe').toBe(200);
+  expect(await tlsProbe.json()).toMatchObject({ passed: true });
+
+  // Retain the denial of the obsolete direct entry point, and test the two
+  // business-validation cases through the actual governed image path.
+  const obsolete = await request.post(`${apiUrl}/rest/v1/rpc/mizan_capture_water_production_reading`, {
+    headers: authHeaders(alphaToken), data: {
+      p_production_meter_id: ids.alphaMeter, p_reading_value: 1000, p_capture_phase: 'start',
+      p_detected_serial_number: 'MIZANPRODXX', p_ai_confidence: 95, p_ai_model: 'isolated-fixture',
+      p_image_url: `${ids.alphaProject}/production/${ids.alphaMeter}/invalid.png`,
+    },
+  });
+  expect(obsolete.status()).toBe(403);
   for (const probe of [
-    { value: 1000, serial: 'WRONG-SERIAL', error: 'PRODUCTION_METER_IDENTITY_MISMATCH' },
-    { value: -1, serial: 'MIZANPRODXX', error: 'READING_VALUE_INVALID' },
+    { value: 1000, image: 'governed-prod-wrong.png' },
+    { value: -1, image: 'governed-prod-start.png', reason: 'NUMERIC_READING_UNVERIFIED' },
   ]) {
-    const rejected = await request.post(capturePath, {
-      headers: captureHeaders,
-      data: {
-        p_production_meter_id: ids.alphaMeter, p_reading_value: probe.value, p_capture_phase: 'start',
-        p_detected_serial_number: probe.serial, p_ai_confidence: 95, p_ai_model: 'isolated-fixture',
-        p_image_url: `${ids.alphaProject}/production/${ids.alphaMeter}/invalid.png`,
-      },
+    const id = randomUUID();
+    const image = await readFile('tests/fixtures/' + probe.image);
+    const path = `${ids.alphaProject}/production/${ids.alphaMeter}/${id}.png`;
+    const upload = await request.post(`${apiUrl}/storage/v1/object/meter-readings/${path}`, {
+      headers: { ...authHeaders(alphaToken), 'Content-Type': 'image/png', 'x-upsert': 'false' }, data: image,
     });
-    expect(rejected.ok()).toBe(false);
-    expect((await rejected.json()).message).toBe(probe.error);
+    expect(upload.ok(), 'isolated evidence upload').toBe(true);
+    const observed = await request.post(`${apiUrl}/functions/v1/mizan-subscriber-capture`, {
+      headers: authHeaders(alphaToken),
+      data: { kind: 'production', evidence_sha256: createHash('sha256').update(image).digest('hex'), capture: {
+        capture_id: id, project_id: ids.alphaProject, meter_id: ids.alphaMeter,
+        pump_id: '00000000-0000-4000-8000-000000000934', cycle_id: null, phase: 'start',
+        reading_value: probe.value, captured_at: new Date().toISOString(), extension: 'png',
+        detected_serial: 'MIZANPRODXX', ai_confidence: 95, ai_model: 'isolated-fixture',
+      }},
+    });
+    expect(observed.status(), 'governed capture response').toBe(200);
+    expect(await observed.json()).toMatchObject({
+      status: 'conflict_requires_review', capture_id: id, ...(probe.reason ? {reason: probe.reason} : {}),
+    });
   }
   expect(await restGet(request, alphaToken, `pump_operation_cycles?project_id=eq.${ids.alphaProject}&select=id`)).toEqual([]);
   expect(await restGet(request, alphaToken, `water_production_readings?project_id=eq.${ids.alphaProject}&select=id`)).toEqual([]);
@@ -519,7 +546,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   await recordProductionReadiness(page, 'BEFORE_FILE_INPUT_WAIT');
   const pageClosedBeforeFileInput = page.isClosed();
   try {
-    await fileInput.setInputFiles('tests/fixtures/production-meter-start.png');
+    await fileInput.setInputFiles('tests/fixtures/governed-prod-start.png');
   } catch (error) {
     await recordPreTimeoutCheckpoint('FILE_INPUT_WAIT_FAILED', page, lifecycleStartedAt, lifecycleSnapshot(), preTimeoutState);
     const diagnostics = {
@@ -565,7 +592,7 @@ test('A.3 operational cycle, governed reporting, dashboard, tenant RLS and centr
   cycleManualActionCount += 1;
   await expect(page.getByText('المضخة في دورة تشغيل')).toBeVisible({ timeout: 30_000 });
 
-  await fileInput.setInputFiles('tests/fixtures/production-meter-stop.png');
+  await fileInput.setInputFiles('tests/fixtures/governed-prod-stop.png');
   cycleManualActionCount += 1;
   await expect(readingInput).toHaveValue('1125', { timeout: 90_000 }); // A-AUTO-02: clear stop-image OCR and serial match.
 

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { getYemenBusinessDate } from '../../src/lib/report-utils';
@@ -81,7 +81,7 @@ test('report UI closes a period and opens the next from the frozen operational a
   });
   expect(await premature.json()).toMatchObject({ code: '55000', message: 'SERVICE_RESTORATION_REQUIRED' });
   async function evidence(phase: 'stop' | 'restart') {
-    const image = await readFile('tests/fixtures/production-meter-start.png');
+    const image = await readFile('tests/fixtures/governed-interruption.png');
     const intent = await rpc(operator, 'mizan_create_interruption_evidence_upload_intent', {
       p_interruption_id: fault.interruption.id, p_evidence_phase: phase, p_idempotency_key: randomUUID(),
       p_expected_size: image.length, p_expected_content_type: 'image/png', p_reading_value: 500,
@@ -93,7 +93,15 @@ test('report UI closes a period and opens the next from the frozen operational a
       headers: { ...operator, 'Content-Type': 'image/png' }, data: image,
     });
     expect(file.ok(), await file.text()).toBe(true);
-    return rpc(operator, 'mizan_finalize_interruption_evidence_upload_intent', payload);
+    const old = await request.post(`${root}/rest/v1/rpc/mizan_finalize_interruption_evidence_upload_intent`, {
+      headers: operator, data: payload,
+    });
+    expect(old.status()).toBe(403);
+    const verified = await request.post(`${root}/functions/v1/mizan-subscriber-capture`, {
+      headers: operator, data: { kind: 'interruption', intent_id: intent.id },
+    });
+    expect(verified.status(), 'governed interruption finalization').toBe(200);
+    return verified.json();
   }
   await evidence('stop');
   const restart = await evidence('restart');
@@ -114,17 +122,30 @@ test('report UI closes a period and opens the next from the frozen operational a
 
   const clientId = randomUUID();
   const path = `${project}/${meter}/${clientId}.png`;
+  const subscriberImage = await readFile('tests/fixtures/governed-subscriber.png');
   const upload = await request.post(`${root}/storage/v1/object/meter-readings/${path}`, {
-    headers: { ...reader, 'Content-Type': 'image/png' },
-    data: await readFile('tests/fixtures/production-meter-start.png'),
+    headers: { ...reader, 'Content-Type': 'image/png' }, data: subscriberImage,
   });
   expect(upload.ok()).toBe(true);
-  const reading = await rpc(reader, 'mrx_capture_meter_reading', {
-    p_meter_id: meter, p_reading_value: 100, p_reading_date: `${first}T16:00:00+03:00`,
-    p_reading_method: 'photo', p_image_url: path, p_ai_extracted_value: 100,
-    p_ai_confidence: 98, p_ai_model: 'isolated-fixture', p_detected_meter_number: 'SEC6SERIAL',
-    p_client_capture_id: clientId,
+  const meterResult = await request.get(`${root}/rest/v1/meters?id=eq.${meter}&select=id,customer_id,subscriber_capture_revision,customers(subscriber_capture_revision)`, {headers: reader});
+  expect(meterResult.ok()).toBe(true);
+  const [meterRow] = await meterResult.json();
+  expect(meterRow.subscriber_capture_revision).toBeTruthy();
+  expect(meterRow.customers.subscriber_capture_revision).toBeTruthy();
+  const capture = await request.post(`${root}/functions/v1/mizan-subscriber-capture`, {
+    headers: reader, data: { evidence_sha256: createHash('sha256').update(subscriberImage).digest('hex'),
+      capture: { capture_id: clientId, project_id: project, meter_id: meter, customer_id: meterRow.customer_id,
+        meter_revision: meterRow.subscriber_capture_revision, customer_revision: meterRow.customers.subscriber_capture_revision,
+        extension: 'png', reading_value: 100, reading_date: `${first}T16:00:00+03:00`,
+        reading_method: 'photo', ai_extracted_value: 100, ai_confidence: 98,
+        ai_model: 'isolated-fixture', detected_serial: 'SEC6SERIAL' } },
   });
+  expect(capture.status(), 'governed subscriber capture').toBe(200);
+  const receipt = await capture.json();
+  expect(receipt).toMatchObject({status: 'accepted', capture_id: clientId, project_id: project, meter_id: meter});
+  const readingResult = await request.get(`${root}/rest/v1/meter_readings?id=eq.${receipt.reading_id}&select=id,quality_review_status`, {headers: manager});
+  expect(readingResult.ok()).toBe(true);
+  const [reading] = await readingResult.json();
   expect(reading.quality_review_status).toBe('not_required');
   const invoiceResponse = await request.get(`${root}/rest/v1/invoices?source_reading_id=eq.${reading.id}&select=id,balance`, {
     headers: manager,
