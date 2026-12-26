@@ -6,8 +6,22 @@ umask 077
 [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REF:-}" == refs/heads/remediation/mizan-integrity ]]
 root="$RUNNER_TEMP/mizan-governed-ocr"
 mkdir -m 700 "$root"
-docker network create --internal "mizan-ocr-$GITHUB_RUN_ID" >/dev/null
-subnet="$(docker network inspect --format '{{(index .IPAM.Config 0).Subnet}}' "mizan-ocr-$GITHUB_RUN_ID")"
+# Docker requires an explicit user-configured subnet for static private IPs.
+subnet="$(python3 - <<'NET'
+import ipaddress, json, subprocess
+routes=json.loads(subprocess.check_output(['ip','-j','-4','route','show']))
+used=[ipaddress.ip_network(r['dst'], strict=False) for r in routes if r.get('dst') and r['dst']!='default']
+ids=subprocess.check_output(['docker','network','ls','-q'],text=True).split()
+for n in json.loads(subprocess.check_output(['docker','network','inspect',*ids])) if ids else []:
+    for c in n.get('IPAM',{}).get('Config',[]) or []:
+        if c.get('Subnet') and ':' not in c['Subnet']: used.append(ipaddress.ip_network(c['Subnet']))
+for raw in ('10.253.240.0/28','172.30.240.0/28','192.168.253.240/28'):
+    net=ipaddress.ip_network(raw)
+    if not any(net.overlaps(u) for u in used): print(net); break
+else: raise SystemExit('No non-overlapping isolated CI subnet available')
+NET
+)"
+docker network create --internal --subnet "$subnet" "mizan-ocr-$GITHUB_RUN_ID" >/dev/null
 read -r worker_ip wrong_ip < <(python3 - "$subnet" <<'IP'
 import ipaddress, sys
 net=ipaddress.ip_network(sys.argv[1]); assert net.version==4 and net.is_private and net.num_addresses>=16
