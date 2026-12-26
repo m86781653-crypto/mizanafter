@@ -1,4 +1,4 @@
-# Stage 11F-K: lost-ack recovery only; retain successful offline A/B and closure evidence.
+# Stage 11F-L: only two-period continuity; prior offline and closure tests retained.
 name: MIZAN isolated acceptance
 on:
   push:
@@ -170,7 +170,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-pil fonts-dejavu-core
           # Use preinstalled system Chrome via Playwright channel, not a new download.
-          for config in offline-real; do
+          for config in two-period; do
             printf "import base from './playwright.%s.config';\nexport default {...base,use:{...base.use,channel:'chrome',trace:'off',screenshot:'off',video:'off'}};\n" "$config" > "playwright.acceptance-$config.config.ts"
           done
           bash scripts/ci/prepare-a3-ocr-fixture.sh
@@ -279,7 +279,7 @@ jobs:
         id: ocr_connect
         if: always() && steps.local_db.outcome == 'success'
         run: bash scripts/ci/isolated-acceptance/connect-governed-ocr.sh
-      - name: Actual lost acknowledgement recovery only
+      - name: Two consecutive UI closures and certified central results only
         id: integration
         if: always() && steps.ocr_connect.outcome == 'success'
         shell: bash
@@ -296,9 +296,10 @@ jobs:
           export VITE_SUPABASE_URL="$API_URL" VITE_SUPABASE_ANON_KEY="$LOCAL_PUBLIC_API_KEY"
           status=0
           psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_period_closure_e2e_fixture.sql > "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
+          psql "$DB_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/runtime_two_period_central_fixture.sql >> "$RUNNER_TEMP/mizan-period-closure-fixture.log" 2>&1
           rc=0
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-offline-real.xml" npx --no-install playwright test --config=playwright.acceptance-offline-real.config.ts --grep "lost acknowledgement" --output="$RUNNER_TEMP/mizan-browser-offline-real" --reporter=junit > "$RUNNER_TEMP/mizan-offline-real.log" 2>&1 || rc=$?
-          printf 'offline-real exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$RUNNER_TEMP/mizan-two-period.xml" npx --no-install playwright test --config=playwright.acceptance-two-period.config.ts --output="$RUNNER_TEMP/mizan-browser-two-period" --reporter=junit > "$RUNNER_TEMP/mizan-two-period.log" 2>&1 || rc=$?
+          printf 'two-period-continuity exit=%s\n' "$rc" >> "$RUNNER_TEMP/mizan-evidence/commands.txt"
           if [[ "$rc" != 0 ]]; then status=1; fi
           exit "$status"
       - name: Record sanitized results
@@ -319,7 +320,7 @@ jobs:
           root=pathlib.Path(os.environ['RUNNER_TEMP'])
           out=root/'mizan-evidence'
           data={'commit':os.environ['GITHUB_SHA'],'steps':{k:os.environ.get(k) for k in ('PREFLIGHT','DEPS','OCR_PREPARE','DB','OCR_CONNECT','INTEGRATION')},'browser_counts':{},'ticket_05':'PARTIAL; canonical subset only; remaining acceptance-matrix cases not implemented'}
-          for suite in ('capture','mrx','onboarding','cycle','offline-real'):
+          for suite in ('capture','mrx','onboarding','cycle','two-period'):
               p=root/f'mizan-{suite}.xml'
               if not p.exists(): continue
               try:
@@ -338,7 +339,7 @@ jobs:
               x=re.sub(r'(?i)(?:postgres(?:ql)?|https?)://[^\s]+','[URL]',x)
               x=re.sub(r'(?i)(?:password|token|secret|api[_-]?key)\s*[:=]\s*[^\s]+','[REDACTED]',x)
               return x
-          for suite in ('capture','onboarding','cycle','offline-real'):
+          for suite in ('capture','onboarding','cycle','two-period'):
               p=root/f'mizan-{suite}.xml'
               if not p.exists(): continue
               findings[suite]=[]

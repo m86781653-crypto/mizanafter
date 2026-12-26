@@ -11,6 +11,7 @@ for name,serial,value in [
     ('governed-prod-wrong','WRONGSERIAL','1000'),
     ('governed-interruption','SEC6PROD','500'),
     ('governed-subscriber','SEC6SERIAL','100'),
+    ('governed-subscriber-next','SEC6SERIAL','200'),
     ('governed-tls-probe','METER-90816','123'),
 ]:
     image=Image.new('RGB',(1200,720),(224,224,224))
