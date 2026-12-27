@@ -34,7 +34,7 @@ jobs:
           printf 'SELECT 1;\n' > supabase/migrations/20200101000000_fixture.sql
           db_url=postgresql://postgres:fixture_only@127.0.0.1:5432/postgres
           export PGPASSWORD=fixture_only
-          supabase migration repair --db-url "$db_url" --status applied 20200101000000
+          supabase migration repair --db-url "$db_url" --yes --status applied 20200101000000
           supabase migration list --db-url "$db_url"
           test "$(psql -h 127.0.0.1 -U postgres -Atc "SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version='20200101000000'")" = 1
           echo 'PASS synthetic CLI ledger marker only; not full project settlement'
