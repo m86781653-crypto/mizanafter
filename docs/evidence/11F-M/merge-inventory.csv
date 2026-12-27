@@ -1,0 +1,119 @@
+﻿file,status,additions,deletions,review lane
+.github/workflows/database-contract.yml,modified,326,822,canonical CI gate
+.github/workflows/mizan-ci.yml,modified,6,0,canonical CI gate
+docs/g8/G8_P1_BACKLOG.md,modified,6,0,application/other
+package-lock.json,modified,1257,1200,dependency/build
+package.json,modified,12,9,dependency/build
+playwright.capture.config.ts,added,17,0,test assertions independent review
+playwright.mrx.config.ts,modified,3,1,test assertions independent review
+playwright.offline-real.config.ts,added,27,0,test assertions independent review
+playwright.two-period.config.ts,added,27,0,test assertions independent review
+public/mizan-offline.js,modified,38,14,application/other
+scripts/ci/isolated-acceptance/README.md,added,56,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/check-private-fixture.py,added,31,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/connect-governed-ocr.sh,added,21,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/edge-ca-probe.ts,added,44,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/edge-runtime-diagnose.py,added,44,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/generate-governed-fixtures.py,added,21,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/governed-ocr-edge-entry.ts,added,22,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/isolated-ocr-server.py,added,15,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/prepare-ci-replay.py,added,62,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/prepare-governed-ocr.sh,added,116,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/resource-preflight.sh,added,97,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/runner-diagnostic.yml,added,18,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage10-role-behavior.sql,added,62,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage10-scale.py,added,96,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11-density.sql,added,73,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11-historical-equivalence.sql,added,56,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11-interruption-behavior.sql,added,104,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11-provisioning-behavior.sql,added,57,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-dashboard-and-trigger-reachability.sql,added,97,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-intent-and-legacy-helpers.sql,added,101,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-internal-boundary.sql,added,125,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-provision-wrapper.sql,added,92,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-report-equivalence.sql,added,83,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-report-profile.sql,added,63,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11b-trigger-behavior.sql,added,100,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11c-central-profile-boundary.sql,added,55,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11c-historical-cross-updates.sql,added,97,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11c-historical-with-check.sql,added,101,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11c-overload-probe.py,added,27,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11d-density.sql,added,73,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11d-historical-linked-scope.sql,added,84,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11d-historical-select-delete.sql,added,104,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11d-trusted-internal-behavior.sql,added,86,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11d-trusted-numbering-audit.sql,added,59,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/stage11d-trusted-slot-storage.sql,added,71,0,isolated harness separate from release
+scripts/ci/isolated-acceptance/test-resource-preflight.py,added,65,0,test assertions independent review
+scripts/ci/isolated-acceptance/tls-smoke.py,added,93,0,isolated harness separate from release
+scripts/ci/migration_lint.py,added,129,0,application/other
+scripts/ci/offline-download.test.mjs,added,97,0,test assertions independent review
+scripts/ci/test_migration_lint.py,added,66,0,test assertions independent review
+src/App.tsx,modified,19,2,application/other
+src/context/ProjectContext.tsx,modified,68,69,application/other
+src/lib/interruption-evidence-lifecycle.test.ts,modified,7,18,test assertions independent review
+src/lib/interruption-evidence-upload.ts,modified,1,2,application/other
+src/lib/meter-reading-lifecycle.test.ts,modified,65,24,test assertions independent review
+src/lib/mirrorSync.ts,modified,47,22,application/other
+src/lib/productionSync.ts,modified,33,28,application/other
+src/lib/project-directory.ts,added,38,0,application/other
+src/lib/water-production-reconcile.test.ts,modified,24,1,test assertions independent review
+src/lib/water-production-reconcile.ts,modified,16,0,application/other
+src/pages/MaintenancePage.tsx,modified,65,26,application/other
+src/pages/ReadingsPage.tsx,modified,6,1,application/other
+supabase/config.toml,modified,4,0,application/other
+supabase/functions/mizan-subscriber-capture/handler.test.ts,added,146,0,test assertions independent review
+supabase/functions/mizan-subscriber-capture/handler.ts,added,200,0,application/other
+supabase/functions/mizan-subscriber-capture/index.ts,added,10,0,application/other
+supabase/migrations/20261221001008_guard_sibling_subtenant_names.sql,added,6,0,migration & rollback
+supabase/migrations/20261221001009_subscriber_capture_receipts.sql,added,229,0,migration & rollback
+supabase/migrations/20261221001010_require_subscriber_physical_identity.sql,added,134,0,migration & rollback
+supabase/migrations/20261221001011_require_production_physical_identity.sql,added,94,0,migration & rollback
+supabase/migrations/20261221001012_require_interruption_physical_identity.sql,added,102,0,migration & rollback
+supabase/migrations/20261221001013_scope_interruption_conflict_retention.sql,added,36,0,migration & rollback
+supabase/migrations/20261221001014_require_verified_numeric_meter_observation.sql,added,221,0,migration & rollback
+supabase/migrations/20261221001015_reduce_repeated_report_reading_scans.sql,added,162,0,migration & rollback
+supabase/scripts/meter-identity-worker/test_worker.py,added,50,0,test assertions independent review
+supabase/scripts/meter-identity-worker/worker.py,added,156,0,application/other
+supabase/scripts/subscriber-acceptance/README.md,added,24,0,application/other
+supabase/scripts/subscriber-acceptance/check-tap.py,added,36,0,application/other
+supabase/scripts/subscriber-acceptance/interruption-conflict-isolation.sql,added,120,0,application/other
+supabase/scripts/subscriber-acceptance/interruption-numeric-conflict-isolation.sql,added,120,0,application/other
+supabase/scripts/subscriber-acceptance/inventory.sql,added,21,0,application/other
+supabase/scripts/subscriber-acceptance/production-identity.sql,added,122,0,application/other
+supabase/scripts/subscriber-acceptance/receipts.sql,added,161,0,application/other
+supabase/scripts/subscriber-acceptance/run.sh,added,22,0,application/other
+supabase/scripts/subscriber-acceptance/test-check-tap.py,added,29,0,test assertions independent review
+supabase/tests/013_authorization_surface_contract.test.sql,modified,5,6,test assertions independent review
+supabase/tests/021_field_collection_billing_integrity.test.sql,modified,5,2,test assertions independent review
+supabase/tests/032_maintenance_lifecycle_final_contract.test.sql,modified,15,6,test assertions independent review
+supabase/tests/036_production_operational_governance_contract.test.sql,modified,2,1,test assertions independent review
+supabase/tests/068_a3_rls_compatibility_contract.test.sql,modified,95,1,test assertions independent review
+supabase/tests/072_wp06_four_role_tenant_authorization_behavior.test.sql,modified,1,1,test assertions independent review
+supabase/tests/076_tenant_email_uniqueness.test.sql,modified,17,1,test assertions independent review
+supabase/tests/079_g8_root_cause_remediation_contract.test.sql,modified,39,11,test assertions independent review
+supabase/tests/080_g8_production_baseline_upgrade_contract.test.sql,modified,22,6,test assertions independent review
+supabase/tests/081_g8_contract_gap_closure_contract.test.sql,modified,56,23,test assertions independent review
+supabase/tests/086_radical_financial_continuity.test.sql,modified,27,5,test assertions independent review
+supabase/tests/087_invoice_cycle_fix.test.sql,modified,26,5,test assertions independent review
+supabase/tests/089_wp_sec_01_security_hardening_contract.test.sql,modified,44,5,test assertions independent review
+supabase/tests/090_wp_closure_and_baseline_contract.test.sql,modified,173,7,test assertions independent review
+supabase/tests/091_platform_admin_role_alignment.test.sql,modified,4,2,test assertions independent review
+supabase/tests/091_wp_metrics_offline_and_acceptance_contract.test.sql,modified,31,3,test assertions independent review
+supabase/tests/094_cc01_authorization_matrix.test.sql,modified,34,8,test assertions independent review
+supabase/tests/runtime_two_period_central_fixture.sql,added,13,0,test assertions independent review
+tests/audit/credential-hygiene.test.ts,modified,1,1,test assertions independent review
+tests/audit/platform-admin-edge.test.ts,modified,1,1,test assertions independent review
+tests/audit/project-directory.test.ts,added,71,0,test assertions independent review
+tests/e2e/cm-b01-production-capture-binding.spec.ts,modified,1,1,test assertions independent review
+tests/e2e/cm-b07-sync-finalization-durability.spec.ts,modified,5,5,test assertions independent review
+tests/e2e/cm-prod-unified.spec.ts,modified,41,7,test assertions independent review
+tests/e2e/offline-real.spec.ts,added,222,0,test assertions independent review
+tests/e2e/operational-cycle.spec.ts,modified,42,15,test assertions independent review
+tests/e2e/period-closure.spec.ts,modified,51,12,test assertions independent review
+tests/e2e/two-period-continuity.spec.ts,added,99,0,test assertions independent review
+tests/mrx-browser/mrx-browser-runtime.spec.ts,modified,150,16,test assertions independent review
+tests/onboarding/g8-remediation.spec.ts,modified,7,1,test assertions independent review
+tests/onboarding/onboarding.spec.ts,modified,24,3,test assertions independent review
+tests/unit/offline-install.test.ts,modified,4,2,test assertions independent review
+vercel.json,modified,6,1,dependency/build

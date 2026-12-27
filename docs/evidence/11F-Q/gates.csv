@@ -1,0 +1,112 @@
+﻿job,step,name_or_action,condition,main_step_equal,local_evidence,ci_status
+postgres-contract,1,Checkout,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,2,Setup Node.js for operational cycle E2E,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,3,Install lockfile-pinned application dependencies,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,4,Log in to GitHub Container Registry,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,5,Setup Supabase CLI,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,6,Enforce canonical pgTAP manifest,default success(),YES,Local node script failed ERR_MODULE_NOT_FOUND js-yaml; structural check separate,NOT_RUN_Q
+postgres-contract,7,Validate migration ordering,default success(),YES,Exact migration ordering script PASS locally,NOT_RUN_Q
+postgres-contract,8,Isolate deferred A3 RLS migration from core contract database,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,9,Start local Supabase,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,10,Test sanitized Supabase startup diagnostics,always(),YES,Original diagnostic tests 16/16 locally,NOT_RUN_Q
+postgres-contract,11,Upload sanitized Supabase startup diagnostics,always() && steps.local_supabase.outcome == 'failure',YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,12,Diagnose [REDACTED-ROLE-LITERAL] function ACL provenance (isolated local database),default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,13,Run authenticated interruption evidence runtime integration (isolated local Supabase),steps.local_supabase.outcome == 'success',YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,14,Emit Edge Function runtime logs when integration fails,failure() && steps.local_supabase.outcome == 'success',YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,15,Run operational numbering trigger dispatch regression contract,default success(),YES,Local native psql PASS 23/23 with canonical fixture wrapper; initial missing fixture failure retained,NOT_RUN_Q
+postgres-contract,16,Run authorization security contract,default success(),YES,Local native psql PASS 14/14,NOT_RUN_Q
+postgres-contract,17,Run update write-boundary contract,default success(),YES,Local native psql PASS 15/15,NOT_RUN_Q
+postgres-contract,18,Run WP-05 field_tasks RLS behavior contract,default success(),YES,Local native psql PASS 27/27,NOT_RUN_Q
+postgres-contract,19,Run privilege minimization contract,default success(),YES,Local native psql PASS 8/8,NOT_RUN_Q
+postgres-contract,20,Run billing and tariff contract,default success(),YES,Local native psql PASS 12/12,NOT_RUN_Q
+postgres-contract,21,Run tariff engine contract,default success(),YES,Local native psql PASS 9/9,NOT_RUN_Q
+postgres-contract,22,Run WP-04 fixed_fee finite-value contract,default success(),YES,Local native psql PASS 7/7,NOT_RUN_Q
+postgres-contract,23,Run governed tariff creation contract,default success(),YES,Local native psql PASS 12/12,NOT_RUN_Q
+postgres-contract,24,Run payment approval contract,default success(),YES,Local native psql PASS 10/10,NOT_RUN_Q
+postgres-contract,25,Run central governance contract,default success(),YES,Local native psql PASS 7/7,NOT_RUN_Q
+postgres-contract,26,Run subtenant role invariant contract,default success(),YES,Local native psql PASS 2/2,NOT_RUN_Q
+postgres-contract,27,Run fair variable-period billing contract,default success(),YES,Local native psql PASS 2/2,NOT_RUN_Q
+postgres-contract,28,Run field collection billing integrity contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,29,Run subtenant production contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,30,Run authenticated helper privilege contract,default success(),YES,Local native psql PASS 6/6,NOT_RUN_Q
+postgres-contract,31,Run root security write-boundary contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,32,Run production integrity contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,33,Run automatic customer meter link date contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,34,Run meter identity contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,35,Run meter reading quality engine contract,default success(),YES,Local native psql PASS 12/12,NOT_RUN_Q
+postgres-contract,36,Run meter reading quality review contract,default success(),YES,Local native psql PASS 13/13,NOT_RUN_Q
+postgres-contract,37,Run water production measurement contract,default success(),YES,Local native psql PASS 1/1,NOT_RUN_Q
+postgres-contract,38,Run WP-01 water balance availability and observation chronology contract,default success(),YES,Local native psql PASS 12/12,NOT_RUN_Q
+postgres-contract,39,Run WP-01 authenticated water balance behavioral isolation test,default success(),YES,Local native psql PASS 9/9,NOT_RUN_Q
+postgres-contract,40,Run production reading OCR metadata contract,default success(),YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,41,Run no service-role application contract,default success(),YES,Local native psql PASS 7/7,NOT_RUN_Q
+postgres-contract,42,Run maintenance workflow contract,default success(),YES,Local native psql PASS 15/15,NOT_RUN_Q
+postgres-contract,43,Run final maintenance lifecycle contract,default success(),YES,Local native psql PASS 66/66,NOT_RUN_Q
+postgres-contract,44,Run operations maintenance work order ACL contract,default success(),YES,Local native psql PASS 7/7,NOT_RUN_Q
+postgres-contract,45,Run extension schema security contract,default success(),YES,Local native psql PASS 3/3,NOT_RUN_Q
+postgres-contract,46,Run governed operational reporting contract,default success(),YES,Local native psql PASS 12/12,NOT_RUN_Q
+postgres-contract,47,Run MIZAN security definer contract,default success(),YES,Local native psql PASS 5/5,NOT_RUN_Q
+postgres-contract,48,Run production operational governance contract,default success(),YES,Local native psql PASS 30/30,NOT_RUN_Q
+postgres-contract,49,Run AI audit write path contract,default success(),YES,Local native psql PASS 6/6,NOT_RUN_Q
+postgres-contract,50,Run project-scoped relationship contract,default success(),YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,51,Run password state authority contract,default success(),YES,Local native psql PASS 3/3,NOT_RUN_Q
+postgres-contract,52,Run governed existing-customer meter contract,default success(),YES,Local native psql PASS 6/6,NOT_RUN_Q
+postgres-contract,53,Run invoker report schema usage contract,default success(),YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,54,Run permission resolution contract,default success(),YES,Local native psql PASS 9/9,NOT_RUN_Q
+postgres-contract,55,Run profile update policy recursion contract,default success(),YES,Local native psql PASS 8/8,NOT_RUN_Q
+postgres-contract,56,Run governed payment recording lock contract,default success(),YES,Local native psql PASS 6/6,NOT_RUN_Q
+postgres-contract,57,Run payment idempotency payload scope contract,default success(),YES,Local native psql PASS 8/8,NOT_RUN_Q
+postgres-contract,58,Run payment idempotency independent-session race contract,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,59,Run customer history deletion contract,default success(),YES,Local native psql PASS 3/3,NOT_RUN_Q
+postgres-contract,60,Run project lifecycle access contract,default success(),YES,Local native psql PASS 5/5,NOT_RUN_Q
+postgres-contract,61,Run project lifecycle access behavior,default success(),YES,Local native psql PASS 8/8,NOT_RUN_Q
+postgres-contract,62,Run idempotent MRX retry state-order contract,default success(),YES,Local native psql PASS 3/3,NOT_RUN_Q
+postgres-contract,63,Run MRX retry-after-deactivation behavior test,default success(),YES,Local native psql PASS 8/8,NOT_RUN_Q
+postgres-contract,64,Run meter business-date contract,default success(),YES,Local native psql PASS 5/5,NOT_RUN_Q
+postgres-contract,65,Run audit event identifier contract,default success(),YES,Local native psql PASS 3/3,NOT_RUN_Q
+postgres-contract,66,Run governed manual meter exception behavior test,default success(),YES,Local native psql PASS 15/15,NOT_RUN_Q
+postgres-contract,67,Run tenant timezone consistency contract,default success(),YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,68,Run PostGIS API surface contract,default success(),YES,Local native psql PASS 5/5,NOT_RUN_Q
+postgres-contract,69,Run profile role provisioning alignment contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,70,Run operations maintenance profile role contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 2/2,NOT_RUN_Q
+postgres-contract,71,Run four operational role invariant contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,72,Run private trigger routine ACL contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 6/6,NOT_RUN_Q
+postgres-contract,73,Run API role MAINTAIN privilege contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,74,Run reference admin RLS helper contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 5/5,NOT_RUN_Q
+postgres-contract,75,Run profiles SELECT authorization contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 8/8,NOT_RUN_Q
+postgres-contract,76,Run WP-06 four-role tenant authorization behavior matrix,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 62/62,NOT_RUN_Q
+postgres-contract,77,Run WP-07 Copilot RLS and project isolation contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 25/25,NOT_RUN_Q
+postgres-contract,78,Run onboarding claim no-rebinding contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 5/5,NOT_RUN_Q
+postgres-contract,79,Run onboarding claim schema resolution contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 14/14,NOT_RUN_Q
+postgres-contract,80,Run tenant email uniqueness and invitation lifecycle contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 42/42,NOT_RUN_Q
+postgres-contract,81,Run A3 compatibility catalog contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 24/24,NOT_RUN_Q
+postgres-contract,82,Run project period closure contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 37/37,NOT_RUN_Q
+postgres-contract,83,Run G7 security hardening and API compatibility contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 11/11,NOT_RUN_Q
+postgres-contract,84,Run G8 remediation contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 27/27,NOT_RUN_Q
+postgres-contract,85,Run G8 production baseline upgrade contract on the full chain,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 29/29,NOT_RUN_Q
+postgres-contract,86,Run G8 delivery contract gap closure,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 11/11,NOT_RUN_Q
+postgres-contract,87,Run G8 reliability and accuracy contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 10/10,NOT_RUN_Q
+postgres-contract,88,Run G8 tank storage and invoice identity contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 18/18,NOT_RUN_Q
+postgres-contract,89,Run Wave 4 supervisory reporting contract,default success(),YES,Local native psql PASS 16/16,NOT_RUN_Q
+postgres-contract,90,Run collector billing authorization contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,91,Run financial continuity behavior contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 21/21,NOT_RUN_Q
+postgres-contract,92,Run invoice cycle and period closure behavior contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 4/4,NOT_RUN_Q
+postgres-contract,93,Run targeted work order atomicity and isolation contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 10/10,NOT_RUN_Q
+postgres-contract,94,Run WP-SEC-01 isolation and separation of duties contract,always() && steps.local_supabase.outcome == 'success',YES,P retained 57/57 on same fresh DB,NOT_RUN_Q
+postgres-contract,95,Run WP-CLOSURE-01 and WP-BASELINE-01 contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 63/63,NOT_RUN_Q
+postgres-contract,96,Run CC-05 Platform Admin D-012 and OBS-02 contract,always() && steps.local_supabase.outcome == 'success',YES,NOT_VERIFIED canonical CLI (not run),NOT_RUN_Q
+postgres-contract,97,Run WP-METRICS-01 and final acceptance contract,always() && steps.local_supabase.outcome == 'success',YES,P retained 12/12 on same fresh DB,NOT_RUN_Q
+postgres-contract,98,Run WP-DEEP maintenance reporting contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 13/13,NOT_RUN_Q
+postgres-contract,99,Run WP-DEEP snapshot and coverage contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 35/35,NOT_RUN_Q
+postgres-contract,100,Run CC-01 authorization evidence matrix,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 13/13,NOT_RUN_Q
+postgres-contract,101,Run G8-P1-TICKET-06 customers governed write contract,always() && steps.local_supabase.outcome == 'success',YES,Local native psql PASS 24/24,NOT_RUN_Q
+postgres-contract,102,Rehearse DEEP-T24 first-close race and DEEP-T25 upgrade and rollback,default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,103,Stop local Supabase and restore deferred A3 migration,always(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,104,Record job outcome,always(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+postgres-contract,105,Upload isolated job evidence,always(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+g8-production-baseline,1,actions/[REDACTED-EMAIL],default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+g8-production-baseline,2,docker/[REDACTED-EMAIL],default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+g8-production-baseline,3,supabase/[REDACTED-EMAIL],default success(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+g8-production-baseline,4,Rehearse the standalone upgrade on a production-shaped baseline,default success(),YES,P original G8 script 175/175 local retained; no CI,NOT_RUN_Q
+g8-production-baseline,5,Record job outcome,always(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
+g8-production-baseline,6,Upload isolated job evidence,always(),YES,No new GitHub Actions run; not asserted successful/skipped,NOT_RUN_Q
