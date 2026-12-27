@@ -1,0 +1,40 @@
+name: 11F-V isolated CLI ledger fixture
+on:
+  push:
+    branches: [remediation/mizan-integrity]
+    paths: ['.github/workflows/stage11fv-cli-isolated.yml']
+permissions:
+  contents: read
+jobs:
+  cli-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture_only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: supabase/setup-cli@v2
+        with:
+          version: 3.5.0
+      - name: Isolated synthetic ledger only (no project or secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase --version
+          supabase migration repair --help
+          supabase migration list --help
+          cd "$(mktemp -d)"
+          mkdir -p supabase/migrations
+          printf 'SELECT 1;\n' > supabase/migrations/20200101000000_fixture.sql
+          db_url=postgresql://postgres:fixture_only@127.0.0.1:5432/postgres
+          export PGPASSWORD=fixture_only
+          supabase migration repair --db-url "$db_url" --status applied 20200101000000
+          supabase migration list --db-url "$db_url"
+          test "$(psql -h 127.0.0.1 -U postgres -Atc "SELECT count(*) FROM supabase_migrations.schema_migrations WHERE version='20200101000000'")" = 1
+          echo 'PASS synthetic CLI ledger marker only; not full project settlement'
