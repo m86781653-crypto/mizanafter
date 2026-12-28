@@ -314,12 +314,34 @@ def snapshot():
           "state_error_present":bool(state.get("Error")),"container_log_diagnostics":counts((logs.stdout or "")+"\n"+(logs.stderr or ""))})
     services.sort(key=lambda x:(x["service"],x["state"]))
     return {"docker_ps_succeeded":True,"container_count":len(ids),"inspected_count":inspected,"failure_state_count":failed,"services":services}
+def startup_notice(raw, attempt):
+    """Keep fixed signals readable when the diagnostic artifact is unavailable."""
+    migration = "not_seen"
+    for version in re.findall(r"^Applying migration (\d{14})_", raw, re.M):
+        migration = "01006" if version == "20261221001006" else "other"
+    signals = {
+        "undefined_function": r"\bSQLSTATE\s+42883\b",
+        "tenant_helper_missing": r"\bfunction\s+(?:public\.)?get_user_tenant_id\(\) does not exist\b",
+        "duplicate_relation": r"\bSQLSTATE\s+42P07\b",
+        "undefined_relation": r"\bSQLSTATE\s+42P01\b",
+        "missing_column": r"\bSQLSTATE\s+42703\b",
+    }
+    flags = [key for key, pattern in signals.items() if re.search(pattern, raw, re.I)]
+    for line in raw.splitlines():
+        if ERR.search(line):
+            categories, _ = line_matches(line)
+            flags.extend(key for key in categories if key not in flags)
+    return (f"::notice::Local startup attempt={attempt} last_migration={migration} "
+            f"signals={','.join(flags) or 'unclassified'}")
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("startup_log",type=Path); parser.add_argument("destination",type=Path)
     parser.add_argument("--attempt",type=int,required=True); args=parser.parse_args()
     exists=args.startup_log.is_file()
     raw=args.startup_log.read_text(encoding="utf-8",errors="replace") if exists else ""
+    print(startup_notice(raw, args.attempt))
     report={"schema_version":5,"diagnostic_type":"supabase_local_startup_failure","attempt":args.attempt,
       "startup_log_present":exists,"startup_log_bytes":args.startup_log.stat().st_size if exists else 0,
       "startup":counts(raw),"registry_pull_evidence":registry_pull_evidence(raw,args.attempt),"docker":snapshot(),
