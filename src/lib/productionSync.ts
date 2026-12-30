@@ -5,7 +5,7 @@ import { validateEvidenceImage } from '@/lib/evidenceValidation';
 import { matchesProductionCaptureResult } from '@/lib/water-production-reconcile';
 import { requestPersistentStorage } from '@/lib/mirrorOfflineDb';
 import {
-  addProductionCapture, deleteSyncedProductionPhoto, listProductionCaptures, readProductionEvidence, recordProductionOutcome,
+  addProductionCapture, listProductionCaptures, readProductionEvidence, recordProductionOutcome,
   type ProductionCapture, type ProductionEvidence, type ProductionScope,
 } from '@/lib/productionOfflineDb';
 
@@ -135,14 +135,7 @@ export async function syncProductionCaptures(scope: ProductionScope, isCurrent: 
         : { status: 'unresolved' as const };
       if (!isCurrent()) break;
       await recordProductionOutcome(scope, capture.client_capture_id, outcome);
-      if (outcome.status === 'synced') {
-        synced += 1;
-        try {
-          await deleteSyncedProductionPhoto(scope, capture.client_capture_id);
-        } catch {
-          console.warn('Synced production photo cleanup failed', { client_capture_id: capture.client_capture_id });
-        }
-      }
+      if (outcome.status === 'synced') synced += 1;
     }
     return synced;
   });

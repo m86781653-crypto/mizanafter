@@ -113,13 +113,21 @@ export async function recordProductionOutcome(
   outcome: { status: 'synced'; result: ProductionResult } | { status: Exclude<ProductionStatus, 'pending' | 'synced'> },
 ) {
   scopeKey(scope);
-  await transact<void>([captures], 'readwrite', tx => {
+  const stores = outcome.status === 'synced' ? [captures, photos] : [captures];
+  await transact<void>(stores, 'readwrite', tx => {
     const store = tx.objectStore(captures);
     const existing = store.get(id);
     existing.onsuccess = () => {
       const record: ProductionCapture | undefined = existing.result;
       if (!inScope(record, scope) || !canSyncProductionCapture(record.status)) return tx.abort();
-      store.put({ ...record, ...outcome });
+      if (outcome.status === 'synced') {
+        const { reading_id, cycle_id, production_m3 } = outcome.result;
+        store.put({ ...record, status: outcome.status, result: { reading_id, cycle_id, production_m3 } });
+        // Commit the receipt and release its local photo together.
+        tx.objectStore(photos).delete(id);
+      } else {
+        store.put({ ...record, status: outcome.status });
+      }
     };
   });
 }
