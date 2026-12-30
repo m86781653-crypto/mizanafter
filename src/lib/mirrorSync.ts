@@ -76,6 +76,38 @@ function errorMessage(error: unknown): string {
 }
 
 
+// Durable queue diagnostics accept only fixed labels, never a response body.
+const safeQueueErrors = new Set([
+  "READING_DECREASE_REQUIRES_EXCEPTION",
+  "READING_ALREADY_EXISTS_FOR_DATE",
+  "READING_ALREADY_QUEUED_FOR_DATE",
+  "METER_NOT_ACTIVE",
+  "METER_IDENTITY_MISMATCH",
+  "READING_MUST_MATCH_OCR",
+  "OCR_METER_IDENTITY_EVIDENCE_MISSING",
+  "MANUAL_EXCEPTION_REASON_REQUIRED",
+  "OWNER_MISMATCH",
+  "MIZAN_OFFLINE_QUEUE_OWNER_MISMATCH",
+  "MIZAN_AUTHENTICATED_USER_REQUIRED",
+  "صورة القراءة غير موجودة محلياً",
+  "صورة العداد فارغة. أعد التصوير.",
+  "اختر صورة بتنسيق JPEG أو PNG أو WebP.",
+  "حجم الصورة يتجاوز 10 ميغابايت. خفّض دقة التصوير ثم أعد المحاولة.",
+]);
+
+function queueErrorLabel(error: unknown, message: string, conflict: boolean): string {
+  if (conflict) return "READING_DECREASE_REQUIRES_EXCEPTION";
+  const label = message.trim();
+  if (safeQueueErrors.has(label)) return label;
+  const code = label.match(/^[A-Z][A-Z_]+(?=$|[\s:;,.])/u)?.[0];
+  if (code && safeQueueErrors.has(code)) return code;
+  const status = errorStatus(error);
+  if (status === 401 || label === "SESSION_REFRESH_FAILED") return "MIZAN_AUTHENTICATED_USER_REQUIRED";
+  if (status === 403) return "403";
+  if (/failed to fetch|networkerror|network error|load failed/i.test(label)) return "network error";
+  return "SYNC_FAILED";
+}
+
 const MAX_ATTEMPTS = 5;
 
 function errorStatus(error: unknown): number | undefined {
@@ -333,7 +365,7 @@ async function syncOne(item: PendingReading, ownerUserId: string) {
     try {
       await sendReading(item, ownerUserId, blob ?? null);
     } catch (retryError) {
-      if (errorStatus(retryError) === 401) throw new RejectedReading(errorMessage(retryError));
+      if (errorStatus(retryError) === 401) throw new RejectedReading("SESSION_REFRESH_FAILED");
       throw retryError;
     }
   }
@@ -403,8 +435,8 @@ async function syncOwnedQueue(ownerUserId: string, force: boolean) {
         failed++;
         continue;
       }
-      const lastError = errorMessage(error);
-      const conflictReason = lastError.includes("READING_DECREASE_REQUIRES_EXCEPTION")
+      const message = errorMessage(error);
+      const conflictReason = message.includes("READING_DECREASE_REQUIRES_EXCEPTION")
         ? "READING_DECREASE_REQUIRES_EXCEPTION" as const
         : undefined;
       const attempts = Math.min(item.attempts + 1, MAX_ATTEMPTS);
@@ -421,7 +453,7 @@ async function syncOwnedQueue(ownerUserId: string, force: boolean) {
         conflictReason,
         attempts,
         lastAttemptAt: new Date().toISOString(),
-        lastError,
+        lastError: queueErrorLabel(error, message, conflictReason !== undefined),
       }, ownerUserId);
       failed++;
       continue;

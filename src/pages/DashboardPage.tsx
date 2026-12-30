@@ -111,9 +111,21 @@ function ActiveCount({ label, state, retry, cardTone }: {
 
 export function DashboardPage() {
   const { currentProject } = useProject();
-  const { profile, session, loading: authLoading, user } = useAuth();
-  const realtimeUserId = authLoading ? undefined : user?.id;
-  const realtimeToken = authLoading ? undefined : session?.access_token;
+  const auth = useAuth();
+  const scope = JSON.stringify([auth.user?.id, auth.profile?.id, auth.profile?.role,
+    auth.profile?.tenant_id, auth.profile?.project_id, currentProject?.id]);
+
+  if (auth.loading) return <LoadingSpinner />;
+  return <ScopedDashboard key={scope} currentProject={currentProject} auth={auth} />;
+}
+
+function ScopedDashboard({ currentProject, auth }: {
+  currentProject: ReturnType<typeof useProject>['currentProject'];
+  auth: ReturnType<typeof useAuth>;
+}) {
+  const { profile, session, user } = auth;
+  const realtimeUserId = user?.id;
+  const realtimeToken = session?.access_token;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [customers, loadCustomers] = useDashboardPanel('customers', currentProject?.id);
