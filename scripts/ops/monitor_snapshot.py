@@ -75,14 +75,24 @@ def evaluate(snapshot):
         )
         if observed > now:
             raise ValueError("future event")
-        event = (observed, route, status)
+        sequence = row.get("source_sequence")
+        if sequence is not None:
+            number(sequence)
+        event = (observed, route, status, sequence)
         if events.setdefault(event_id, event) != event:
             raise ValueError("conflicting event identifier")
+    slots = {}
+    for observed, route, _, sequence in events.values():
+        positions = slots.setdefault((observed, route), set())
+        if positions and (sequence is None or None in positions or sequence in positions):
+            raise ValueError("ambiguous same-route event order")
+        positions.add(sequence)
     streak = {}
     def register(kind, event_id, route, observed):
         alert_id = f"{kind}:{event_id}"
         alerts[alert_id] = {"id": alert_id, "route": route, "at": observed.isoformat(), "state": "pending"}
-    for event_id, (observed, route, status) in sorted(events.items(), key=lambda item: (item[1][0], item[0])):
+    ordered = sorted(events.items(), key=lambda item: (item[1][0], item[1][1], item[1][3] or 0))
+    for event_id, (observed, route, status, _) in ordered:
         if status < 500:
             streak[route] = 0
             continue
